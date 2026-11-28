@@ -29,16 +29,26 @@ public final class KairoListDiff {
     }
 
     public <T> List<Op<T>> diff(List<T> previous, List<T> next, Function<T, StableKey> keyExtractor) {
+        if (keyExtractor == null) {
+            throw new IllegalArgumentException("keyExtractor cannot be null");
+        }
+        List<T> prevList = previous != null ? previous : List.of();
+        List<T> nextList = next != null ? next : List.of();
+
         List<Op<T>> ops = new ArrayList<>();
         Set<StableKey> seenNext = new HashSet<>();
         Map<StableKey, Integer> prevIndices = new HashMap<>();
 
-        for (int i = 0; i < previous.size(); i++) {
-            prevIndices.put(keyExtractor.apply(previous.get(i)), i);
+        for (int i = 0; i < prevList.size(); i++) {
+            StableKey prevKey = keyExtractor.apply(prevList.get(i));
+            if (prevIndices.putIfAbsent(prevKey, i) != null) {
+                ops.add(new Op.DuplicateKeyError<>(prevKey));
+                return ops;
+            }
         }
 
         Set<StableKey> nextKeys = new HashSet<>();
-        for (T item : next) {
+        for (T item : nextList) {
             StableKey key = keyExtractor.apply(item);
             if (!seenNext.add(key)) {
                 ops.add(new Op.DuplicateKeyError<>(key));
@@ -47,21 +57,21 @@ public final class KairoListDiff {
             nextKeys.add(key);
         }
 
-        for (int i = previous.size() - 1; i >= 0; i--) {
-            StableKey key = keyExtractor.apply(previous.get(i));
+        for (int i = prevList.size() - 1; i >= 0; i--) {
+            StableKey key = keyExtractor.apply(prevList.get(i));
             if (!nextKeys.contains(key)) {
                 ops.add(new Op.Remove<>(i, key));
             }
         }
 
-        for (int i = 0; i < next.size(); i++) {
-            T nextItem = next.get(i);
+        for (int i = 0; i < nextList.size(); i++) {
+            T nextItem = nextList.get(i);
             StableKey key = keyExtractor.apply(nextItem);
             Integer prevIndex = prevIndices.get(key);
             if (prevIndex == null) {
                 ops.add(new Op.Insert<>(i, key, nextItem));
             } else {
-                if (!previous.get(prevIndex).equals(nextItem)) {
+                if (!java.util.Objects.equals(prevList.get(prevIndex), nextItem)) {
                     ops.add(new Op.Update<>(i, key, nextItem));
                 }
                 if (prevIndex != i) {

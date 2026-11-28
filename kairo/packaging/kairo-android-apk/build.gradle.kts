@@ -9,10 +9,14 @@ android {
 
     defaultConfig {
         applicationId = "dev.kairo.android.shell"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
 
         externalNativeBuild {
             cmake {
@@ -21,12 +25,31 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = false
+            val ksPath = System.getenv("KAIRO_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                signingConfig = signingConfigs.create("release") {
+                    storeFile = file(ksPath)
+                    storePassword = System.getenv("KAIRO_KEYSTORE_PASSWORD") ?: ""
+                    keyAlias = System.getenv("KAIRO_KEY_ALIAS") ?: ""
+                    keyPassword = System.getenv("KAIRO_KEY_PASSWORD") ?: ""
+                    enableV1Signing = true
+                    enableV2Signing = true
+                }
+            }
         }
     }
 

@@ -12,6 +12,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,14 +52,20 @@ public final class Router {
     private final List<RouteDefinition> routes = new ArrayList<>();
     private final List<RouteGuard> guards = new ArrayList<>();
     private final Deque<BackStackEntry> stack = new ArrayDeque<>();
-    private final Map<String, Map<String, Object>> entrySavedState = new LinkedHashMap<>();
+    private final Map<BackStackEntry, Map<String, Object>> entrySavedState = new IdentityHashMap<>();
     private final State<BackStackEntry> current = State.of(null);
     private final State<Integer> stackDepth = State.of(0);
     public final Derived<Boolean> canGoBack = Derived.derive(() -> stackDepth.get() > 1);
     private String lastBlockedReason;
 
     public void registerRoute(String pattern, String screenName) {
-        routes.add(new RouteDefinition(pattern, screenName));
+        if (pattern == null || pattern.isBlank()) {
+            throw new IllegalArgumentException("Route pattern cannot be null or blank");
+        }
+        if (screenName == null || screenName.isBlank()) {
+            throw new IllegalArgumentException("Route screenName cannot be null or blank");
+        }
+        routes.add(new RouteDefinition(pattern.trim(), screenName.trim()));
     }
 
     public void addGuard(RouteGuard guard) {
@@ -98,7 +105,7 @@ public final class Router {
         State.transaction(() -> {
             if (!stack.isEmpty()) {
                 BackStackEntry popped = stack.pop();
-                entrySavedState.remove(popped.path());
+                entrySavedState.remove(popped);
             }
             stack.push(entry);
             stackDepth.set(stack.size());
@@ -125,7 +132,7 @@ public final class Router {
         if (stack.size() <= 1) return false;
         State.transaction(() -> {
             BackStackEntry popped = stack.pop();
-            entrySavedState.remove(popped.path());
+            entrySavedState.remove(popped);
             stackDepth.set(stack.size());
             current.set(stack.peek());
         });
@@ -137,7 +144,7 @@ public final class Router {
         State.transaction(() -> {
             while (stack.size() > 1) {
                 BackStackEntry popped = stack.pop();
-                entrySavedState.remove(popped.path());
+                entrySavedState.remove(popped);
             }
             stackDepth.set(stack.size());
             current.set(stack.peek());
@@ -147,15 +154,25 @@ public final class Router {
 
     public void saveCurrentEntryState(String key, Object value) {
         BackStackEntry cur = current.get();
-        if (cur == null) return;
-        entrySavedState.computeIfAbsent(cur.path(), ignored -> new LinkedHashMap<>()).put(key, value);
+        if (cur == null || key == null) return;
+        entrySavedState.computeIfAbsent(cur, ignored -> new LinkedHashMap<>()).put(key, value);
     }
 
     public Object readCurrentEntryState(String key) {
         BackStackEntry cur = current.get();
-        if (cur == null) return null;
-        Map<String, Object> state = entrySavedState.get(cur.path());
+        if (cur == null || key == null) return null;
+        Map<String, Object> state = entrySavedState.get(cur);
         return state != null ? state.get(key) : null;
+    }
+
+    public void dispose() {
+        State.transaction(() -> {
+            stack.clear();
+            entrySavedState.clear();
+            stackDepth.set(0);
+            current.set(null);
+        });
+        canGoBack.dispose();
     }
 
     private Optional<BackStackEntry> resolveWithGuards(String path, int hop) {
@@ -183,11 +200,24 @@ public final class Router {
 
     private Optional<BackStackEntry> match(String fullPath) {
         if (fullPath == null || fullPath.isBlank()) return Optional.empty();
+        for (int i = 0; i < fullPath.length(); i++) {
+            char ch = fullPath.charAt(i);
+            if (ch < 0x20 || ch == 0x7F) {
+                this.lastBlockedReason = "Control characters are forbidden in route path";
+                return Optional.empty();
+            }
+        }
         int qIdx = fullPath.indexOf('?');
         String cleanPath = qIdx >= 0 ? fullPath.substring(0, qIdx) : fullPath;
+        String[] actualSegments = splitPath(cleanPath);
+        for (String seg : actualSegments) {
+            if ("..".equals(seg) || ".".equals(seg)) {
+                this.lastBlockedReason = "Relative traversal segments are forbidden in route path";
+                return Optional.empty();
+            }
+        }
         Map<String, String> queryParams = qIdx >= 0 ? parseQuery(fullPath.substring(qIdx + 1)) : Map.of();
 
-        String[] actualSegments = splitPath(cleanPath);
         RouteDefinition wildcard = null;
 
         for (RouteDefinition def : routes) {

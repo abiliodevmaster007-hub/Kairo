@@ -50,6 +50,18 @@ public final class DoctorChecker {
                 hasSdk ? androidSdk : "Set ANDROID_HOME or ANDROID_SDK_ROOT for APK packaging"
         ));
 
+        if (hasSdk) {
+            Path sdkPath = Path.of(androidSdk);
+            boolean hasPlatform = Files.isDirectory(sdkPath.resolve("platforms/android-35"));
+            boolean hasBuildTools = Files.isDirectory(sdkPath.resolve("build-tools"));
+            boolean hasNdk = Files.isDirectory(sdkPath.resolve("ndk"));
+            checks.add(new CheckResult(
+                    "Android APK Toolchain",
+                    hasPlatform && hasBuildTools && hasNdk,
+                    "platform-35=" + hasPlatform + ", build-tools=" + hasBuildTools + ", ndk=" + hasNdk
+            ));
+        }
+
         List<String> boundaryViolations = scanNeutralImports(projectDir);
         checks.add(new CheckResult(
                 "Neutral Architecture Guard",
@@ -92,6 +104,9 @@ public final class DoctorChecker {
                                 || trimmed.startsWith("import androidx.")
                                 || trimmed.startsWith("import javafx.")
                                 || trimmed.startsWith("import javax.swing.")
+                                || trimmed.startsWith("import java.awt.")
+                                || trimmed.startsWith("import org.lwjgl.")
+                                || trimmed.startsWith("import org.jetbrains.skija.")
                                 || trimmed.startsWith("import org.reflections.")) {
                             violations.add(root.relativize(file) + " -> " + trimmed);
                         }

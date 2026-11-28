@@ -7,13 +7,20 @@ import dev.kairo.ir.IRDocument;
 import dev.kairo.ir.IRValidator;
 import dev.kairo.ir.KairoStyleDialect;
 import dev.kairo.ir.NodeIR;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.Locator;
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
+import org.xml.sax.XMLReader;
+import org.xml.sax.ext.LexicalHandler;
+import org.xml.sax.helpers.DefaultHandler;
 
 import javax.xml.XMLConstants;
-import javax.xml.stream.Location;
-import javax.xml.stream.XMLInputFactory;
-import javax.xml.stream.XMLStreamConstants;
-import javax.xml.stream.XMLStreamException;
-import javax.xml.stream.XMLStreamReader;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -21,28 +28,41 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * Secure JDK StAX XML-to-IR parser. Disables DTD, external entities and untrusted fetches.
- * Produces IRDocument with source locations, explicit component/style imports and Kairo style validation.
+ * Secure Android- & JDK-compatible SAX XML-to-IR parser.
+ * Disables DTD, external entities, and untrusted fetches without relying on javax.xml.stream (missing on Android ART).
+ * Produces IRDocument with source locations, explicit component/style imports, and Kairo style validation.
  */
 public final class KairoXmlParser {
-    private static final ThreadLocal<XMLInputFactory> SECURE_FACTORY =
+    private static final ThreadLocal<SAXParserFactory> SECURE_FACTORY =
             ThreadLocal.withInitial(KairoXmlParser::createSecureFactory);
 
-    private static XMLInputFactory createSecureFactory() {
-        XMLInputFactory factory = XMLInputFactory.newInstance();
-        factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, false);
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+    private static SAXParserFactory createSecureFactory() {
+        SAXParserFactory factory = SAXParserFactory.newInstance();
+        factory.setNamespaceAware(false);
+        factory.setValidating(false);
+        setFeatureSafely(factory, XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        setFeatureSafely(factory, "http://apache.org/xml/features/disallow-doctype-decl", true);
+        setFeatureSafely(factory, "http://xml.org/sax/features/external-general-entities", false);
+        setFeatureSafely(factory, "http://xml.org/sax/features/external-parameter-entities", false);
+        setFeatureSafely(factory, "http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
         try {
-            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        } catch (IllegalArgumentException ignored) {
-            // Some StAX implementations rely exclusively on SUPPORT_DTD=false
+            factory.setXIncludeAware(false);
+        } catch (UnsupportedOperationException ignored) {
+            // Some Android/minimal SAX parsers do not support XInclude configuration
         }
         return factory;
+    }
+
+    private static void setFeatureSafely(SAXParserFactory factory, String feature, boolean value) {
+        try {
+            factory.setFeature(feature, value);
+        } catch (ParserConfigurationException | SAXException | UnsupportedOperationException ignored) {
+            // Android Expat SAX does not implement every Xerces-specific feature URI
+        }
     }
 
     public record ParseResult(NodeIR root, Diagnostic.Bag diagnostics) {}
@@ -80,146 +100,40 @@ public final class KairoXmlParser {
         Deque<Frame> stack = new ArrayDeque<>();
         List<String> styleImports = new ArrayList<>();
         Map<String, String> componentImports = new LinkedHashMap<>();
-        NodeIR root = null;
+        NodeIR[] rootHolder = new NodeIR[1];
 
         if (xmlSource == null) {
             diagnostics.error("XML_NULL_SOURCE", "XML source cannot be null", new SourceLocation(fileName, 1, 1));
             return new IRDocument(fileName, null, styleImports, componentImports, diagnostics);
         }
 
-        XMLStreamReader reader = null;
-        try {
-            reader = SECURE_FACTORY.get().createXMLStreamReader(new StringReader(xmlSource));
-            while (reader.hasNext()) {
-                int event = reader.next();
-                if (event == XMLStreamConstants.START_ELEMENT) {
-                    Location loc = reader.getLocation();
-                    SourceLocation sourceLoc = new SourceLocation(fileName, loc.getLineNumber(), loc.getColumnNumber());
-                    String tag = reader.getLocalName();
-                    String id = null;
-                    String keyExpr = null;
-                    String slotName = null;
-                    List<String> classes = List.of();
-
-                    Map<String, String> props = new LinkedHashMap<>();
-                    Map<String, BindingSpec> bindings = new LinkedHashMap<>();
-                    Map<String, String> events = new LinkedHashMap<>();
-
-                    for (int i = 0; i < reader.getAttributeCount(); i++) {
-                        String attrName = reader.getAttributeLocalName(i);
-                        String prefix = reader.getAttributePrefix(i);
-                        String fullAttr = (prefix != null && !prefix.isEmpty() && !attrName.startsWith(prefix + ":"))
-                                ? prefix + ":" + attrName
-                                : attrName;
-                        String attrValue = reader.getAttributeValue(i);
-
-                        if ("id".equals(fullAttr)) {
-                            id = attrValue;
-                        } else if ("key".equals(fullAttr)) {
-                            keyExpr = attrValue;
-                        } else if ("name".equals(fullAttr) && "slot".equals(tag)) {
-                            slotName = attrValue;
-                        } else if ("class".equals(fullAttr)) {
-                            classes = Arrays.stream(attrValue.trim().split("\\s+"))
-                                    .filter(s -> !s.isBlank())
-                                    .toList();
-                        } else if ("style".equals(fullAttr) && !"style".equals(tag)) {
-                            validateInlineKairoStyle(attrValue, sourceLoc, diagnostics);
-                            props.put(fullAttr, attrValue);
-                        } else if (fullAttr.startsWith("bind:")) {
-                            String prop = fullAttr.substring("bind:".length());
-                            bindings.put(prop, BindingSpec.twoWay(prop, attrValue));
-                        } else if (fullAttr.startsWith("on") && fullAttr.length() > 2 && Character.isUpperCase(fullAttr.charAt(2))) {
-                            events.put(fullAttr, attrValue);
-                        } else if (attrValue.startsWith("{{") && attrValue.endsWith("}}")) {
-                            String expr = attrValue.substring(2, attrValue.length() - 2).trim();
-                            bindings.put(fullAttr, BindingSpec.oneWay(fullAttr, expr));
-                        } else {
-                            props.put(fullAttr, attrValue);
-                        }
-                    }
-
-                    Frame frame = new Frame(tag, id, keyExpr, slotName, classes, sourceLoc);
-                    frame.props.putAll(props);
-                    frame.bindings.putAll(bindings);
-                    frame.events.putAll(events);
-                    stack.push(frame);
-                } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
-                    if (!stack.isEmpty()) {
-                        stack.peek().textContent.append(reader.getText());
-                    }
-                } else if (event == XMLStreamConstants.END_ELEMENT) {
-                    Frame completed = stack.pop();
-                    if ("style".equals(completed.tag)) {
-                        String src = completed.props.get("src");
-                        if (src == null || src.isBlank()) {
-                            diagnostics.error("XML_STYLE_MISSING_SRC", "<style> directive requires 'src'", completed.location);
-                        } else {
-                            styleImports.add(src.trim());
-                        }
-                        continue;
-                    }
-                    if ("import".equals(completed.tag)) {
-                        String component = completed.props.get("component");
-                        String alias = completed.props.getOrDefault("as", component);
-                        if (component == null || component.isBlank()) {
-                            diagnostics.error("XML_IMPORT_MISSING_COMPONENT", "<import> directive requires 'component'", completed.location);
-                        } else {
-                            componentImports.put(alias.trim(), component.trim());
-                        }
-                        continue;
-                    }
-                    if ("kairo".equals(completed.tag)) {
-                        continue;
-                    }
-
-                    String trimmedText = completed.textContent.toString().trim();
-                    if (!trimmedText.isEmpty() && !completed.props.containsKey("text") && !completed.bindings.containsKey("text")) {
-                        if (trimmedText.startsWith("{{") && trimmedText.endsWith("}}")) {
-                            String expr = trimmedText.substring(2, trimmedText.length() - 2).trim();
-                            completed.bindings.put("text", BindingSpec.oneWay("text", expr));
-                        } else {
-                            completed.props.put("text", trimmedText);
-                        }
-                    }
-
-                    NodeIR node = new NodeIR(
-                            completed.tag,
-                            completed.id,
-                            completed.keyExpr,
-                            completed.classes,
-                            completed.props,
-                            completed.bindings,
-                            completed.events,
-                            completed.slotName,
-                            completed.children,
-                            completed.location
-                    );
-                    if (stack.isEmpty()) {
-                        root = node;
-                    } else if ("kairo".equals(stack.peek().tag) && root == null) {
-                        root = node;
-                    } else {
-                        stack.peek().children.add(node);
-                    }
-                }
-            }
-        } catch (XMLStreamException ex) {
-            Location loc = ex.getLocation();
-            SourceLocation sourceLoc = loc != null
-                    ? new SourceLocation(fileName, loc.getLineNumber(), loc.getColumnNumber())
-                    : new SourceLocation(fileName, -1, -1);
-            diagnostics.error("XML_SYNTAX", ex.getMessage(), sourceLoc);
-        } finally {
-            if (reader != null) {
-                try {
-                    reader.close();
-                } catch (XMLStreamException ignored) {
-                    // Best-effort reader cleanup
-                }
-            }
+        String lower = xmlSource.toLowerCase(Locale.ROOT);
+        if (lower.contains("<!doctype") || lower.contains("<!entity")) {
+            diagnostics.error("XML_SYNTAX", "DTD and ENTITY declarations are forbidden for XXE safety", new SourceLocation(fileName, 1, 1));
+            return new IRDocument(fileName, null, styleImports, componentImports, diagnostics);
         }
 
+        try {
+            SAXParser parser = SECURE_FACTORY.get().newSAXParser();
+            XMLReader reader = parser.getXMLReader();
+            SaxIrHandler handler = new SaxIrHandler(fileName, diagnostics, stack, styleImports, componentImports, rootHolder);
+            try {
+                reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler);
+            } catch (SAXException ignored) {
+                // Best-effort lexical DTD hook
+            }
+            reader.setContentHandler(handler);
+            reader.setErrorHandler(handler);
+            reader.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
+            reader.parse(new InputSource(new StringReader(xmlSource)));
+        } catch (SAXParseException ex) {
+            SourceLocation sourceLoc = new SourceLocation(fileName, ex.getLineNumber(), ex.getColumnNumber());
+            diagnostics.error("XML_SYNTAX", ex.getMessage(), sourceLoc);
+        } catch (ParserConfigurationException | SAXException | IOException ex) {
+            diagnostics.error("XML_SYNTAX", ex.getMessage(), new SourceLocation(fileName, -1, -1));
+        }
+
+        NodeIR root = rootHolder[0];
         if (root != null) {
             new IRValidator().validateInto(root, diagnostics);
         } else if (!diagnostics.hasErrors()) {
@@ -227,6 +141,188 @@ public final class KairoXmlParser {
         }
 
         return new IRDocument(fileName, root, styleImports, componentImports, diagnostics);
+    }
+
+    private final class SaxIrHandler extends DefaultHandler implements LexicalHandler {
+        private final String fileName;
+        private final Diagnostic.Bag diagnostics;
+        private final Deque<Frame> stack;
+        private final List<String> styleImports;
+        private final Map<String, String> componentImports;
+        private final NodeIR[] rootHolder;
+        private Locator locator;
+
+        private SaxIrHandler(
+                String fileName,
+                Diagnostic.Bag diagnostics,
+                Deque<Frame> stack,
+                List<String> styleImports,
+                Map<String, String> componentImports,
+                NodeIR[] rootHolder) {
+            this.fileName = fileName;
+            this.diagnostics = diagnostics;
+            this.stack = stack;
+            this.styleImports = styleImports;
+            this.componentImports = componentImports;
+            this.rootHolder = rootHolder;
+        }
+
+        @Override
+        public void setDocumentLocator(Locator locator) {
+            this.locator = locator;
+        }
+
+        private SourceLocation currentLocation() {
+            if (locator == null) {
+                return new SourceLocation(fileName, -1, -1);
+            }
+            return new SourceLocation(fileName, locator.getLineNumber(), locator.getColumnNumber());
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String qName, Attributes attributes) {
+            SourceLocation sourceLoc = currentLocation();
+            String tag = (qName != null && !qName.isEmpty()) ? qName : localName;
+            String id = null;
+            String keyExpr = null;
+            String slotName = null;
+            List<String> classes = List.of();
+
+            Map<String, String> props = new LinkedHashMap<>();
+            Map<String, BindingSpec> bindings = new LinkedHashMap<>();
+            Map<String, String> events = new LinkedHashMap<>();
+
+            for (int i = 0; i < attributes.getLength(); i++) {
+                String fullAttr = attributes.getQName(i);
+                if (fullAttr == null || fullAttr.isEmpty()) {
+                    fullAttr = attributes.getLocalName(i);
+                }
+                String attrValue = attributes.getValue(i);
+                if (attrValue == null) {
+                    attrValue = "";
+                }
+
+                if ("id".equals(fullAttr)) {
+                    id = attrValue;
+                } else if ("key".equals(fullAttr)) {
+                    keyExpr = attrValue;
+                } else if ("name".equals(fullAttr) && "slot".equals(tag)) {
+                    slotName = attrValue;
+                } else if ("class".equals(fullAttr)) {
+                    classes = Arrays.stream(attrValue.trim().split("\\s+"))
+                            .filter(s -> !s.isBlank())
+                            .toList();
+                } else if ("style".equals(fullAttr) && !"style".equals(tag)) {
+                    validateInlineKairoStyle(attrValue, sourceLoc, diagnostics);
+                    props.put(fullAttr, attrValue);
+                } else if (fullAttr.startsWith("bind:")) {
+                    String prop = fullAttr.substring("bind:".length());
+                    bindings.put(prop, BindingSpec.twoWay(prop, attrValue));
+                } else if (fullAttr.startsWith("on") && fullAttr.length() > 2 && Character.isUpperCase(fullAttr.charAt(2))) {
+                    events.put(fullAttr, attrValue);
+                } else if (attrValue.startsWith("{{") && attrValue.endsWith("}}")) {
+                    String expr = attrValue.substring(2, attrValue.length() - 2).trim();
+                    bindings.put(fullAttr, BindingSpec.oneWay(fullAttr, expr));
+                } else {
+                    props.put(fullAttr, attrValue);
+                }
+            }
+
+            Frame frame = new Frame(tag, id, keyExpr, slotName, classes, sourceLoc);
+            frame.props.putAll(props);
+            frame.bindings.putAll(bindings);
+            frame.events.putAll(events);
+            stack.push(frame);
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) {
+            if (!stack.isEmpty() && length > 0) {
+                stack.peek().textContent.append(ch, start, length);
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String qName) {
+            if (stack.isEmpty()) {
+                return;
+            }
+            Frame completed = stack.pop();
+            if ("style".equals(completed.tag)) {
+                String src = completed.props.get("src");
+                if (src == null || src.isBlank()) {
+                    diagnostics.error("XML_STYLE_MISSING_SRC", "<style> directive requires 'src'", completed.location);
+                } else {
+                    styleImports.add(src.trim());
+                }
+                return;
+            }
+            if ("import".equals(completed.tag)) {
+                String component = completed.props.get("component");
+                String alias = completed.props.getOrDefault("as", component);
+                if (component == null || component.isBlank()) {
+                    diagnostics.error("XML_IMPORT_MISSING_COMPONENT", "<import> directive requires 'component'", completed.location);
+                } else {
+                    componentImports.put(alias.trim(), component.trim());
+                }
+                return;
+            }
+            if ("kairo".equals(completed.tag)) {
+                return;
+            }
+
+            String trimmedText = completed.textContent.toString().trim();
+            if (!trimmedText.isEmpty() && !completed.props.containsKey("text") && !completed.bindings.containsKey("text")) {
+                if (trimmedText.startsWith("{{") && trimmedText.endsWith("}}")) {
+                    String expr = trimmedText.substring(2, trimmedText.length() - 2).trim();
+                    completed.bindings.put("text", BindingSpec.oneWay("text", expr));
+                } else {
+                    completed.props.put("text", trimmedText);
+                }
+            }
+
+            NodeIR node = new NodeIR(
+                    completed.tag,
+                    completed.id,
+                    completed.keyExpr,
+                    completed.classes,
+                    completed.props,
+                    completed.bindings,
+                    completed.events,
+                    completed.slotName,
+                    completed.children,
+                    completed.location
+            );
+            if (stack.isEmpty()) {
+                rootHolder[0] = node;
+            } else if ("kairo".equals(stack.peek().tag) && rootHolder[0] == null) {
+                rootHolder[0] = node;
+            } else {
+                stack.peek().children.add(node);
+            }
+        }
+
+        @Override
+        public void error(SAXParseException e) throws SAXException {
+            throw e;
+        }
+
+        @Override
+        public void fatalError(SAXParseException e) throws SAXException {
+            throw e;
+        }
+
+        @Override
+        public void startDTD(String name, String publicId, String systemId) throws SAXException {
+            throw new SAXParseException("DTD declarations are forbidden for XXE safety", locator);
+        }
+
+        @Override public void endDTD() {}
+        @Override public void startEntity(String name) {}
+        @Override public void endEntity(String name) {}
+        @Override public void startCDATA() {}
+        @Override public void endCDATA() {}
+        @Override public void comment(char[] ch, int start, int length) {}
     }
 
     private void validateInlineKairoStyle(String rawStyle, SourceLocation location, Diagnostic.Bag diagnostics) {

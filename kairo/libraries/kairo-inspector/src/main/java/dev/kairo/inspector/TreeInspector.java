@@ -56,10 +56,14 @@ public final class TreeInspector {
         if (model == null) return "<no model>";
         StringBuilder sb = new StringBuilder("Bindings:\n");
         for (Map.Entry<String, Supplier<Object>> entry : model.exposedBindings().entrySet()) {
-            Object raw = entry.getValue().get();
-            Object unwrapped = unwrapReactive(raw);
-            String masked = SecretRedactor.redactBindingValue(entry.getKey(), unwrapped);
-            sb.append("  ").append(entry.getKey()).append(" = ").append(masked).append('\n');
+            try {
+                Object raw = entry.getValue().get();
+                Object unwrapped = unwrapReactive(raw);
+                String masked = SecretRedactor.redactBindingValue(entry.getKey(), unwrapped);
+                sb.append("  ").append(entry.getKey()).append(" = ").append(masked).append('\n');
+            } catch (RuntimeException ex) {
+                sb.append("  ").append(entry.getKey()).append(" = <error: ").append(ex.getMessage()).append(">\n");
+            }
         }
         for (Map.Entry<String, State<String>> entry : model.twoWayStringStates().entrySet()) {
             String masked = SecretRedactor.redactBindingValue(entry.getKey(), entry.getValue().get());
@@ -108,7 +112,8 @@ public final class TreeInspector {
     public String dumpSnapshot(KairoRuntime runtime, KairoRuntime.ScreenModel model, Renderer renderer) {
         StringBuilder sb = new StringBuilder();
         sb.append("=== Kairo Inspector Snapshot ===\n");
-        sb.append("theme=").append(runtime.activeTheme())
+        sb.append("state=").append(runtime.state())
+                .append(" theme=").append(runtime.activeTheme())
                 .append(" totalPatches=").append(totalPatchCount(runtime))
                 .append(" retainedIdentities=").append(runtime.retainedIdentityCount());
         if (renderer != null) {
@@ -116,6 +121,12 @@ public final class TreeInspector {
             sb.append(" backend=").append(stats.backendName())
                     .append(" nativeCpp=").append(stats.nativeAccelerated())
                     .append(" mountedNodes=").append(stats.mountedNodes());
+        }
+        try {
+            runtime.verifyRendererConsistency();
+            sb.append(" consistent=true");
+        } catch (RuntimeException consistencyEx) {
+            sb.append(" consistent=false consistencyError=").append(consistencyEx.getMessage());
         }
         sb.append('\n');
         sb.append(dumpPerformanceReport(runtime));

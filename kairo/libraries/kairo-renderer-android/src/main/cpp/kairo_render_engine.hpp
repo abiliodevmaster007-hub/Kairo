@@ -82,12 +82,13 @@ private:
         float inheritedOpacity,
         ClipRect clip,
         uint32_t* pixels,
-        int32_t stridePixels
+        int32_t stridePixels,
+        int32_t depth
     ) const;
 
     void removeNodeRecursive(int64_t id);
 
-    int64_t hitTestRecursive(int64_t nodeId, float localX, float localY, float offsetX, float offsetY) const;
+    int64_t hitTestRecursive(int64_t nodeId, float localX, float localY, float offsetX, float offsetY, int32_t depth) const;
 
     int64_t root_id_ = -1;
     std::unordered_map<int64_t, NativeRenderNode> nodes_;

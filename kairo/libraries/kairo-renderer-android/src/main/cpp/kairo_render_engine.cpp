@@ -157,7 +157,11 @@ void KairoSceneGraph::setChildren(int64_t parentId, const int64_t* childIds, int
     if (it == nodes_.end()) {
         return;
     }
-    it->second.children.assign(childIds, childIds + std::max(0, count));
+    if (count <= 0 || childIds == nullptr) {
+        it->second.children.clear();
+        return;
+    }
+    it->second.children.assign(childIds, childIds + count);
 }
 
 void KairoSceneGraph::removeNode(int64_t id) {
@@ -199,7 +203,7 @@ int64_t KairoSceneGraph::hitTest(float x, float y) const {
     if (root_id_ < 0) {
         return -1;
     }
-    return hitTestRecursive(root_id_, x, y, 0.0f, 0.0f);
+    return hitTestRecursive(root_id_, x, y, 0.0f, 0.0f, 0);
 }
 
 int64_t KairoSceneGraph::hitTestRecursive(
@@ -207,8 +211,12 @@ int64_t KairoSceneGraph::hitTestRecursive(
     float x,
     float y,
     float offsetX,
-    float offsetY
+    float offsetY,
+    int32_t depth
 ) const {
+    if (depth >= 256) {
+        return -1;
+    }
     auto it = nodes_.find(nodeId);
     if (it == nodes_.end()) {
         return -1;
@@ -228,7 +236,7 @@ int64_t KairoSceneGraph::hitTestRecursive(
     }
 
     for (auto rit = node.children.rbegin(); rit != node.children.rend(); ++rit) {
-        int64_t childHit = hitTestRecursive(*rit, x, y, absX, absY);
+        int64_t childHit = hitTestRecursive(*rit, x, y, absX, absY, depth + 1);
         if (childHit >= 0) {
             return childHit;
         }
@@ -250,7 +258,7 @@ void KairoSceneGraph::renderToRgba8888(
         return;
     }
     const ClipRect viewportClip{0, 0, bufferWidth, bufferHeight};
-    renderNodeRecursive(root_id_, 0.0f, 0.0f, 1.0f, viewportClip, pixels, stridePixels);
+    renderNodeRecursive(root_id_, 0.0f, 0.0f, 1.0f, viewportClip, pixels, stridePixels, 0);
 }
 
 void KairoSceneGraph::renderNodeRecursive(
@@ -260,8 +268,12 @@ void KairoSceneGraph::renderNodeRecursive(
     float inheritedOpacity,
     ClipRect clip,
     uint32_t* pixels,
-    int32_t stridePixels
+    int32_t stridePixels,
+    int32_t depth
 ) const {
+    if (depth >= 256) {
+        return;
+    }
     auto it = nodes_.find(nodeId);
     if (it == nodes_.end()) {
         return;
@@ -300,7 +312,7 @@ void KairoSceneGraph::renderNodeRecursive(
     }
 
     for (int64_t childId : node.children) {
-        renderNodeRecursive(childId, absX, absY, effectiveOpacity, nextClip, pixels, stridePixels);
+        renderNodeRecursive(childId, absX, absY, effectiveOpacity, nextClip, pixels, stridePixels, depth + 1);
     }
 }
 
@@ -422,7 +434,9 @@ Java_dev_kairo_renderer_android_KairoNativeEngine_nativeRenderToSurface(JNIEnv* 
         ANativeWindow_release(window);
         return JNI_FALSE;
     }
-    if (buffer.bits && (buffer.format == WINDOW_FORMAT_RGBA_8888 || buffer.format == WINDOW_FORMAT_RGBX_8888)) {
+    const bool supportedFormat =
+        buffer.bits && (buffer.format == WINDOW_FORMAT_RGBA_8888 || buffer.format == WINDOW_FORMAT_RGBX_8888);
+    if (supportedFormat) {
         std::memset(buffer.bits, 0, static_cast<size_t>(buffer.stride) * static_cast<size_t>(buffer.height) * 4u);
         graph->renderToRgba8888(
             static_cast<uint32_t*>(buffer.bits),
@@ -433,7 +447,7 @@ Java_dev_kairo_renderer_android_KairoNativeEngine_nativeRenderToSurface(JNIEnv* 
     }
     ANativeWindow_unlockAndPost(window);
     ANativeWindow_release(window);
-    return JNI_TRUE;
+    return supportedFormat ? JNI_TRUE : JNI_FALSE;
 }
 
 } // extern "C"

@@ -3,6 +3,10 @@ package dev.kairo.examples.login.android;
 import android.app.Activity;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.components.input.InputComponents;
@@ -17,6 +21,8 @@ import dev.kairo.xml.KairoXmlParser;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -25,38 +31,75 @@ import java.nio.charset.StandardCharsets;
  */
 public final class KairoLoginActivity extends Activity {
     private KairoRuntime runtime;
+    private AndroidRenderer renderer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        ComponentRegistry registry = new ComponentRegistry();
-        BasicComponents.registerAll(registry);
-        InputComponents.registerAll(registry);
+        try {
+            ComponentRegistry registry = new ComponentRegistry();
+            BasicComponents.registerAll(registry);
+            InputComponents.registerAll(registry);
 
-        AndroidRenderer renderer = new AndroidRenderer(this);
-        runtime = new KairoRuntime(registry, renderer);
+            renderer = new AndroidRenderer(this);
+            ViewGroup rootHost = renderer.rootContainerView();
+            rootHost.setBackgroundColor(0xFF09090B);
 
-        String xml = readAsset("kairo/login.xml");
-        String css = readAsset("kairo/login.css");
+            runtime = new KairoRuntime(registry, renderer);
 
-        var parsed = new KairoXmlParser().parse("login.xml", xml);
-        if (parsed.diagnostics().hasErrors()) {
-            throw new IllegalStateException("Login XML errors: " + parsed.diagnostics().all());
+            String xml = readAsset("kairo/login.xml");
+            String css = readAsset("kairo/login.css");
+
+            var parsed = new KairoXmlParser().parse("login.xml", xml);
+            if (parsed.diagnostics().hasErrors()) {
+                throw new IllegalStateException("Login XML errors: " + parsed.diagnostics().all());
+            }
+            CssStylesheet stylesheet = new KairoCssParser().parse(css);
+
+            DisplayMetrics metrics = getResources().getDisplayMetrics();
+            int width = metrics != null && metrics.widthPixels > 0 ? metrics.widthPixels : 1080;
+            int height = metrics != null && metrics.heightPixels > 0 ? metrics.heightPixels : 1920;
+            LayoutConstraints viewport = LayoutConstraints.fixed(width, height);
+
+            runtime.mount(parsed.root(), stylesheet, new LoginScreenModel(), viewport);
+
+            FrameLayout insetHost = new FrameLayout(this);
+            insetHost.setFitsSystemWindows(true);
+            insetHost.setBackgroundColor(0xFF09090B);
+            insetHost.addView(rootHost, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+            setContentView(insetHost);
+        } catch (Throwable ex) {
+            showStartupErrorScreen(ex);
         }
-        CssStylesheet stylesheet = new KairoCssParser().parse(css);
+    }
 
-        DisplayMetrics metrics = getResources().getDisplayMetrics();
-        LayoutConstraints viewport = LayoutConstraints.fixed(metrics.widthPixels, metrics.heightPixels);
-
-        runtime.mount(parsed.root(), stylesheet, new LoginScreenModel(), viewport);
-        setContentView(renderer.rootContainerView());
+    private void showStartupErrorScreen(Throwable ex) {
+        StringWriter sw = new StringWriter();
+        ex.printStackTrace(new PrintWriter(sw));
+        TextView tv = new TextView(this);
+        tv.setText("Kairo startup failure:\n\n" + sw);
+        tv.setTextColor(0xFFFCA5A5);
+        tv.setBackgroundColor(0xFF18181B);
+        tv.setPadding(36, 96, 36, 36);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(0xFF18181B);
+        scroll.addView(tv);
+        setContentView(scroll);
     }
 
     @Override
     protected void onDestroy() {
         if (runtime != null) {
             runtime.destroy();
+            runtime = null;
+        }
+        if (renderer != null) {
+            renderer.destroy();
+            renderer = null;
         }
         super.onDestroy();
     }

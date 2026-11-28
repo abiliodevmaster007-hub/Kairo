@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -64,6 +65,7 @@ public final class KairoRenderEngine {
     private long lastFrameDurationMicros;
 
     public KairoRenderEngine(Context context, ResourceManager resourceManager) {
+        Objects.requireNonNull(context, "androidContext cannot be null");
         this.rootContainer = new KairoLayoutHostGroup(context);
         this.viewFactory = new KairoViewFactory(context, imeBridge, resourceManager);
     }
@@ -87,9 +89,26 @@ public final class KairoRenderEngine {
     public LayoutEngine.LeafMeasurer leafMeasurer() {
         return (node, constraints) -> {
             NodeRecord existing = nodes.get(node.id());
-            View view = existing != null
-                    ? existing.view
-                    : viewFactory.createView(node.id(), node.componentType(), eventSink);
+            View view;
+            if (existing != null) {
+                view = existing.view;
+            } else {
+                view = viewFactory.createView(node.id(), node.componentType(), ignored -> {});
+                if (node.props() != null) {
+                    for (Map.Entry<String, String> entry : node.props().entrySet()) {
+                        viewFactory.applyProperty(node.id(), view, node.componentType(), entry.getKey(), entry.getValue());
+                    }
+                }
+                KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
+                        node.componentType(),
+                        node.style(),
+                        LayoutBounds.ZERO,
+                        Set.of(),
+                        node.props()
+                );
+                KairoStyleApplier.apply(view, node.style(), encoded);
+                viewFactory.cleanupNode(node.id());
+            }
             int wSpec = Double.isFinite(constraints.maxWidth())
                     ? View.MeasureSpec.makeMeasureSpec(Math.max(0, (int) constraints.maxWidth()), View.MeasureSpec.AT_MOST)
                     : View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
@@ -125,34 +144,133 @@ public final class KairoRenderEngine {
         return new AndroidRenderer.AndroidViewHandle(rootId, componentType, rootView);
     }
 
+    private record NodeSnapshot(
+            KairoId id,
+            String componentType,
+            View view,
+            Map<String, String> props,
+            List<KairoId> childIds,
+            ComputedStyle style,
+            LayoutBounds bounds,
+            Set<VisualState> visualStates
+    ) {}
+
     public void applyBatch(List<RenderPatch> patchBatch) {
         if (patchBatch == null || patchBatch.isEmpty()) {
             lastPatchBatchSize = 0;
             return;
         }
+        RenderPatchBatchValidator.validate(patchBatch);
+
+        Map<KairoId, NodeSnapshot> snapshot = captureSnapshot();
+        Map<View, LayoutBounds> pendingBoundsSnapshot = new LinkedHashMap<>(pendingBounds);
+        KairoId prevRootId = this.rootNodeId;
+
         long startNs = System.nanoTime();
-        for (RenderPatch patch : patchBatch) {
-            if (patch instanceof RenderPatch.CreateNode create) {
-                handleCreateNode(create);
-            } else if (patch instanceof RenderPatch.UpdateProp prop) {
-                handleUpdateProp(prop);
-            } else if (patch instanceof RenderPatch.UpdateStyle stylePatch) {
-                handleUpdateStyle(stylePatch);
-            } else if (patch instanceof RenderPatch.UpdateVisualStates vsPatch) {
-                handleUpdateVisualStates(vsPatch);
-            } else if (patch instanceof RenderPatch.UpdateBounds boundsPatch) {
-                handleUpdateBounds(boundsPatch);
-            } else if (patch instanceof RenderPatch.InsertChild insert) {
-                handleInsertChild(insert);
-            } else if (patch instanceof RenderPatch.MoveChild move) {
-                handleMoveChild(move);
-            } else if (patch instanceof RenderPatch.RemoveNode remove) {
-                handleRemoveNode(remove);
+        try {
+            for (RenderPatch patch : patchBatch) {
+                if (patch instanceof RenderPatch.CreateNode create) {
+                    handleCreateNode(create);
+                } else if (patch instanceof RenderPatch.UpdateProp prop) {
+                    handleUpdateProp(prop);
+                } else if (patch instanceof RenderPatch.UpdateStyle stylePatch) {
+                    handleUpdateStyle(stylePatch);
+                } else if (patch instanceof RenderPatch.UpdateVisualStates vsPatch) {
+                    handleUpdateVisualStates(vsPatch);
+                } else if (patch instanceof RenderPatch.UpdateBounds boundsPatch) {
+                    handleUpdateBounds(boundsPatch);
+                } else if (patch instanceof RenderPatch.InsertChild insert) {
+                    handleInsertChild(insert);
+                } else if (patch instanceof RenderPatch.MoveChild move) {
+                    handleMoveChild(move);
+                } else if (patch instanceof RenderPatch.RemoveNode remove) {
+                    handleRemoveNode(remove);
+                }
+            }
+            lastPatchBatchSize = patchBatch.size();
+            totalPatchesApplied += patchBatch.size();
+            lastFrameDurationMicros = Math.max(1L, (System.nanoTime() - startNs) / 1_000L);
+        } catch (RuntimeException ex) {
+            restoreSnapshot(snapshot, pendingBoundsSnapshot, prevRootId);
+            throw ex;
+        }
+    }
+
+    private Map<KairoId, NodeSnapshot> captureSnapshot() {
+        Map<KairoId, NodeSnapshot> snapshot = new LinkedHashMap<>(nodes.size());
+        for (NodeRecord rec : nodes.values()) {
+            snapshot.put(rec.id, new NodeSnapshot(
+                    rec.id,
+                    rec.componentType,
+                    rec.view,
+                    new LinkedHashMap<>(rec.props),
+                    new ArrayList<>(rec.childIds),
+                    rec.style,
+                    rec.bounds,
+                    Set.copyOf(rec.visualStates)
+            ));
+        }
+        return snapshot;
+    }
+
+    private void restoreSnapshot(
+            Map<KairoId, NodeSnapshot> snapshot,
+            Map<View, LayoutBounds> pendingBoundsSnapshot,
+            KairoId prevRootId) {
+        for (KairoId currentId : new ArrayList<>(nodes.keySet())) {
+            if (!snapshot.containsKey(currentId)) {
+                viewFactory.cleanupNode(currentId);
             }
         }
-        lastPatchBatchSize = patchBatch.size();
-        totalPatchesApplied += patchBatch.size();
-        lastFrameDurationMicros = Math.max(1L, (System.nanoTime() - startNs) / 1_000L);
+        rootContainer.removeAllViews();
+        nodes.clear();
+        pendingBounds.clear();
+        pendingBounds.putAll(pendingBoundsSnapshot);
+        this.rootNodeId = prevRootId;
+        nativeEngine.clear();
+        if (prevRootId != null) {
+            nativeEngine.setRoot(prevRootId.value());
+        }
+
+        for (NodeSnapshot snap : snapshot.values()) {
+            ViewGroup host = resolveChildHost(snap.view());
+            if (host != null) {
+                host.removeAllViews();
+            }
+            NodeRecord restored = new NodeRecord(snap.id(), snap.componentType(), snap.view());
+            restored.props.putAll(snap.props());
+            restored.childIds.addAll(snap.childIds());
+            restored.style = snap.style();
+            restored.bounds = snap.bounds();
+            restored.visualStates = snap.visualStates();
+            nodes.put(restored.id, restored);
+        }
+
+        NodeRecord rootRec = prevRootId != null ? nodes.get(prevRootId) : null;
+        if (rootRec != null) {
+            rootContainer.addView(rootRec.view);
+            rootContainer.setChildBounds(rootRec.view, rootRec.bounds);
+        }
+
+        for (NodeRecord rec : nodes.values()) {
+            ViewGroup host = resolveChildHost(rec.view);
+            if (host != null) {
+                for (KairoId childId : rec.childIds) {
+                    NodeRecord child = nodes.get(childId);
+                    if (child != null) {
+                        host.addView(child.view);
+                        if (host instanceof KairoLayoutHostGroup group) {
+                            group.setChildBounds(child.view, child.bounds);
+                        }
+                    }
+                }
+            }
+            for (Map.Entry<String, String> prop : rec.props.entrySet()) {
+                viewFactory.applyProperty(rec.id, rec.view, rec.componentType, prop.getKey(), prop.getValue());
+            }
+            syncVisuals(rec);
+            syncNativeChildren(rec);
+        }
     }
 
     public void unmountRoot() {

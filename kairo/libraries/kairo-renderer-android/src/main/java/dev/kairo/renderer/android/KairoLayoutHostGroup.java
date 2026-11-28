@@ -34,6 +34,26 @@ public class KairoLayoutHostGroup extends ViewGroup {
     }
 
     @Override
+    public void removeView(View view) {
+        boundsMap.remove(view);
+        super.removeView(view);
+    }
+
+    @Override
+    public void removeViewAt(int index) {
+        if (index >= 0 && index < getChildCount()) {
+            boundsMap.remove(getChildAt(index));
+        }
+        super.removeViewAt(index);
+    }
+
+    @Override
+    public void removeAllViews() {
+        boundsMap.clear();
+        super.removeAllViews();
+    }
+
+    @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = MeasureSpec.getSize(heightMeasureSpec);

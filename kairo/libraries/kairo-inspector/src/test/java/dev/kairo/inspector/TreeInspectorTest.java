@@ -91,4 +91,29 @@ final class TreeInspectorTest {
         assertThat(dump).doesNotContain("secret_bearer_token_abc");
         assertThat(dump).doesNotContain("hunter2");
     }
+
+    @Test
+    void masksCredentialShapedValuesAndHandlesFailingBindingsInInspector() {
+        assertThat(SecretRedactor.redactBindingValue("header", "Bearer abc.def.ghi"))
+                .isEqualTo(SecretRedactor.REDACTED_MASK);
+        assertThat(SecretRedactor.redactBindingValue("field", "AIzaSyDummyValue123"))
+                .isEqualTo(SecretRedactor.REDACTED_MASK);
+
+        KairoRuntime.ScreenModel flakyModel = new KairoRuntime.ScreenModel() {
+            @Override
+            public Map<String, Supplier<Object>> exposedBindings() {
+                return Map.of(
+                        "safe", () -> "ok",
+                        "broken", () -> { throw new IllegalStateException("eval boom"); }
+                );
+            }
+
+            @Override public Map<String, State<String>> twoWayStringStates() { return Map.of(); }
+            @Override public Map<String, Runnable> actions() { return Map.of(); }
+        };
+
+        String dump = new TreeInspector().dumpBindings(flakyModel);
+        assertThat(dump).contains("safe = ok");
+        assertThat(dump).contains("broken = <error: eval boom>");
+    }
 }

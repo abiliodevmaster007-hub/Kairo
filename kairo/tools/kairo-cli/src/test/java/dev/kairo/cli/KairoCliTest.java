@@ -87,14 +87,15 @@ final class KairoCliTest {
 
         Path badModel = tempDir.resolve("src/main/java/app/BadModel.java");
         Files.createDirectories(badModel.getParent());
-        Files.writeString(badModel, "package app;\nimport android.widget.TextView;\npublic class BadModel {}");
+        Files.writeString(badModel, "package app;\nimport android.widget.TextView;\nimport java.awt.Color;\npublic class BadModel {}");
 
         DoctorChecker.DoctorReport report = new DoctorChecker().run(tempDir);
-        assertThat(report.checks().stream()
+        DoctorChecker.CheckResult archCheck = report.checks().stream()
                 .filter(c -> c.label().equals("Neutral Architecture Guard"))
                 .findFirst()
-                .orElseThrow()
-                .ok()).isFalse();
+                .orElseThrow();
+        assertThat(archCheck.ok()).isFalse();
+        assertThat(archCheck.detail()).contains("android.widget.TextView").contains("java.awt.Color");
     }
 
     @Test

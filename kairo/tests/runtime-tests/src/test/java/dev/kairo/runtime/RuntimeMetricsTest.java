@@ -101,6 +101,8 @@ final class RuntimeMetricsTest {
         assertThat(report).contains("Nodes removed:          1");
 
         String snapshot = inspector.dumpSnapshot(runtime, model, renderer);
+        assertThat(snapshot).contains("state=MOUNTED");
+        assertThat(snapshot).contains("consistent=true");
         assertThat(snapshot).contains("Runtime Performance:");
         assertThat(snapshot).contains("headline");
 

@@ -46,4 +46,31 @@ final class RouterTest {
         assertThat(router.popToRoot()).isTrue();
         assertThat(router.current().get().screenName()).isEqualTo("UserDetailScreen");
     }
+
+    @Test
+    void validatesRoutesBlocksTraversalIsolatesDuplicatePathEntryStateAndDisposesCleanly() {
+        Router router = new Router();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> router.registerRoute(" ", "Blank"))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> router.registerRoute("/home", " "))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        router.registerRoute("/item", "ItemScreen");
+        assertThat(router.navigate("/item/../secret")).isFalse();
+        assertThat(router.lastBlockedReason()).contains("traversal");
+
+        assertThat(router.navigate("/item")).isTrue();
+        router.saveCurrentEntryState("draft", "first");
+        assertThat(router.navigate("/item")).isTrue();
+        assertThat(router.readCurrentEntryState("draft")).isNull();
+        router.saveCurrentEntryState("draft", "second");
+        assertThat(router.readCurrentEntryState("draft")).isEqualTo("second");
+
+        assertThat(router.back()).isTrue();
+        assertThat(router.readCurrentEntryState("draft")).isEqualTo("first");
+
+        router.dispose();
+        assertThat(router.backStack()).isEmpty();
+        assertThat(router.current().get()).isNull();
+    }
 }

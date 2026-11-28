@@ -44,13 +44,17 @@ public final class ListWindow {
         if (totalItems <= 0) {
             return new WindowRange(0, -1, 0, 0, 0);
         }
-        double itemH = Math.max(1.0, estimatedItemHeight);
+        double safeItemH = Double.isFinite(estimatedItemHeight) ? estimatedItemHeight : 1.0;
+        double safeViewportH = Double.isFinite(viewportHeight) ? Math.max(0.0, viewportHeight) : 0.0;
+        double safeScrollY = Double.isFinite(scrollOffsetY) ? scrollOffsetY : 0.0;
+
+        double itemH = Math.max(1.0, safeItemH);
         double totalH = totalItems * itemH;
-        double maxOffset = Math.max(0.0, totalH - Math.max(0.0, viewportHeight));
-        double clampedOffset = Math.max(0.0, Math.min(maxOffset, scrollOffsetY));
+        double maxOffset = Math.max(0.0, totalH - safeViewportH);
+        double clampedOffset = Math.max(0.0, Math.min(maxOffset, safeScrollY));
 
         int firstVisible = (int) Math.floor(clampedOffset / itemH);
-        int lastVisible = (int) Math.ceil((clampedOffset + Math.max(1.0, viewportHeight)) / itemH) - 1;
+        int lastVisible = (int) Math.ceil((clampedOffset + Math.max(1.0, safeViewportH)) / itemH) - 1;
         int overscan = Math.max(0, overscanCount);
 
         int start = Math.max(0, firstVisible - overscan);

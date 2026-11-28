@@ -6,6 +6,8 @@ import dev.kairo.renderer.api.RenderPatch;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -16,7 +18,8 @@ import java.util.Set;
 
 /**
  * Keyed and unkeyed VirtualNode tree reconciler producing minimal ordered RenderPatches
- * using O(1) StableKey and logicalId indexing plus MoveChild for reordered lists.
+ * using O(1) StableKey and logicalId indexing, O(n log n) LIS move minimization,
+ * and block-indexed working order for scalable 10,000+ child diffs.
  */
 public final class Reconciler {
     public List<RenderPatch> diff(VirtualNode prev, VirtualNode next) {
@@ -107,8 +110,7 @@ public final class Reconciler {
             }
         }
 
-        List<VirtualNode> working = new ArrayList<>(prevChildren);
-        Set<VirtualNode> matchedPrevSet = java.util.Collections.newSetFromMap(new IdentityHashMap<>(nextChildren.size() * 2));
+        Set<VirtualNode> matchedPrevSet = Collections.newSetFromMap(new IdentityHashMap<>(nextChildren.size() * 2));
         List<VirtualNode> matchedPrevForNext = new ArrayList<>(nextChildren.size());
 
         // Pass 1: O(1) key/logicalId matching + positional fallback
@@ -121,54 +123,243 @@ public final class Reconciler {
             matchedPrevForNext.add(match);
         }
 
-        // Pass 2: Remove unmatched previous children in reverse index order
-        for (int i = working.size() - 1; i >= 0; i--) {
-            VirtualNode prevChild = working.get(i);
+        // Pass 2: Remove unmatched previous children in reverse order and collect survivors in prev order
+        for (int i = prevChildren.size() - 1; i >= 0; i--) {
+            VirtualNode prevChild = prevChildren.get(i);
             if (!matchedPrevSet.contains(prevChild)) {
                 patches.add(new RenderPatch.RemoveNode(prevChild.id()));
-                working.remove(i);
             }
         }
 
-        // Build O(1) index map for remaining survivors
-        Map<KairoId, Integer> workingIndexById = new HashMap<>(Math.max(16, nextChildren.size() * 2));
-        for (int i = 0; i < working.size(); i++) {
-            workingIndexById.put(working.get(i).id(), i);
+        List<VirtualNode> survivors = new ArrayList<>(matchedPrevSet.size());
+        Map<KairoId, Integer> survivorIndexById = new HashMap<>(Math.max(16, matchedPrevSet.size() * 2));
+        for (VirtualNode prevChild : prevChildren) {
+            if (matchedPrevSet.contains(prevChild)) {
+                survivorIndexById.put(prevChild.id(), survivors.size());
+                survivors.add(prevChild);
+            }
         }
 
-        // Pass 3: Reorder survivors via MoveChild, insert new nodes, and recursively diff matched nodes
-        for (int targetIdx = 0; targetIdx < nextChildren.size(); targetIdx++) {
-            VirtualNode nextChild = nextChildren.get(targetIdx);
-            VirtualNode matchedPrev = matchedPrevForNext.get(targetIdx);
-
-            if (matchedPrev == null) {
+        if (survivors.isEmpty()) {
+            for (int i = 0; i < nextChildren.size(); i++) {
+                VirtualNode nextChild = nextChildren.get(i);
                 emitMountSubtree(nextChild, patches);
-                patches.add(new RenderPatch.InsertChild(parentId, nextChild.id(), targetIdx));
-                boolean isAppend = targetIdx == working.size();
-                working.add(targetIdx, nextChild);
-                if (isAppend) {
-                    workingIndexById.put(nextChild.id(), targetIdx);
-                } else {
-                    refreshWorkingIndices(working, workingIndexById, targetIdx, working.size() - 1);
-                }
-            } else {
-                int currentIdx;
-                if (targetIdx < working.size() && Objects.equals(working.get(targetIdx).id(), matchedPrev.id())) {
-                    currentIdx = targetIdx;
-                } else {
-                    Integer mapped = workingIndexById.get(matchedPrev.id());
-                    currentIdx = mapped != null ? mapped : -1;
-                }
-                if (currentIdx != targetIdx && currentIdx >= 0) {
-                    patches.add(new RenderPatch.MoveChild(parentId, matchedPrev.id(), currentIdx, targetIdx));
-                    VirtualNode moved = working.remove(currentIdx);
-                    working.add(targetIdx, moved);
-                    int lo = Math.min(currentIdx, targetIdx);
-                    int hi = Math.max(currentIdx, targetIdx);
-                    refreshWorkingIndices(working, workingIndexById, lo, hi);
-                }
-                reconcileNode(matchedPrev, nextChild, patches);
+                patches.add(new RenderPatch.InsertChild(parentId, nextChild.id(), i));
             }
+            return;
+        }
+
+        // Compute Longest Increasing Subsequence over surviving prev positions to minimize MoveChild patches
+        int nextCount = nextChildren.size();
+        int[] nextSurvivorIndex = new int[nextCount];
+        for (int i = 0; i < nextCount; i++) {
+            VirtualNode matchedPrev = matchedPrevForNext.get(i);
+            nextSurvivorIndex[i] = matchedPrev != null ? survivorIndexById.get(matchedPrev.id()) : -1;
+        }
+        boolean[] inLis = computeLisMask(nextSurvivorIndex);
+
+        // Pass 3a: Backward reorder/insert pass using block-indexed sequence (sublinear moves & minimal MoveChild)
+        IndexedBlockList working = new IndexedBlockList(survivors);
+        VirtualNode anchor = null;
+        for (int i = nextCount - 1; i >= 0; i--) {
+            VirtualNode nextChild = nextChildren.get(i);
+            VirtualNode matchedPrev = matchedPrevForNext.get(i);
+            if (matchedPrev == null) {
+                int insertIdx = anchor == null ? working.size() : working.indexOf(anchor.id());
+                emitMountSubtree(nextChild, patches);
+                patches.add(new RenderPatch.InsertChild(parentId, nextChild.id(), insertIdx));
+                working.insertAt(insertIdx, nextChild);
+            } else if (!inLis[i]) {
+                int curIdx = working.indexOf(matchedPrev.id());
+                int toIdx;
+                if (anchor == null) {
+                    toIdx = working.size() - 1;
+                } else {
+                    int anchorIdx = working.indexOf(anchor.id());
+                    toIdx = curIdx < anchorIdx ? anchorIdx - 1 : anchorIdx;
+                }
+                if (curIdx != toIdx && curIdx >= 0) {
+                    patches.add(new RenderPatch.MoveChild(parentId, matchedPrev.id(), curIdx, toIdx));
+                    working.move(curIdx, toIdx);
+                }
+            }
+            anchor = nextChild;
+        }
+
+        // Pass 3b: Deterministic forward prop/style/bounds & child subtree reconciliation
+        for (int i = 0; i < nextCount; i++) {
+            VirtualNode matchedPrev = matchedPrevForNext.get(i);
+            if (matchedPrev != null) {
+                reconcileNode(matchedPrev, nextChildren.get(i), patches);
+            }
+        }
+    }
+
+    private static boolean[] computeLisMask(int[] survivorPositions) {
+        int n = survivorPositions.length;
+        boolean[] inLis = new boolean[n];
+        int[] tails = new int[n];
+        int[] tailNextIndex = new int[n];
+        int[] prevNextIndex = new int[n];
+        Arrays.fill(prevNextIndex, -1);
+
+        int len = 0;
+        for (int i = 0; i < n; i++) {
+            int val = survivorPositions[i];
+            if (val < 0) {
+                continue;
+            }
+            int pos = Arrays.binarySearch(tails, 0, len, val);
+            if (pos < 0) {
+                pos = -(pos + 1);
+            }
+            tails[pos] = val;
+            tailNextIndex[pos] = i;
+            if (pos > 0) {
+                prevNextIndex[i] = tailNextIndex[pos - 1];
+            }
+            if (pos == len) {
+                len++;
+            }
+        }
+
+        if (len > 0) {
+            int cur = tailNextIndex[len - 1];
+            while (cur != -1) {
+                inLis[cur] = true;
+                cur = prevNextIndex[cur];
+            }
+        }
+        return inLis;
+    }
+
+    private static final class IndexedBlockList {
+        private static final int BLOCK_SIZE = 128;
+        private static final int SPLIT_THRESHOLD = 256;
+
+        private static final class Block {
+            final List<VirtualNode> items = new ArrayList<>(SPLIT_THRESHOLD);
+        }
+
+        private final List<Block> blocks = new ArrayList<>();
+        private final Map<KairoId, Block> blockById;
+        private int totalSize;
+
+        IndexedBlockList(List<VirtualNode> initial) {
+            this.blockById = new HashMap<>(Math.max(16, initial.size() * 2));
+            Block current = null;
+            for (VirtualNode node : initial) {
+                if (current == null || current.items.size() >= BLOCK_SIZE) {
+                    current = new Block();
+                    blocks.add(current);
+                }
+                current.items.add(node);
+                blockById.put(node.id(), current);
+                totalSize++;
+            }
+        }
+
+        int size() {
+            return totalSize;
+        }
+
+        int indexOf(KairoId id) {
+            Block target = blockById.get(id);
+            if (target == null) {
+                return -1;
+            }
+            int offset = 0;
+            for (Block block : blocks) {
+                if (block == target) {
+                    List<VirtualNode> items = block.items;
+                    for (int j = 0; j < items.size(); j++) {
+                        if (Objects.equals(items.get(j).id(), id)) {
+                            return offset + j;
+                        }
+                    }
+                    return -1;
+                }
+                offset += block.items.size();
+            }
+            return -1;
+        }
+
+        void insertAt(int index, VirtualNode node) {
+            if (blocks.isEmpty()) {
+                Block block = new Block();
+                block.items.add(node);
+                blocks.add(block);
+                blockById.put(node.id(), block);
+                totalSize = 1;
+                return;
+            }
+            int clamped = Math.max(0, Math.min(index, totalSize));
+            if (clamped == totalSize) {
+                Block last = blocks.get(blocks.size() - 1);
+                last.items.add(node);
+                blockById.put(node.id(), last);
+                totalSize++;
+                maybeSplit(blocks.size() - 1, last);
+                return;
+            }
+            int offset = 0;
+            for (int bIdx = 0; bIdx < blocks.size(); bIdx++) {
+                Block block = blocks.get(bIdx);
+                int blockLen = block.items.size();
+                if (clamped <= offset + blockLen) {
+                    int localIdx = clamped - offset;
+                    block.items.add(localIdx, node);
+                    blockById.put(node.id(), block);
+                    totalSize++;
+                    maybeSplit(bIdx, block);
+                    return;
+                }
+                offset += blockLen;
+            }
+        }
+
+        void move(int fromIndex, int toIndex) {
+            if (fromIndex == toIndex) {
+                return;
+            }
+            VirtualNode moved = removeAt(fromIndex);
+            if (moved != null) {
+                insertAt(toIndex, moved);
+            }
+        }
+
+        private VirtualNode removeAt(int index) {
+            int offset = 0;
+            for (int bIdx = 0; bIdx < blocks.size(); bIdx++) {
+                Block block = blocks.get(bIdx);
+                int blockLen = block.items.size();
+                if (index < offset + blockLen) {
+                    VirtualNode removed = block.items.remove(index - offset);
+                    blockById.remove(removed.id());
+                    totalSize--;
+                    if (block.items.isEmpty()) {
+                        blocks.remove(bIdx);
+                    }
+                    return removed;
+                }
+                offset += blockLen;
+            }
+            return null;
+        }
+
+        private void maybeSplit(int blockIdx, Block block) {
+            if (block.items.size() <= SPLIT_THRESHOLD) {
+                return;
+            }
+            Block right = new Block();
+            int splitPoint = BLOCK_SIZE;
+            List<VirtualNode> tail = block.items.subList(splitPoint, block.items.size());
+            right.items.addAll(tail);
+            tail.clear();
+            for (VirtualNode movedNode : right.items) {
+                blockById.put(movedNode.id(), right);
+            }
+            blocks.add(blockIdx + 1, right);
         }
     }
 
@@ -245,15 +436,5 @@ public final class Reconciler {
             }
         }
         return null;
-    }
-
-    private static void refreshWorkingIndices(
-            List<VirtualNode> working,
-            Map<KairoId, Integer> indexMap,
-            int fromInclusive,
-            int toInclusive) {
-        for (int i = fromInclusive; i <= toInclusive; i++) {
-            indexMap.put(working.get(i).id(), i);
-        }
     }
 }

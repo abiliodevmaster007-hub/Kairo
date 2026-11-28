@@ -42,5 +42,18 @@ final class ListEngineTest {
         List<Row> dup = List.of(new Row(9, "X"), new Row(9, "Y"));
         assertThat(diff.diff(List.of(), dup, r -> StableKey.of(r.id())))
                 .hasOnlyElementsOfType(KairoListDiff.Op.DuplicateKeyError.class);
+        assertThat(diff.diff(dup, List.of(), r -> StableKey.of(r.id())))
+                .hasOnlyElementsOfType(KairoListDiff.Op.DuplicateKeyError.class);
+    }
+
+    @Test
+    void handlesNullListsAndNonFiniteWindowBoundsSafely() {
+        KairoListDiff diff = new KairoListDiff();
+        assertThat(diff.diff(null, null, r -> StableKey.of(r.toString()))).isEmpty();
+
+        ListWindow.WindowRange safe = ListWindow.compute(100, Double.NaN, Double.POSITIVE_INFINITY, Double.NaN, -5);
+        assertThat(safe.startIndex()).isZero();
+        assertThat(safe.endIndex()).isZero();
+        assertThat(safe.totalContentHeight()).isEqualTo(100.0);
     }
 }

@@ -57,7 +57,11 @@ subprojects {
         if (isAndroidRenderer) {
             classDirectories.setFrom(
                 fileTree(layout.buildDirectory.dir("classes/java/main")) {
-                    include("**/KairoSceneEncoder*.class", "**/KairoColorParser*.class")
+                    include(
+                        "**/KairoSceneEncoder*.class",
+                        "**/KairoColorParser*.class",
+                        "**/RenderPatchBatchValidator*.class"
+                    )
                 }
             )
         }

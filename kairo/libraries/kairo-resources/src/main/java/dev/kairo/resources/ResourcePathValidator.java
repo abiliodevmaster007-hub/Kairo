@@ -24,9 +24,14 @@ public final class ResourcePathValidator {
             }
         }
 
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00")) {
-            throw new SecurityException("Percent-encoded path obfuscation is forbidden in Kairo v1: " + rawPath);
+        if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) {
+            throw new SecurityException("Network and UNC paths are forbidden in Kairo v1: " + rawPath);
+        }
+
+        for (int i = 0; i < trimmed.length() - 2; i++) {
+            if (trimmed.charAt(i) == '%' && isHex(trimmed.charAt(i + 1)) && isHex(trimmed.charAt(i + 2))) {
+                throw new SecurityException("Percent-encoded path obfuscation is forbidden in Kairo v1: " + rawPath);
+            }
         }
 
         String unified = trimmed.replace('\\', '/');
@@ -76,5 +81,11 @@ public final class ResourcePathValidator {
             case "woff2" -> "font/woff2";
             default -> "application/octet-stream";
         };
+    }
+
+    private static boolean isHex(char c) {
+        return (c >= '0' && c <= '9')
+                || (c >= 'a' && c <= 'f')
+                || (c >= 'A' && c <= 'F');
     }
 }

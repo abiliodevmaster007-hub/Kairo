@@ -44,10 +44,24 @@ public final class SecretRedactor {
         return isSensitiveIdentifier(node.props().get("__bind:value"));
     }
 
+    public static boolean isSensitiveValue(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return trimmed.startsWith("Bearer ")
+                || trimmed.startsWith("sk-")
+                || trimmed.startsWith("sk_live_")
+                || trimmed.startsWith("AIza")
+                || trimmed.startsWith("ghp_")
+                || trimmed.startsWith("eyJ")
+                || trimmed.contains("PRIVATE KEY");
+    }
+
     public static String redactNodeProp(VirtualNode node, String propKey, String propValue) {
         if (propValue == null) return null;
         String lowerKey = propKey == null ? "" : propKey.toLowerCase(Locale.ROOT);
-        if (isSensitiveIdentifier(lowerKey)) {
+        if (isSensitiveIdentifier(lowerKey) || isSensitiveValue(propValue)) {
             return REDACTED_MASK;
         }
         if (isSensitiveNode(node) && MASKABLE_VALUE_PROPS.contains(lowerKey)) {
@@ -60,6 +74,7 @@ public final class SecretRedactor {
         if (isSensitiveIdentifier(bindingName)) {
             return REDACTED_MASK;
         }
-        return String.valueOf(value);
+        String str = String.valueOf(value);
+        return isSensitiveValue(str) ? REDACTED_MASK : str;
     }
 }

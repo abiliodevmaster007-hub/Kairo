@@ -68,11 +68,14 @@ public final class KairoSceneEncoder {
         LayoutBounds safeBounds = bounds != null ? bounds : LayoutBounds.ZERO;
         int flags = encodeVisualFlags(states);
 
+        boolean isInputControl = "Input".equals(componentType) || "TextArea".equals(componentType);
         String bgStr = safeStyle.get("background");
         if (bgStr == null) {
             bgStr = safeStyle.get("background-color");
         }
-        int defaultBg = "Divider".equals(componentType) ? 0xFF27272A : 0x00000000;
+        int defaultBg = "Divider".equals(componentType)
+                ? 0xFF27272A
+                : (isInputControl ? 0xFF18181B : ("Button".equals(componentType) ? 0xFF27272A : 0x00000000));
         int bgArgb = KairoColorParser.parseArgb(bgStr, defaultBg);
 
         String borderColorStr = safeStyle.get("border-color");
@@ -83,16 +86,23 @@ public final class KairoSceneEncoder {
             if (borderWidth <= 0.0f) {
                 borderWidth = 1.5f;
             }
-        } else if ((flags & FLAG_FOCUSED) != 0 && !KairoColorParser.hasVisibleAlpha(borderArgb)
-                && ("Input".equals(componentType) || "TextArea".equals(componentType))) {
+        } else if ((flags & FLAG_FOCUSED) != 0 && !KairoColorParser.hasVisibleAlpha(borderArgb) && isInputControl) {
             borderArgb = 0xFF4F46E5;
             if (borderWidth <= 0.0f) {
                 borderWidth = 1.5f;
             }
+        } else if (isInputControl && !KairoColorParser.hasVisibleAlpha(borderArgb)) {
+            borderArgb = 0xFF3F3F46;
+            if (borderWidth <= 0.0f) {
+                borderWidth = 1.0f;
+            }
         }
 
+        double defaultRadius = "Card".equals(componentType)
+                ? 12.0
+                : (isInputControl || "Button".equals(componentType) ? 8.0 : 0.0);
         float radius = (float) Math.max(0.0, safeStyle.getPx("radius",
-                safeStyle.getPx("border-radius", "Card".equals(componentType) ? 12.0 : 0.0)));
+                safeStyle.getPx("border-radius", defaultRadius)));
 
         float opacity = (float) Math.max(0.0, Math.min(1.0, safeStyle.getDouble("opacity", 1.0)));
         if ((flags & FLAG_DISABLED) != 0 && opacity > 0.55f) {

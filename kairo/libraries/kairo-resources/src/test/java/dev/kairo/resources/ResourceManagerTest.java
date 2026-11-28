@@ -39,6 +39,12 @@ final class ResourceManagerTest {
                 .isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> ResourceManager.validateAndNormalize("%2e%2e/secrets.txt"))
                 .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> ResourceManager.validateAndNormalize("%252e%252e/secrets.txt"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> ResourceManager.validateAndNormalize("//evil.example.com/avatar.png"))
+                .isInstanceOf(SecurityException.class);
+        assertThatThrownBy(() -> ResourceManager.validateAndNormalize("\\\\server\\share\\secret.txt"))
+                .isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> ResourceManager.validateAndNormalize("https://cdn.example.com/avatar.png"))
                 .isInstanceOf(SecurityException.class);
         assertThatThrownBy(() -> ResourceManager.validateAndNormalize("file:///etc/hosts"))
