@@ -62,7 +62,7 @@ public final class KairoCssParser {
 
         List<String> imports = new ArrayList<>();
         Matcher importMatcher = IMPORT_PATTERN.matcher(cleaned);
-        StringBuilder withoutImports = new StringBuilder();
+        StringBuffer withoutImports = new StringBuffer();
         while (importMatcher.find()) {
             imports.add(importMatcher.group(1).trim());
             importMatcher.appendReplacement(withoutImports, "");

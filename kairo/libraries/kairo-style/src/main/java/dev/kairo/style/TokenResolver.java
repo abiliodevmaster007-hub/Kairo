@@ -47,7 +47,7 @@ public final class TokenResolver {
             return value;
         }
         matcher.reset();
-        StringBuilder sb = new StringBuilder();
+        StringBuffer sb = new StringBuffer();
         while (matcher.find()) {
             String args = matcher.group(1);
             int commaIdx = args.indexOf(',');

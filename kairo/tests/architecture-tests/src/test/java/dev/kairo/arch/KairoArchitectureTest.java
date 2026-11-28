@@ -4,6 +4,17 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.stream.Stream;
+
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
@@ -103,6 +114,49 @@ final class KairoArchitectureTest {
                 .that().resideInAPackage("dev.kairo.renderer.api..")
                 .should().dependOnClassesThat().resideInAnyPackage("android..", "androidx..")
                 .because("RenderHandle and Renderer contracts must protect v2 portability")
+                .check(ALL_CLASSES);
+    }
+
+    @Test
+    void runtimeModulesMustAvoidAndroidIncompatibleJdkApis() {
+        noClasses()
+                .that().resideInAnyPackage(NEUTRAL_PACKAGES)
+                .should().dependOnClassesThat().resideInAnyPackage("javax.xml.stream..")
+                .because("Android ART does not include javax.xml.stream (StAX); use SAXParserFactory")
+                .check(ALL_CLASSES);
+
+        noClasses()
+                .that().resideInAnyPackage(NEUTRAL_PACKAGES)
+                .should().callMethod(Matcher.class, "appendReplacement", StringBuilder.class, String.class)
+                .orShould().callMethod(Matcher.class, "appendTail", StringBuilder.class)
+                .because("Matcher StringBuilder overloads are missing on Android API < 34; use StringBuffer")
+                .check(ALL_CLASSES);
+
+        noClasses()
+                .that().resideInAnyPackage(NEUTRAL_PACKAGES)
+                .should().callMethod(ByteArrayOutputStream.class, "toString", Charset.class)
+                .orShould().callMethod(InputStream.class, "readAllBytes")
+                .orShould().callMethod(InputStream.class, "readNBytes", int.class)
+                .orShould().callMethod(InputStream.class, "readNBytes", byte[].class, int.class, int.class)
+                .orShould().callMethod(InputStream.class, "transferTo", OutputStream.class)
+                .because("Java 9/10 I/O overloads fail with NoSuchMethodError on Android; use buffered copies and new String(bytes, charset)")
+                .check(ALL_CLASSES);
+
+        noClasses()
+                .that().resideInAnyPackage(NEUTRAL_PACKAGES)
+                .should().callMethod(Stream.class, "toList")
+                .orShould().callMethod(String.class, "repeat", int.class)
+                .orShould().callMethod(String.class, "strip")
+                .orShould().callMethod(String.class, "stripLeading")
+                .orShould().callMethod(String.class, "stripTrailing")
+                .orShould().callMethod(String.class, "lines")
+                .orShould().callMethod(String.class, "indent", int.class)
+                .orShould().callMethod(String.class, "formatted", Object[].class)
+                .orShould().callMethod(Objects.class, "requireNonNullElse", Object.class, Object.class)
+                .orShould().callMethod(Files.class, "readString", Path.class)
+                .orShould().callMethod(Files.class, "readString", Path.class, Charset.class)
+                .orShould().callMethod(Files.class, "writeString", Path.class, CharSequence.class, OpenOption[].class)
+                .because("Java 11-16 runtime library additions are unsafe across Android ART/desugaring")
                 .check(ALL_CLASSES);
     }
 }
