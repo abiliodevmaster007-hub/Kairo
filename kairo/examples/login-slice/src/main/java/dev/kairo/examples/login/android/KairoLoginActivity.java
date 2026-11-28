@@ -112,7 +112,7 @@ public final class KairoLoginActivity extends Activity {
             while ((read = in.read(buffer)) != -1) {
                 out.write(buffer, 0, read);
             }
-            return out.toString(StandardCharsets.UTF_8);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (IOException ex) {
             throw new IllegalStateException("Missing asset: " + path, ex);
         }

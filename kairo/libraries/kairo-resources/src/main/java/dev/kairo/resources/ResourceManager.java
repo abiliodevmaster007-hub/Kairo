@@ -3,6 +3,7 @@ package dev.kairo.resources;
 import dev.kairo.core.Result;
 import dev.kairo.core.SourceLocation;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -55,14 +56,19 @@ public final class ResourceManager {
                     : validateAndNormalize(basePrefix) + "/";
             return normalized -> {
                 String fullResourcePath = prefix + normalized;
-                try (InputStream stream = classLoader.getResourceAsStream(fullResourcePath)) {
+                try (InputStream stream = classLoader.getResourceAsStream(fullResourcePath);
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                     if (stream == null) {
                         return Optional.empty();
                     }
-                    byte[] data = stream.readAllBytes();
+                    byte[] buffer = new byte[4096];
+                    int read;
+                    while ((read = stream.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                    }
                     return Optional.of(new LocalResource(
                             normalized,
-                            data,
+                            out.toByteArray(),
                             ResourcePathValidator.inferMimeType(normalized)
                     ));
                 } catch (IOException ex) {

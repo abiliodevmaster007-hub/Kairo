@@ -60,6 +60,15 @@ jobs:
             exit 1
           fi
 
+      - name: Static Guard — No Android-Incompatible JDK APIs in Runtime Modules
+        working-directory: kairo
+        run: |
+          if grep -rnE --include="*.java" --exclude-dir=build "(^import javax\.xml\.stream|\.toString\(StandardCharsets|readAllBytes\(|readNBytes\(|transferTo\(|Files\.(readString|writeString)\()" \
+            libraries examples/login-slice; then
+            echo "ERROR: Android-incompatible JDK API detected in runtime module!"
+            exit 1
+          fi
+
   web-landing:
     name: Web Landing & Explorer (TypeScript + Vite)
     runs-on: ubuntu-latest
