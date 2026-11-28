@@ -185,8 +185,10 @@ public final class TreeInspector {
         String overflowTag = (overflow != null && overflow.hasOverflow())
                 ? " overflow=" + overflow.policy()
                 : "";
-        sb.append("  ".repeat(depth))
-                .append(node.componentType())
+        for (int i = 0; i < depth; i++) {
+            sb.append("  ");
+        }
+        sb.append(node.componentType())
                 .append(node.logicalId() != null ? "#" + node.logicalId() : "")
                 .append(" bounds=").append(node.bounds())
                 .append(overflowTag)

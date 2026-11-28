@@ -563,7 +563,10 @@ public final class KairoRuntime {
                             + expected.componentType() + " but renderer had " + actual.componentType()
             );
         }
-        List<KairoId> expectedChildIds = expected.children().stream().map(VirtualNode::id).toList();
+        List<KairoId> expectedChildIds = new ArrayList<>(expected.children().size());
+        for (VirtualNode child : expected.children()) {
+            expectedChildIds.add(child.id());
+        }
         if (!expectedChildIds.equals(actual.childIds())) {
             throw new IllegalStateException(
                     "Renderer divergence in child order for " + expected.id()
@@ -1051,7 +1054,10 @@ public final class KairoRuntime {
                 })
                 .orElse(LayoutEngine.Axis.VERTICAL);
 
-        List<LayoutEngine.LayoutNode> children = node.children().stream().map(this::toLayoutNode).toList();
+        List<LayoutEngine.LayoutNode> children = new ArrayList<>(node.children().size());
+        for (VirtualNode child : node.children()) {
+            children.add(toLayoutNode(child));
+        }
         return new LayoutEngine.LayoutNode(node.id(), node.componentType(), axis, node.style(), node.props(), children);
     }
 

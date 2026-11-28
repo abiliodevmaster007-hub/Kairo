@@ -153,13 +153,13 @@ public final class Router {
     }
 
     public void saveCurrentEntryState(String key, Object value) {
-        BackStackEntry cur = current.get();
+        BackStackEntry cur = stack.peek();
         if (cur == null || key == null) return;
         entrySavedState.computeIfAbsent(cur, ignored -> new LinkedHashMap<>()).put(key, value);
     }
 
     public Object readCurrentEntryState(String key) {
-        BackStackEntry cur = current.get();
+        BackStackEntry cur = stack.peek();
         if (cur == null || key == null) return null;
         Map<String, Object> state = entrySavedState.get(cur);
         return state != null ? state.get(key) : null;

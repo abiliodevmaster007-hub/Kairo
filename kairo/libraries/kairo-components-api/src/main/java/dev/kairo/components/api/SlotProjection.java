@@ -79,6 +79,10 @@ public final class SlotProjection {
                 return projectSlots(templateNode.children().get(0), namedSlots);
             }
             if (!templateNode.children().isEmpty()) {
+                List<NodeIR> fallbackChildren = new ArrayList<>(templateNode.children().size());
+                for (NodeIR c : templateNode.children()) {
+                    fallbackChildren.add(projectSlots(c, namedSlots));
+                }
                 return new NodeIR(
                         "Column",
                         null,
@@ -88,7 +92,7 @@ public final class SlotProjection {
                         Map.of(),
                         Map.of(),
                         null,
-                        templateNode.children().stream().map(c -> projectSlots(c, namedSlots)).toList(),
+                        fallbackChildren,
                         SourceLocation.UNKNOWN
                 );
             }

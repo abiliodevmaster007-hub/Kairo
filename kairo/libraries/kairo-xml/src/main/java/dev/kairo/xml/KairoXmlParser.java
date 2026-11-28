@@ -24,7 +24,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -209,9 +209,14 @@ public final class KairoXmlParser {
                 } else if ("name".equals(fullAttr) && "slot".equals(tag)) {
                     slotName = attrValue;
                 } else if ("class".equals(fullAttr)) {
-                    classes = Arrays.stream(attrValue.trim().split("\\s+"))
-                            .filter(s -> !s.isBlank())
-                            .toList();
+                    String[] parts = attrValue.trim().split("\\s+");
+                    List<String> parsedClasses = new ArrayList<>(parts.length);
+                    for (String part : parts) {
+                        if (!part.isBlank()) {
+                            parsedClasses.add(part);
+                        }
+                    }
+                    classes = Collections.unmodifiableList(parsedClasses);
                 } else if ("style".equals(fullAttr) && !"style".equals(tag)) {
                     validateInlineKairoStyle(attrValue, sourceLoc, diagnostics);
                     props.put(fullAttr, attrValue);
