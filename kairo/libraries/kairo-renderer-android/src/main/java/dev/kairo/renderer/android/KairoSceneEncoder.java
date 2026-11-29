@@ -68,7 +68,9 @@ public final class KairoSceneEncoder {
         LayoutBounds safeBounds = bounds != null ? bounds : LayoutBounds.ZERO;
         int flags = encodeVisualFlags(states);
 
-        boolean isInputControl = "Input".equals(componentType) || "TextArea".equals(componentType);
+        boolean isInputControl = "Input".equals(componentType)
+                || "TextArea".equals(componentType)
+                || "Select".equals(componentType);
         String bgStr = safeStyle.get("background");
         if (bgStr == null) {
             bgStr = safeStyle.get("background-color");

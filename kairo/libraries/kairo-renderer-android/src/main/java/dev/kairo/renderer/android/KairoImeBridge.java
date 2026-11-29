@@ -33,9 +33,11 @@ public final class KairoImeBridge {
         if (multiLine) {
             editText.setSingleLine(false);
             editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            editText.setGravity(android.view.Gravity.TOP | android.view.Gravity.LEFT);
         } else {
             editText.setSingleLine(true);
             editText.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            editText.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.LEFT);
         }
 
         editText.addTextChangedListener(new TextWatcher() {

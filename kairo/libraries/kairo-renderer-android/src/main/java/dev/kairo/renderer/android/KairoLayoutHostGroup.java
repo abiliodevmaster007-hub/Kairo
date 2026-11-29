@@ -55,19 +55,34 @@ public class KairoLayoutHostGroup extends ViewGroup {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = MeasureSpec.getSize(heightMeasureSpec);
+        int maxRight = 0;
+        int maxBottom = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             LayoutBounds b = boundsMap.getOrDefault(child, LayoutBounds.ZERO);
             int childW = Math.max(0, (int) Math.round(b.width()));
             int childH = Math.max(0, (int) Math.round(b.height()));
+            int childRight = Math.max(0, (int) Math.round(b.x() + b.width()));
+            int childBottom = Math.max(0, (int) Math.round(b.y() + b.height()));
+            if (childRight > maxRight) maxRight = childRight;
+            if (childBottom > maxBottom) maxBottom = childBottom;
             child.measure(
                     MeasureSpec.makeMeasureSpec(childW, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(childH, MeasureSpec.EXACTLY)
             );
         }
-        setMeasuredDimension(width, height);
+        int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+        int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+        int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+        int heightSize = MeasureSpec.getSize(heightMeasureSpec);
+
+        int measuredWidth = widthMode == MeasureSpec.EXACTLY
+                ? widthSize
+                : (widthMode == MeasureSpec.AT_MOST ? Math.min(maxRight, widthSize) : maxRight);
+        int measuredHeight = heightMode == MeasureSpec.EXACTLY
+                ? heightSize
+                : (heightMode == MeasureSpec.AT_MOST ? Math.min(maxBottom, heightSize) : maxBottom);
+        setMeasuredDimension(Math.max(0, measuredWidth), Math.max(0, measuredHeight));
     }
 
     @Override

@@ -1,16 +1,19 @@
 package dev.kairo.runtime;
 
 import dev.kairo.components.api.ComponentRegistry;
+import dev.kairo.components.api.SemanticIRValidator;
 import dev.kairo.components.basic.BasicComponents;
+import dev.kairo.components.form.FormController;
 import dev.kairo.components.input.InputComponents;
 import dev.kairo.components.list.KairoListDiff;
+import dev.kairo.core.Diagnostic;
 import dev.kairo.core.StableKey;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
+import dev.kairo.events.CommonEvents;
 import dev.kairo.examples.login.LoginScreenModel;
 import dev.kairo.inspector.TreeInspector;
 import dev.kairo.navigation.Router;
-import dev.kairo.renderer.api.RenderPatch;
 import dev.kairo.testkit.EventTestDriver;
 import dev.kairo.testkit.FakeRenderer;
 import dev.kairo.testkit.Fixtures;
@@ -18,8 +21,14 @@ import dev.kairo.testkit.TreeAssertions;
 import dev.kairo.xml.KairoXmlParser;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,6 +94,87 @@ final class LoginVerticalSliceTest {
         assertThat(dump).contains("••••••");
 
         runtime.destroy();
+    }
+
+    @Test
+    void allNineteenComponentsMountValidateAndInteractCleanlyInPackagedLoginApp() throws Exception {
+        ComponentRegistry registry = new ComponentRegistry();
+        BasicComponents.registerAll(registry);
+        InputComponents.registerAll(registry);
+        FormController.registerAll(registry);
+
+        Path resDir = Path.of("").toAbsolutePath().endsWith("runtime-tests")
+                ? Path.of("../../examples/login-slice/src/main/res/kairo")
+                : Path.of("examples/login-slice/src/main/res/kairo");
+        String xml = new String(Files.readAllBytes(resDir.resolve("login.xml")), StandardCharsets.UTF_8);
+        String css = new String(Files.readAllBytes(resDir.resolve("login.css")), StandardCharsets.UTF_8);
+
+        var irDoc = new KairoXmlParser().parseDocument("login.xml", xml);
+        Diagnostic.Bag semDiagnostics = new SemanticIRValidator().validate(irDoc, registry);
+        assertThat(semDiagnostics.hasErrors()).isFalse();
+        assertThat(semDiagnostics.all()).isEmpty();
+
+        Diagnostic.Bag cssDiagnostics = new Diagnostic.Bag();
+        CssStylesheet sheet = new KairoCssParser().parseWithDiagnostics(css, cssDiagnostics);
+        assertThat(cssDiagnostics.hasErrors()).isFalse();
+
+        FakeRenderer renderer = new FakeRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        AtomicReference<String> activeTheme = new AtomicReference<>("dark");
+        LoginScreenModel model = new LoginScreenModel(theme -> {
+            activeTheme.set(theme);
+            runtime.setTheme(theme);
+        });
+        runtime.setTheme("dark");
+        runtime.mount(irDoc.root(), sheet, model, Fixtures.STANDARD_PHONE);
+        runtime.verifyRendererConsistency();
+
+        Set<String> mountedTypes = new LinkedHashSet<>();
+        collectTypes(runtime.currentTree(), mountedTypes);
+        assertThat(mountedTypes).containsExactlyInAnyOrder(
+                "Screen", "Column", "Row", "Box", "Stack", "Scroll",
+                "Text", "Button", "Image", "Card", "Divider", "Progress",
+                "Input", "TextArea", "Checkbox", "Switch", "Select",
+                "Form", "FormField"
+        );
+
+        assertThat(renderer.findByLogicalId("pageContent").bounds.height())
+                .isGreaterThan(Fixtures.STANDARD_PHONE.maxHeight());
+
+        EventTestDriver driver = new EventTestDriver(renderer);
+        driver.click("demoBtn");
+        assertThat(model.email.get()).isEqualTo("dev@kairo.dev");
+        driver.click("submit");
+        assertThat(model.isAuthenticated()).isTrue();
+
+        var switchNode = renderer.findByLogicalId("themeSwitch");
+        renderer.dispatch(new CommonEvents.ChangeEvent<>(switchNode.id(), false, true));
+        assertThat(model.lightTheme.get()).isEqualTo("true");
+        assertThat(activeTheme.get()).isEqualTo("light");
+
+        var selectNode = renderer.findByLogicalId("targetSelect");
+        renderer.dispatch(new CommonEvents.ChangeEvent<>(selectNode.id(), "android", "desktop"));
+        assertThat(model.deploymentTarget.get()).isEqualTo("desktop");
+
+        var checkNode = renderer.findByLogicalId("rememberCheck");
+        renderer.dispatch(new CommonEvents.ChangeEvent<>(checkNode.id(), true, false));
+        assertThat(model.rememberSession.get()).isEqualTo("false");
+
+        driver.click("incBoostBtn");
+        driver.click("decBoostBtn");
+        driver.click("resetBtn");
+        assertThat(model.isAuthenticated()).isFalse();
+        assertThat(model.email.get()).isEmpty();
+
+        runtime.destroy();
+    }
+
+    private static void collectTypes(VirtualNode node, Set<String> types) {
+        if (node == null) return;
+        types.add(node.componentType());
+        for (VirtualNode child : node.children()) {
+            collectTypes(child, types);
+        }
     }
 
     @Test

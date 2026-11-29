@@ -112,5 +112,16 @@ final class KairoSceneEncoderTest {
                 Map.of()
         );
         assertThat(divider.backgroundArgb()).isEqualTo(0xFF27272A);
+
+        KairoSceneEncoder.EncodedVisualNode select = KairoSceneEncoder.encode(
+                "Select",
+                ComputedStyle.empty(),
+                new LayoutBounds(0, 0, 200, 48),
+                Set.of(),
+                Map.of()
+        );
+        assertThat(select.backgroundArgb()).isEqualTo(0xFF18181B);
+        assertThat(select.borderArgb()).isEqualTo(0xFF3F3F46);
+        assertThat(select.cornerRadiusPx()).isEqualTo(8.0f);
     }
 }

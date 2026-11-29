@@ -627,6 +627,33 @@ public final class KairoRuntime {
             }
         } else if (event instanceof CommonEvents.ClickEvent) {
             invokeAction(target.eventHandlers().get("onClick"));
+        } else if (event instanceof CommonEvents.ChangeEvent<?> changeEvent) {
+            String nextStr = changeEvent.newValue() == null ? "" : String.valueOf(changeEvent.newValue());
+            String bindProp = changeEvent.newValue() instanceof Boolean
+                    ? findTwoWayExpression(target, "checked")
+                    : findTwoWayExpression(target, "value");
+            if (bindProp == null) {
+                bindProp = findTwoWayExpression(target, "value");
+            }
+            if (bindProp == null) {
+                bindProp = findTwoWayExpression(target, "checked");
+            }
+            final String resolvedBindProp = bindProp;
+            final String onChangeHandler = target.eventHandlers().get("onChange");
+            State.transaction(() -> {
+                if (resolvedBindProp != null && model != null) {
+                    State<String> state = model.twoWayStringStates().get(resolvedBindProp);
+                    if (state != null) {
+                        twoWayGuard.runFromView(() -> state.set(nextStr));
+                    }
+                }
+                if (onChangeHandler != null && model != null) {
+                    Runnable action = model.actions().get(onChangeHandler);
+                    if (action != null) {
+                        action.run();
+                    }
+                }
+            });
         } else if (event instanceof CommonEvents.SubmitEvent) {
             invokeAction(target.eventHandlers().get("onSubmit"));
         } else if (event instanceof CommonEvents.FocusEvent focusEvent) {
@@ -671,7 +698,11 @@ public final class KairoRuntime {
     }
 
     private String findTwoWayExpression(VirtualNode node) {
-        return node.props().get("__bind:value");
+        return findTwoWayExpression(node, "value");
+    }
+
+    private String findTwoWayExpression(VirtualNode node, String property) {
+        return node.props().get("__bind:" + property);
     }
 
     private void subscribeModelDependencies() {

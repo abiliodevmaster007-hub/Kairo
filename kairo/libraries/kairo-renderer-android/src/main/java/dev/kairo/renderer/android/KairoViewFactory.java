@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -36,11 +38,19 @@ import java.util.function.Consumer;
  * Isolated inside kairo-renderer-android.
  */
 public final class KairoViewFactory {
+    private static final class SpinnerThemeStyle {
+        int textArgb = 0xFFF4F4F5;
+        int dropdownBgArgb = 0xFF18181B;
+        float fontSizeSp = 15.0f;
+    }
+
     private final Context context;
     private final KairoImeBridge imeBridge;
     private final ResourceManager resourceManager;
     private final TwoWayLoopGuard controlGuard = new TwoWayLoopGuard();
     private final Map<KairoId, List<SelectOption>> selectOptionsByNode = new LinkedHashMap<>();
+    private final Map<KairoId, String> selectValueByNode = new LinkedHashMap<>();
+    private final Map<KairoId, SpinnerThemeStyle> spinnerStylesByNode = new LinkedHashMap<>();
 
     public KairoViewFactory(Context context, KairoImeBridge imeBridge, ResourceManager resourceManager) {
         this.context = context;
@@ -60,6 +70,7 @@ public final class KairoViewFactory {
             case "Text" -> new TextView(context);
             case "Button" -> {
                 Button btn = new Button(context);
+                btn.setTransformationMethod(null);
                 btn.setOnClickListener(v -> eventSink.accept(new CommonEvents.ClickEvent(id)));
                 btn.setOnTouchListener((v, motion) -> {
                     int action = motion.getActionMasked();
@@ -113,8 +124,13 @@ public final class KairoViewFactory {
                         if (opts == null || position < 0 || position >= opts.size()) return;
                         SelectOption chosen = opts.get(position);
                         if (chosen.disabled()) return;
+                        String currentSelected = selectValueByNode.get(id);
+                        if (Objects.equals(chosen.value(), currentSelected)) {
+                            return;
+                        }
+                        selectValueByNode.put(id, chosen.value());
                         controlGuard.runFromView(() -> eventSink.accept(
-                                new CommonEvents.ChangeEvent<>(id, null, chosen.value())
+                                new CommonEvents.ChangeEvent<>(id, currentSelected, chosen.value())
                         ));
                     }
 
@@ -197,8 +213,27 @@ public final class KairoViewFactory {
         }
     }
 
+    public void applyNodeVisualStyle(KairoId id, View view, KairoSceneEncoder.EncodedVisualNode encoded) {
+        if (id == null || encoded == null) return;
+        if (view instanceof Spinner sp) {
+            SpinnerThemeStyle st = spinnerStylesByNode.computeIfAbsent(id, ignored -> new SpinnerThemeStyle());
+            st.textArgb = encoded.textArgb();
+            st.dropdownBgArgb = KairoColorParser.hasVisibleAlpha(encoded.backgroundArgb())
+                    ? encoded.backgroundArgb()
+                    : 0xFF18181B;
+            if (encoded.fontSizePx() > 0.0f) {
+                st.fontSizeSp = encoded.fontSizePx();
+            }
+            if (sp.getAdapter() instanceof ArrayAdapter<?> adapter) {
+                adapter.notifyDataSetChanged();
+            }
+        }
+    }
+
     public void cleanupNode(KairoId id) {
         selectOptionsByNode.remove(id);
+        selectValueByNode.remove(id);
+        spinnerStylesByNode.remove(id);
     }
 
     private void applySelectOptions(KairoId id, Spinner spinner, String serialized) {
@@ -208,15 +243,57 @@ public final class KairoViewFactory {
         for (SelectOption opt : options) {
             labels.add(opt.label());
         }
+        SpinnerThemeStyle themeStyle = spinnerStylesByNode.computeIfAbsent(id, ignored -> new SpinnerThemeStyle());
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 context,
-                android.R.layout.simple_spinner_dropdown_item,
+                android.R.layout.simple_spinner_item,
                 labels
-        );
-        controlGuard.runFromModel(() -> spinner.setAdapter(adapter));
+        ) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View row = super.getView(position, convertView, parent);
+                if (row instanceof TextView tv) {
+                    tv.setTextColor(themeStyle.textArgb);
+                    tv.setTextSize(themeStyle.fontSizeSp);
+                    tv.setPadding(24, 18, 24, 18);
+                }
+                return row;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                View row = super.getDropDownView(position, convertView, parent);
+                row.setBackgroundColor(themeStyle.dropdownBgArgb);
+                if (row instanceof TextView tv) {
+                    tv.setTextColor(themeStyle.textArgb);
+                    tv.setTextSize(themeStyle.fontSizeSp);
+                    tv.setPadding(32, 24, 32, 24);
+                }
+                return row;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        String pendingValue = selectValueByNode.get(id);
+        if ((pendingValue == null || pendingValue.isEmpty()) && !options.isEmpty()) {
+            selectValueByNode.put(id, options.get(0).value());
+        }
+        controlGuard.runFromModel(() -> {
+            spinner.setAdapter(adapter);
+            if (pendingValue != null && !pendingValue.isEmpty()) {
+                for (int i = 0; i < options.size(); i++) {
+                    if (options.get(i).value().equals(pendingValue)) {
+                        spinner.setSelection(i, false);
+                        break;
+                    }
+                }
+            }
+        });
     }
 
     private void applySelectedOption(KairoId id, Spinner spinner, String selectedValue) {
+        if (selectedValue != null && !selectedValue.isEmpty()) {
+            selectValueByNode.put(id, selectedValue);
+        }
         List<SelectOption> options = selectOptionsByNode.get(id);
         if (options == null) return;
         for (int i = 0; i < options.size(); i++) {
@@ -224,7 +301,7 @@ public final class KairoViewFactory {
                 final int index = i;
                 controlGuard.runFromModel(() -> {
                     if (spinner.getSelectedItemPosition() != index) {
-                        spinner.setSelection(index);
+                        spinner.setSelection(index, false);
                     }
                 });
                 return;

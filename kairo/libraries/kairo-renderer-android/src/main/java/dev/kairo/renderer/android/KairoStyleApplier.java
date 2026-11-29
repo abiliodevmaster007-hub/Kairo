@@ -1,11 +1,16 @@
 package dev.kairo.renderer.android;
 
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import dev.kairo.style.ComputedStyle;
 
@@ -32,7 +37,9 @@ public final class KairoStyleApplier {
 
         boolean hasBg = KairoColorParser.hasVisibleAlpha(encoded.backgroundArgb());
         boolean hasBorder = encoded.borderWidthPx() > 0.0f && KairoColorParser.hasVisibleAlpha(encoded.borderArgb());
-        if (hasBg || hasBorder || encoded.cornerRadiusPx() > 0.0f) {
+        if (view instanceof ProgressBar pb) {
+            applyProgressBarStyle(pb, encoded, hasBg);
+        } else if (hasBg || hasBorder || encoded.cornerRadiusPx() > 0.0f) {
             GradientDrawable drawable = new GradientDrawable();
             drawable.setShape(GradientDrawable.RECTANGLE);
             drawable.setColor(hasBg ? encoded.backgroundArgb() : 0x00000000);
@@ -62,6 +69,10 @@ public final class KairoStyleApplier {
                 tv.setTextSize(encoded.fontSizePx());
             }
             tv.setTextColor(encoded.textArgb());
+            if (view instanceof EditText et) {
+                int hintArgb = (0x8C << 24) | (encoded.textArgb() & 0x00FFFFFF);
+                et.setHintTextColor(hintArgb);
+            }
             tv.setTypeface(encoded.bold() ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
             if (encoded.textAlign() != null) {
@@ -80,5 +91,43 @@ public final class KairoStyleApplier {
                 }
             }
         }
+    }
+
+    private static void applyProgressBarStyle(
+            ProgressBar pb,
+            KairoSceneEncoder.EncodedVisualNode encoded,
+            boolean hasBg) {
+        if (pb.isIndeterminate()) {
+            return;
+        }
+        float radius = encoded.cornerRadiusPx() > 0.0f ? encoded.cornerRadiusPx() : 999.0f;
+        int trackColor = hasBg ? encoded.backgroundArgb() : 0xFF27272A;
+        int fillColor = KairoColorParser.hasVisibleAlpha(encoded.textArgb())
+                ? encoded.textArgb()
+                : 0xFF4F46E5;
+
+        GradientDrawable track = new GradientDrawable();
+        track.setShape(GradientDrawable.RECTANGLE);
+        track.setColor(trackColor);
+        track.setCornerRadius(radius);
+
+        GradientDrawable fill = new GradientDrawable();
+        fill.setShape(GradientDrawable.RECTANGLE);
+        fill.setColor(fillColor);
+        fill.setCornerRadius(radius);
+
+        ClipDrawable progressClip = new ClipDrawable(fill, Gravity.LEFT, ClipDrawable.HORIZONTAL);
+        int max = Math.max(1, pb.getMax());
+        int currentProgress = pb.getProgress();
+        int level = (int) Math.round(10000.0 * Math.max(0, Math.min(max, currentProgress)) / max);
+        progressClip.setLevel(level);
+
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{ track, progressClip });
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+
+        pb.setProgressDrawable(layers);
+        pb.setProgress(0);
+        pb.setProgress(currentProgress);
     }
 }

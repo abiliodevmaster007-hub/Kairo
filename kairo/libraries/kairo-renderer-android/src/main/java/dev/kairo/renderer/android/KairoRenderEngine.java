@@ -107,6 +107,7 @@ public final class KairoRenderEngine {
                         node.props()
                 );
                 KairoStyleApplier.apply(view, node.style(), encoded);
+                viewFactory.applyNodeVisualStyle(node.id(), view, encoded);
                 viewFactory.cleanupNode(node.id());
             }
             int wSpec = Double.isFinite(constraints.maxWidth())
@@ -122,7 +123,7 @@ public final class KairoRenderEngine {
             if ("Divider".equals(node.componentType()) && measuredH <= 0) {
                 measuredH = 1.0;
             } else if ("Progress".equals(node.componentType()) && measuredH <= 0) {
-                measuredH = 8.0;
+                measuredH = 16.0;
             }
             return new LayoutEngine.MeasuredSize(measuredW, measuredH);
         };
@@ -475,6 +476,7 @@ public final class KairoRenderEngine {
                 rec.props
         );
         KairoStyleApplier.apply(rec.view, rec.style, encoded);
+        viewFactory.applyNodeVisualStyle(rec.id, rec.view, encoded);
         nativeEngine.upsertNode(rec.id.value(), encoded);
     }
 

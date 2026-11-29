@@ -1,8 +1,63 @@
 Theme {
-  color.primary: #4F46E5;
+  color.primary: #6366F1;
+  color.primaryPressed: #4338CA;
+  color.accent: #10B981;
   color.surface: #09090B;
+  color.card: #111116;
+  color.cardElevated: #161622;
+  color.inputBg: #18181F;
+  color.calloutBg: #1B1C2E;
   color.text: #F4F4F5;
   color.muted: #A1A1AA;
+  color.border: #272734;
+  color.borderStrong: #3F3F52;
+  color.error: #F87171;
+  spacing.xs: 6px;
+  spacing.sm: 10px;
+  spacing.md: 16px;
+  spacing.lg: 20px;
+  radius.sm: 8px;
+  radius.md: 14px;
+  radius.lg: 18px;
+  size.avatar: 64px;
+  size.logo: 52px;
+  size.dot: 12px;
+  size.progress: 10px;
+  size.divider: 1px;
+  size.textArea: 96px;
+  border.thin: 1px;
+}
+
+Theme dark {
+  color.primary: #6366F1;
+  color.primaryPressed: #4338CA;
+  color.accent: #10B981;
+  color.surface: #09090B;
+  color.card: #111116;
+  color.cardElevated: #161622;
+  color.inputBg: #18181F;
+  color.calloutBg: #1B1C2E;
+  color.text: #F4F4F5;
+  color.muted: #A1A1AA;
+  color.border: #272734;
+  color.borderStrong: #3F3F52;
+  color.error: #F87171;
+}
+
+Theme light {
+  color.primary: #4F46E5;
+  color.primaryPressed: #3730A3;
+  color.accent: #059669;
+  color.surface: #F4F4F5;
+  color.card: #FFFFFF;
+  color.cardElevated: #EEF2FF;
+  color.inputBg: #FAFAFA;
+  color.calloutBg: #E0E7FF;
+  color.text: #18181B;
+  color.muted: #52525B;
+  color.border: #E4E4E7;
+  color.borderStrong: #D4D4D8;
+  color.error: #DC2626;
 }
 
 Screen.login-page {
@@ -10,12 +65,255 @@ Screen.login-page {
   color: token(color.text);
 }
 
+Scroll.main-scroll {
+  width: fill;
+  height: fill;
+}
+
+.grow-1 {
+  grow: 1;
+}
+
+Column.page-content {
+  padding: token(spacing.lg);
+  gap: token(spacing.md);
+}
+
+Card.hero-card {
+  background: token(color.cardElevated);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.lg);
+  padding: token(spacing.md);
+  gap: token(spacing.md);
+}
+
+Card.section-card {
+  background: token(color.card);
+  border-color: token(color.border);
+  border-width: token(border.thin);
+  border-radius: token(radius.lg);
+  padding: token(spacing.md);
+  gap: token(spacing.md);
+}
+
+Row.hero-row {
+  gap: token(spacing.md);
+}
+
+Stack.emblem-stack {
+  width: token(size.avatar);
+  height: token(size.avatar);
+}
+
+Box.emblem-glow {
+  width: fill;
+  height: fill;
+  background: token(color.calloutBg);
+  border-color: token(color.primary);
+  border-width: token(border.thin);
+  border-radius: token(radius.md);
+}
+
+Image.brand-logo {
+  width: token(size.logo);
+  height: token(size.logo);
+}
+
+Box.live-dot {
+  width: token(size.dot);
+  height: token(size.dot);
+  align: end;
+  background: token(color.accent);
+  border-radius: 999px;
+}
+
+Column.hero-titles {
+  grow: 1;
+  gap: token(spacing.xs);
+}
+
+Text.eyebrow {
+  color: token(color.accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 Text#heading {
-  font-size: 24px;
+  color: token(color.text);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+Text.section-title {
+  color: token(color.text);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+Text.field-label {
+  color: token(color.text);
+  font-size: 14px;
   font-weight: 600;
+}
+
+Text.muted-copy {
+  color: token(color.muted);
+  font-size: 13px;
+}
+
+Text.accent-label {
+  color: token(color.accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+Box.status-callout {
+  background: token(color.calloutBg);
+  border-color: token(color.primary);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm);
+}
+
+Text.status-text {
+  color: token(color.text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+Divider {
+  height: token(size.divider);
+  background: token(color.border);
+}
+
+Form.login-form {
+  gap: token(spacing.sm);
+}
+
+Column.field-group {
+  gap: token(spacing.xs);
+}
+
+Input.text-input {
+  background: token(color.inputBg);
+  color: token(color.text);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  font-size: 15px;
+}
+
+Input.text-input:focused {
+  border-color: token(color.primary);
+}
+
+Input.text-input:error {
+  border-color: token(color.error);
+}
+
+TextArea.text-area {
+  background: token(color.inputBg);
+  color: token(color.text);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  min-height: token(size.textArea);
+  font-size: 14px;
+}
+
+TextArea.text-area:focused {
+  border-color: token(color.primary);
+}
+
+Select.select-input {
+  background: token(color.inputBg);
+  color: token(color.text);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  font-size: 14px;
+}
+
+Text.feedback-copy {
+  color: token(color.accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+Row.action-row {
+  gap: token(spacing.sm);
 }
 
 Button.primary {
   background: token(color.primary);
   color: #FFFFFF;
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+Button.primary:pressed {
+  background: token(color.primaryPressed);
+}
+
+Button.primary:disabled {
+  opacity: 0.45;
+}
+
+Button.secondary {
+  background: token(color.inputBg);
+  color: token(color.text);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+Button.ghost {
+  background: token(color.card);
+  color: token(color.muted);
+  border-color: token(color.border);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+Progress.progress-bar {
+  height: token(size.progress);
+  background: token(color.border);
+  color: token(color.primary);
+  border-radius: 999px;
+}
+
+Checkbox.native-toggle {
+  background: token(color.inputBg);
+  border-color: token(color.border);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  color: token(color.text);
+  font-size: 14px;
+  padding: token(spacing.sm) token(spacing.md);
+}
+
+Switch.native-toggle {
+  background: token(color.inputBg);
+  border-color: token(color.border);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  color: token(color.text);
+  font-size: 14px;
+  padding: token(spacing.sm) token(spacing.md);
+}
+
+Text.telemetry-copy {
+  color: token(color.text);
+  font-size: 13px;
 }
