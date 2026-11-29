@@ -108,9 +108,9 @@ final class LoginVerticalSliceTest {
         var irDoc = new KairoXmlParser().parseDocument("login.xml", xml);
         assertThat(irDoc.diagnostics().hasErrors()).isFalse();
 
-        Diagnostic.Bag cssDiagnostics = new Diagnostic.Bag();
-        CssStylesheet sheet = new KairoCssParser().parseWithDiagnostics(css, cssDiagnostics);
-        assertThat(cssDiagnostics.hasErrors()).isFalse();
+        KairoCssParser.ParseResult cssResult = new KairoCssParser().parseWithDiagnostics("login.css", css);
+        assertThat(cssResult.diagnostics().hasErrors()).isFalse();
+        CssStylesheet sheet = cssResult.stylesheet();
 
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
