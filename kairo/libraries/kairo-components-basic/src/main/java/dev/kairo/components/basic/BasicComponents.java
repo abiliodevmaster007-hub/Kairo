@@ -89,6 +89,7 @@ public final class BasicComponents {
                 .children(ChildrenPolicy.NONE)
                 .prop("text", String.class, "")
                 .prop("disabled", Boolean.class, "false")
+                .prop("enabled", Boolean.class, "true")
                 .prop("variant", String.class, "primary")
                 .event("onClick", CommonEvents.ClickEvent.class)
                 .event("onFocus", CommonEvents.FocusEvent.class)
@@ -111,6 +112,7 @@ public final class BasicComponents {
                 .prop("elevation", String.class, "2")
                 .prop("variant", String.class, "elevated")
                 .prop("disabled", Boolean.class, "false")
+                .prop("enabled", Boolean.class, "true")
                 .event("onClick", CommonEvents.ClickEvent.class)
                 .event("onFocus", CommonEvents.FocusEvent.class)
                 .build());
@@ -131,6 +133,14 @@ public final class BasicComponents {
                 .prop("value", Double.class)
                 .prop("max", Double.class, "1.0")
                 .prop("indeterminate", Boolean.class, "true")
+                .build());
+
+        registry.register(ComponentDescriptor.builder("Item")
+                .role(SemanticRole.CONTAINER)
+                .axis(LayoutAxisHint.VERTICAL)
+                .children(ChildrenPolicy.MULTIPLE)
+                .requiredProp("for", Object.class)
+                .prop("key", String.class)
                 .build());
     }
 }

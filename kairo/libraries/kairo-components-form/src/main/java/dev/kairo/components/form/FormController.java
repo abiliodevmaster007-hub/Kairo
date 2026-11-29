@@ -208,6 +208,7 @@ public final class FormController {
                 .children(ChildrenPolicy.MULTIPLE)
                 .prop("validateOn", String.class, "submit")
                 .prop("disabled", Boolean.class, "false")
+                .prop("enabled", Boolean.class, "true")
                 .event("onSubmit", CommonEvents.SubmitEvent.class)
                 .build());
 

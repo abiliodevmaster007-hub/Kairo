@@ -3,6 +3,7 @@ package dev.kairo.xml;
 import dev.kairo.core.Diagnostic;
 import dev.kairo.core.SourceLocation;
 import dev.kairo.ir.BindingSpec;
+import dev.kairo.ir.ComponentDefinition;
 import dev.kairo.ir.IRDocument;
 import dev.kairo.ir.IRValidator;
 import dev.kairo.ir.KairoStyleDialect;
@@ -33,8 +34,8 @@ import java.util.Map;
 
 /**
  * Secure Android- & JDK-compatible SAX XML-to-IR parser.
- * Disables DTD, external entities, and untrusted fetches without relying on javax.xml.stream (missing on Android ART).
- * Produces IRDocument with source locations, explicit component/style imports, and Kairo style validation.
+ * Supports both {expr} and {{ expr }} binding syntax in attributes and element text,
+ * inline string interpolation, &lt;component name="..."&gt; definitions, and &lt;Item for="..." key="..."&gt;.
  */
 public final class KairoXmlParser {
     private static final ThreadLocal<SAXParserFactory> SECURE_FACTORY =
@@ -100,23 +101,25 @@ public final class KairoXmlParser {
         Deque<Frame> stack = new ArrayDeque<>();
         List<String> styleImports = new ArrayList<>();
         Map<String, String> componentImports = new LinkedHashMap<>();
+        Map<String, ComponentDefinition> componentDefinitions = new LinkedHashMap<>();
         NodeIR[] rootHolder = new NodeIR[1];
 
         if (xmlSource == null) {
             diagnostics.error("XML_NULL_SOURCE", "XML source cannot be null", new SourceLocation(fileName, 1, 1));
-            return new IRDocument(fileName, null, styleImports, componentImports, diagnostics);
+            return new IRDocument(fileName, null, styleImports, componentImports, componentDefinitions, diagnostics);
         }
 
         String lower = xmlSource.toLowerCase(Locale.ROOT);
         if (lower.contains("<!doctype") || lower.contains("<!entity")) {
             diagnostics.error("XML_SYNTAX", "DTD and ENTITY declarations are forbidden for XXE safety", new SourceLocation(fileName, 1, 1));
-            return new IRDocument(fileName, null, styleImports, componentImports, diagnostics);
+            return new IRDocument(fileName, null, styleImports, componentImports, componentDefinitions, diagnostics);
         }
 
         try {
             SAXParser parser = SECURE_FACTORY.get().newSAXParser();
             XMLReader reader = parser.getXMLReader();
-            SaxIrHandler handler = new SaxIrHandler(fileName, diagnostics, stack, styleImports, componentImports, rootHolder);
+            SaxIrHandler handler = new SaxIrHandler(
+                    fileName, diagnostics, stack, styleImports, componentImports, componentDefinitions, rootHolder);
             try {
                 reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler);
             } catch (SAXException ignored) {
@@ -134,13 +137,14 @@ public final class KairoXmlParser {
         }
 
         NodeIR root = rootHolder[0];
-        if (root != null) {
-            new IRValidator().validateInto(root, diagnostics);
+        IRDocument doc = new IRDocument(fileName, root, styleImports, componentImports, componentDefinitions, diagnostics);
+        if (root != null || !componentDefinitions.isEmpty()) {
+            new IRValidator().validateInto(doc, diagnostics);
         } else if (!diagnostics.hasErrors()) {
             diagnostics.error("XML_EMPTY", "XML document produced no root UI element", new SourceLocation(fileName, 1, 1));
         }
 
-        return new IRDocument(fileName, root, styleImports, componentImports, diagnostics);
+        return doc;
     }
 
     private final class SaxIrHandler extends DefaultHandler implements LexicalHandler {
@@ -149,6 +153,7 @@ public final class KairoXmlParser {
         private final Deque<Frame> stack;
         private final List<String> styleImports;
         private final Map<String, String> componentImports;
+        private final Map<String, ComponentDefinition> componentDefinitions;
         private final NodeIR[] rootHolder;
         private Locator locator;
 
@@ -158,12 +163,14 @@ public final class KairoXmlParser {
                 Deque<Frame> stack,
                 List<String> styleImports,
                 Map<String, String> componentImports,
+                Map<String, ComponentDefinition> componentDefinitions,
                 NodeIR[] rootHolder) {
             this.fileName = fileName;
             this.diagnostics = diagnostics;
             this.stack = stack;
             this.styleImports = styleImports;
             this.componentImports = componentImports;
+            this.componentDefinitions = componentDefinitions;
             this.rootHolder = rootHolder;
         }
 
@@ -222,14 +229,28 @@ public final class KairoXmlParser {
                     props.put(fullAttr, attrValue);
                 } else if (fullAttr.startsWith("bind:")) {
                     String prop = fullAttr.substring("bind:".length());
-                    bindings.put(prop, BindingSpec.twoWay(prop, attrValue));
+                    String expr = unwrapOptionalBraces(attrValue);
+                    bindings.put(prop, BindingSpec.twoWay(prop, expr));
                 } else if (fullAttr.startsWith("on") && fullAttr.length() > 2 && Character.isUpperCase(fullAttr.charAt(2))) {
-                    events.put(fullAttr, attrValue);
-                } else if (attrValue.startsWith("{{") && attrValue.endsWith("}}")) {
-                    String expr = attrValue.substring(2, attrValue.length() - 2).trim();
-                    bindings.put(fullAttr, BindingSpec.oneWay(fullAttr, expr));
+                    events.put(fullAttr, unwrapOptionalBraces(attrValue));
+                } else if ("for".equals(fullAttr) && !"component".equals(tag)) {
+                    String rawFor = unwrapOptionalBraces(attrValue);
+                    int inIdx = rawFor.indexOf(" in ");
+                    if (inIdx > 0) {
+                        String loopVar = rawFor.substring(0, inIdx).trim();
+                        String iterableExpr = rawFor.substring(inIdx + 4).trim();
+                        props.put("__forVar", loopVar);
+                        bindings.put("for", BindingSpec.oneWay("for", iterableExpr));
+                    } else {
+                        bindings.put("for", BindingSpec.oneWay("for", rawFor));
+                    }
                 } else {
-                    props.put(fullAttr, attrValue);
+                    String expr = extractBindingExpression(attrValue);
+                    if (expr != null && !"component".equals(tag) && !"style".equals(tag) && !"import".equals(tag)) {
+                        bindings.put(fullAttr, BindingSpec.oneWay(fullAttr, expr));
+                    } else {
+                        props.put(fullAttr, attrValue);
+                    }
                 }
             }
 
@@ -272,14 +293,43 @@ public final class KairoXmlParser {
                 }
                 return;
             }
+            if ("component".equals(completed.tag)) {
+                String compName = completed.props.get("name");
+                if (compName == null || compName.isBlank()) {
+                    diagnostics.error("XML_COMPONENT_MISSING_NAME", "<component> requires a 'name' attribute", completed.location);
+                    return;
+                }
+                List<String> declaredProps = new ArrayList<>();
+                String rawProps = completed.props.get("props");
+                if (rawProps != null && !rawProps.isBlank()) {
+                    for (String p : rawProps.split(",")) {
+                        String trimmed = p.trim();
+                        if (!trimmed.isEmpty()) declaredProps.add(trimmed);
+                    }
+                }
+                NodeIR templateRoot;
+                if (completed.children.size() == 1) {
+                    templateRoot = completed.children.get(0);
+                } else if (!completed.children.isEmpty()) {
+                    templateRoot = new NodeIR(
+                            "Column", null, null, List.of(), Map.of(), Map.of(), Map.of(),
+                            null, completed.children, completed.location);
+                } else {
+                    diagnostics.error("XML_COMPONENT_EMPTY", "<component name=\"" + compName + "\"> requires a template body", completed.location);
+                    return;
+                }
+                componentDefinitions.put(compName.trim(),
+                        new ComponentDefinition(compName.trim(), declaredProps, templateRoot, completed.location));
+                return;
+            }
             if ("kairo".equals(completed.tag)) {
                 return;
             }
 
             String trimmedText = completed.textContent.toString().trim();
             if (!trimmedText.isEmpty() && !completed.props.containsKey("text") && !completed.bindings.containsKey("text")) {
-                if (trimmedText.startsWith("{{") && trimmedText.endsWith("}}")) {
-                    String expr = trimmedText.substring(2, trimmedText.length() - 2).trim();
+                String expr = extractBindingExpression(trimmedText);
+                if (expr != null) {
                     completed.bindings.put("text", BindingSpec.oneWay("text", expr));
                 } else {
                     completed.props.put("text", trimmedText);
@@ -328,6 +378,136 @@ public final class KairoXmlParser {
         @Override public void startCDATA() {}
         @Override public void endCDATA() {}
         @Override public void comment(char[] ch, int start, int length) {}
+    }
+
+    static String unwrapOptionalBraces(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("{{") && trimmed.endsWith("}}") && trimmed.length() >= 4) {
+            return trimmed.substring(2, trimmed.length() - 2).trim();
+        }
+        if (isSingleBalancedBraceSpan(trimmed)) {
+            return trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        return trimmed;
+    }
+
+    static String extractBindingExpression(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.startsWith("{{") && trimmed.endsWith("}}") && trimmed.length() >= 4) {
+            return trimmed.substring(2, trimmed.length() - 2).trim();
+        }
+        if (isSingleBalancedBraceSpan(trimmed)) {
+            return trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        return tryBuildInterpolatedExpression(trimmed);
+    }
+
+    private static boolean isSingleBalancedBraceSpan(String text) {
+        if (text.length() < 2 || text.charAt(0) != '{' || text.charAt(text.length() - 1) != '}') {
+            return false;
+        }
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0 && i < text.length() - 1) {
+                    return false;
+                }
+                if (depth < 0) {
+                    return false;
+                }
+            }
+        }
+        return depth == 0;
+    }
+
+    private static String tryBuildInterpolatedExpression(String text) {
+        int firstOpen = text.indexOf('{');
+        if (firstOpen < 0) return null;
+        List<String> parts = new ArrayList<>();
+        int cursor = 0;
+        int len = text.length();
+        while (cursor < len) {
+            int open = text.indexOf('{', cursor);
+            if (open < 0) {
+                String tail = text.substring(cursor);
+                if (!tail.isEmpty()) parts.add(quoteStringLiteral(tail));
+                break;
+            }
+            if (open > cursor) {
+                parts.add(quoteStringLiteral(text.substring(cursor, open)));
+            }
+            int close = findMatchingBrace(text, open);
+            if (close < 0) {
+                return null;
+            }
+            String inner = text.substring(open + 1, close).trim();
+            parts.add("(" + inner + ")");
+            cursor = close + 1;
+        }
+        if (parts.isEmpty()) return null;
+        if (parts.size() == 1) return parts.get(0);
+        return String.join(" + ", parts);
+    }
+
+    private static int findMatchingBrace(String text, int openIdx) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = openIdx; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static String quoteStringLiteral(String literal) {
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < literal.length(); i++) {
+            char c = literal.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> sb.append(c);
+            }
+        }
+        return sb.append('"').toString();
     }
 
     private void validateInlineKairoStyle(String rawStyle, SourceLocation location, Diagnostic.Bag diagnostics) {

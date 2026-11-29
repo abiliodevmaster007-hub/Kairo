@@ -2,7 +2,9 @@ package dev.kairo.runtime;
 
 import dev.kairo.components.api.ComponentDescriptor;
 import dev.kairo.components.api.ComponentRegistry;
+import dev.kairo.components.api.SemanticIRValidator;
 import dev.kairo.components.api.SlotProjection;
+import dev.kairo.core.Diagnostic;
 import dev.kairo.core.KairoId;
 import dev.kairo.core.StableKey;
 import dev.kairo.css.CssStylesheet;
@@ -10,7 +12,11 @@ import dev.kairo.events.CommonEvents;
 import dev.kairo.events.EventDispatcher;
 import dev.kairo.events.UIEvent;
 import dev.kairo.ir.BindingSpec;
+import dev.kairo.ir.ComponentDefinition;
+import dev.kairo.ir.IRDocument;
 import dev.kairo.ir.NodeIR;
+import dev.kairo.ir.expr.ExprNode;
+import dev.kairo.ir.expr.ExpressionDependencyCollector;
 import dev.kairo.layout.LayoutBounds;
 import dev.kairo.layout.LayoutConstraints;
 import dev.kairo.layout.LayoutEngine;
@@ -18,6 +24,11 @@ import dev.kairo.lifecycle.Disposable;
 import dev.kairo.lifecycle.LifecycleScope;
 import dev.kairo.renderer.api.RenderPatch;
 import dev.kairo.renderer.api.Renderer;
+import dev.kairo.runtime.introspection.ActionMetadata;
+import dev.kairo.runtime.introspection.ModelMetadata;
+import dev.kairo.runtime.introspection.PropertyMetadata;
+import dev.kairo.runtime.introspection.TypeResolver;
+import dev.kairo.runtime.introspection.UIModelIntrospector;
 import dev.kairo.state.ReactiveSource;
 import dev.kairo.state.State;
 import dev.kairo.state.TwoWayLoopGuard;
@@ -28,12 +39,14 @@ import dev.kairo.style.ThemeRegistry;
 import dev.kairo.style.ViewportCapabilities;
 import dev.kairo.style.VisualState;
 
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,8 +56,9 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Orchestrates XML IR -> Reactive State/Derived/ObservableList -> Conditional & Keyed Subtrees ->
- * Style Cascade -> Kairo Layout -> Incremental RenderPatches -> EventDispatcher.
+ * Orchestrates XML IR -> Introspected KairoView/ScreenModel -> Reactive Dependency Graph ->
+ * Scoped Loops & Components -> Conditional Subtrees -> Style Cascade -> Kairo Layout ->
+ * Incremental RenderPatches -> Typed EventDispatcher.
  */
 public final class KairoRuntime {
     public enum RuntimeState {
@@ -62,11 +76,32 @@ public final class KairoRuntime {
         Map<String, Runnable> actions();
     }
 
+    private record ActionBinding(String actionExpr, ExpressionEvaluator.EvaluationScope scope) {}
+
+    private static final class NodeRuntimeContext {
+        final Map<String, State<?>> writableStates;
+        final Map<String, ActionBinding> eventBindings;
+
+        NodeRuntimeContext(
+                Map<String, State<?>> writableStates,
+                Map<String, ActionBinding> eventBindings) {
+            this.writableStates = writableStates;
+            this.eventBindings = eventBindings;
+        }
+    }
+
+    private record CachedBinding(
+            String expression,
+            Set<ReactiveSource> readSources,
+            Map<String, Object> snapshotDeps,
+            Object value) {}
+
     private record FrameBuildResult(
             VirtualNode tree,
             Map<KairoId, VirtualNode> nodeIndex,
             Map<KairoId, KairoId> parentByNode,
             Map<KairoId, StyleResolutionResult> styleTraces,
+            Map<KairoId, NodeRuntimeContext> nodeContexts,
             LayoutEngine.LayoutResult layoutResult,
             long treeBuildNanos,
             long styleNanos,
@@ -105,6 +140,9 @@ public final class KairoRuntime {
     private final Map<KairoId, VirtualNode> nodeIndex = new LinkedHashMap<>();
     private final Map<KairoId, KairoId> parentByNode = new LinkedHashMap<>();
     private final Map<KairoId, StyleResolutionResult> styleTraces = new LinkedHashMap<>();
+    private final Map<KairoId, NodeRuntimeContext> nodeContexts = new LinkedHashMap<>();
+    private final Map<String, CachedBinding> bindingCache = new LinkedHashMap<>();
+    private final Set<ReactiveSource> dirtySources = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<KairoId> pressedNodeIds = new HashSet<>();
     private KairoId focusedNodeId;
     private KairoId hoveredNodeId;
@@ -112,8 +150,10 @@ public final class KairoRuntime {
     private RuntimeState runtimeState = RuntimeState.UNMOUNTED;
     private boolean strictConsistencyChecks;
     private NodeIR rootIR;
+    private Map<String, ComponentDefinition> componentDefinitions = Map.of();
     private CssStylesheet stylesheet;
-    private ScreenModel model;
+    private Object model;
+    private ModelMetadata modelMetadata;
     private LayoutConstraints viewport = LayoutConstraints.fixed(390, 844);
     private ViewportCapabilities viewportCapabilities = ViewportCapabilities.DEFAULT;
     private VirtualNode currentTree;
@@ -175,7 +215,75 @@ public final class KairoRuntime {
         return total;
     }
 
+    public long expressionEvaluationCount() {
+        return evaluator.evaluationCount();
+    }
+
+    public void resetExpressionEvaluationCount() {
+        evaluator.resetEvaluationCount();
+    }
+
+    public Diagnostic.Bag validate(IRDocument document, Object model) {
+        Diagnostic.Bag sem = new SemanticIRValidator().validate(document, registry);
+        if (model == null) {
+            return sem;
+        }
+        Diagnostic.Bag combined = new Diagnostic.Bag();
+        for (Diagnostic d : sem.all()) {
+            combined.add(d);
+        }
+        Diagnostic.Bag modelDiag = new DeclarativeModelValidator().validate(document, registry, model);
+        for (Diagnostic d : modelDiag.all()) {
+            boolean duplicate = false;
+            for (Diagnostic existing : combined.all()) {
+                if (existing.code().equals(d.code())
+                        && existing.message().equals(d.message())
+                        && Objects.equals(existing.location(), d.location())) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                combined.add(d);
+            }
+        }
+        return combined;
+    }
+
+    public void mountValidated(IRDocument document, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
+        Diagnostic.Bag diag = validate(document, model);
+        if (diag.hasErrors()) {
+            StringBuilder sb = new StringBuilder("Kairo declarative validation failed:\n");
+            for (Diagnostic d : diag.all()) {
+                if (d.severity() == Diagnostic.Severity.ERROR) {
+                    sb.append(d).append('\n');
+                }
+            }
+            throw new IllegalStateException(sb.toString());
+        }
+        mount(document, stylesheet, model, viewport);
+    }
+
+    public void mount(IRDocument document, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
+        Map<String, ComponentDefinition> defs = document != null ? document.componentDefinitions() : Map.of();
+        NodeIR docRoot = document != null ? document.root() : null;
+        mountInternal(docRoot, defs, stylesheet, model, viewport);
+    }
+
     public void mount(NodeIR rootIR, CssStylesheet stylesheet, ScreenModel model, LayoutConstraints viewport) {
+        mountInternal(rootIR, Map.of(), stylesheet, model, viewport);
+    }
+
+    public void mount(NodeIR rootIR, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
+        mountInternal(rootIR, Map.of(), stylesheet, model, viewport);
+    }
+
+    private void mountInternal(
+            NodeIR rootIR,
+            Map<String, ComponentDefinition> componentDefinitions,
+            CssStylesheet stylesheet,
+            Object model,
+            LayoutConstraints viewport) {
         if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
             throw new IllegalStateException("Cannot mount a destroyed KairoRuntime");
         }
@@ -184,9 +292,14 @@ public final class KairoRuntime {
         }
         runtimeState = RuntimeState.MOUNTING;
         this.rootIR = rootIR;
+        this.componentDefinitions = componentDefinitions != null ? componentDefinitions : Map.of();
         this.stylesheet = stylesheet;
         this.model = model;
+        this.modelMetadata = UIModelIntrospector.introspect(model);
         this.viewport = viewport;
+        if (model instanceof KairoView<?> kv) {
+            kv.ensureInitialized();
+        }
 
         try {
             lifecycleScope.onMount();
@@ -314,6 +427,7 @@ public final class KairoRuntime {
                 Map<KairoId, VirtualNode> prevNodeIndex = new LinkedHashMap<>(nodeIndex);
                 Map<KairoId, KairoId> prevParentByNode = new LinkedHashMap<>(parentByNode);
                 Map<KairoId, StyleResolutionResult> prevStyleTraces = new LinkedHashMap<>(styleTraces);
+                Map<KairoId, NodeRuntimeContext> prevNodeContexts = new LinkedHashMap<>(nodeContexts);
                 LayoutEngine.LayoutResult prevLayoutResult = this.lastLayoutResult;
 
                 Set<KairoId> previousActiveIds = commitStagedFrame(frame);
@@ -354,7 +468,7 @@ public final class KairoRuntime {
                     }
                 } catch (RuntimeException applyEx) {
                     if (mountedRootId != null && prev != null && Objects.equals(prev.id(), mountedRootId)) {
-                        restoreCommittedFrame(prevNodeIndex, prevParentByNode, prevStyleTraces, prevLayoutResult);
+                        restoreCommittedFrame(prevNodeIndex, prevParentByNode, prevStyleTraces, prevNodeContexts, prevLayoutResult);
                     } else if (mountedRootId == null && currentTree == null) {
                         clearCommittedFrame();
                     }
@@ -402,6 +516,9 @@ public final class KairoRuntime {
             nodeIndex.clear();
             parentByNode.clear();
             styleTraces.clear();
+            nodeContexts.clear();
+            bindingCache.clear();
+            dirtySources.clear();
             pressedNodeIds.clear();
             focusedNodeId = null;
             hoveredNodeId = null;
@@ -510,8 +627,10 @@ public final class KairoRuntime {
         unmount();
         stableNodeIds.clear();
         rootIR = null;
+        componentDefinitions = Map.of();
         stylesheet = null;
         model = null;
+        modelMetadata = null;
         recomputeQueued = false;
         lifecycleScope.onDestroy();
         runtimeState = RuntimeState.DISPOSED;
@@ -602,6 +721,7 @@ public final class KairoRuntime {
         return List.copyOf(patchHistory);
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
     public void dispatchEvent(UIEvent event) {
         if (event == null
                 || runtimeState != RuntimeState.MOUNTED
@@ -617,45 +737,56 @@ public final class KairoRuntime {
             return;
         }
 
+        NodeRuntimeContext ctx = nodeContexts.get(target.id());
+
         if (event instanceof CommonEvents.InputEvent inputEvent) {
-            String bindTarget = findTwoWayExpression(target);
-            if (bindTarget != null && model != null) {
-                State<String> state = model.twoWayStringStates().get(bindTarget);
-                if (state != null) {
-                    twoWayGuard.runFromView(() -> State.transaction(() -> state.set(inputEvent.value())));
-                }
-            }
-        } else if (event instanceof CommonEvents.ClickEvent) {
-            invokeAction(target.eventHandlers().get("onClick"));
-        } else if (event instanceof CommonEvents.ChangeEvent<?> changeEvent) {
-            String nextStr = changeEvent.newValue() == null ? "" : String.valueOf(changeEvent.newValue());
-            String bindProp = changeEvent.newValue() instanceof Boolean
-                    ? findTwoWayExpression(target, "checked")
-                    : findTwoWayExpression(target, "value");
-            if (bindProp == null) {
-                bindProp = findTwoWayExpression(target, "value");
-            }
-            if (bindProp == null) {
-                bindProp = findTwoWayExpression(target, "checked");
-            }
-            final String resolvedBindProp = bindProp;
-            final String onChangeHandler = target.eventHandlers().get("onChange");
+            State writable = resolveTargetWritableState(target, ctx, "value");
+            ActionBinding onInput = resolveEventBinding(target, ctx, "onInput");
+            ActionBinding onChange = resolveEventBinding(target, ctx, "onChange");
             State.transaction(() -> {
-                if (resolvedBindProp != null && model != null) {
-                    State<String> state = model.twoWayStringStates().get(resolvedBindProp);
-                    if (state != null) {
-                        twoWayGuard.runFromView(() -> state.set(nextStr));
-                    }
+                if (writable != null) {
+                    twoWayGuard.runFromView(() -> writable.set(inputEvent.value()));
                 }
-                if (onChangeHandler != null && model != null) {
-                    Runnable action = model.actions().get(onChangeHandler);
-                    if (action != null) {
-                        action.run();
-                    }
+                if (onInput != null) {
+                    invokeActionBinding(onInput, inputEvent.value());
+                } else if (onChange != null) {
+                    invokeActionBinding(onChange, inputEvent.value());
+                }
+            });
+        } else if (event instanceof CommonEvents.ClickEvent) {
+            ActionBinding onClick = resolveEventBinding(target, ctx, "onClick");
+            if (onClick != null) {
+                State.transaction(() -> invokeActionBinding(onClick, null));
+            }
+        } else if (event instanceof CommonEvents.ChangeEvent<?> changeEvent) {
+            Object rawNew = changeEvent.newValue();
+            String primaryProp = rawNew instanceof Boolean ? "checked" : "value";
+            State writable = resolveTargetWritableState(target, ctx, primaryProp);
+            if (writable == null) {
+                writable = resolveTargetWritableState(target, ctx, "value");
+            }
+            if (writable == null) {
+                writable = resolveTargetWritableState(target, ctx, "checked");
+            }
+            ActionBinding onChange = resolveEventBinding(target, ctx, "onChange");
+            final State resolvedWritable = writable;
+            State.transaction(() -> {
+                if (resolvedWritable != null) {
+                    Object currentVal = resolvedWritable.get();
+                    Object nextTyped = (currentVal instanceof Boolean || rawNew instanceof Boolean)
+                            ? (currentVal instanceof String ? String.valueOf(rawNew) : coerceBoolean(rawNew))
+                            : (rawNew == null ? "" : String.valueOf(rawNew));
+                    twoWayGuard.runFromView(() -> resolvedWritable.set(nextTyped));
+                }
+                if (onChange != null) {
+                    invokeActionBinding(onChange, rawNew);
                 }
             });
         } else if (event instanceof CommonEvents.SubmitEvent) {
-            invokeAction(target.eventHandlers().get("onSubmit"));
+            ActionBinding onSubmit = resolveEventBinding(target, ctx, "onSubmit");
+            if (onSubmit != null) {
+                State.transaction(() -> invokeActionBinding(onSubmit, null));
+            }
         } else if (event instanceof CommonEvents.FocusEvent focusEvent) {
             KairoId nextFocused = focusEvent.focused() ? target.id() : null;
             if (!Objects.equals(focusedNodeId, nextFocused)) {
@@ -678,12 +809,74 @@ public final class KairoRuntime {
         }
     }
 
-    private void invokeAction(String handlerName) {
-        if (handlerName == null || model == null) return;
-        Runnable action = model.actions().get(handlerName);
-        if (action != null) {
-            State.transaction(action);
+    private State<?> resolveTargetWritableState(VirtualNode target, NodeRuntimeContext ctx, String property) {
+        if (ctx != null && ctx.writableStates.containsKey(property)) {
+            return ctx.writableStates.get(property);
         }
+        String bindExpr = target.props().get("__bind:" + property);
+        if (bindExpr != null && model instanceof ScreenModel sm) {
+            return sm.twoWayStringStates().get(bindExpr);
+        }
+        return null;
+    }
+
+    private ActionBinding resolveEventBinding(VirtualNode target, NodeRuntimeContext ctx, String eventName) {
+        if (ctx != null && ctx.eventBindings.containsKey(eventName)) {
+            return ctx.eventBindings.get(eventName);
+        }
+        String raw = target.eventHandlers().get(eventName);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return new ActionBinding(raw, ExpressionEvaluator.EvaluationScope.forModel(model));
+    }
+
+    private void invokeActionBinding(ActionBinding binding, Object eventPayload) {
+        if (binding == null || binding.actionExpr() == null || binding.actionExpr().isBlank() || model == null) {
+            return;
+        }
+        ExprNode ast = ExpressionEvaluator.parseCached(binding.actionExpr());
+        String actionName;
+        List<Object> explicitArgs;
+        if (ast instanceof ExprNode.IdentifierExpr id) {
+            actionName = id.name();
+            explicitArgs = List.of();
+        } else if (ast instanceof ExprNode.CallExpr call && call.target() == null) {
+            actionName = call.functionName();
+            explicitArgs = new ArrayList<>(call.arguments().size());
+            for (ExprNode argNode : call.arguments()) {
+                explicitArgs.add(evaluateAstNodeDirect(argNode, binding.scope()));
+            }
+        } else {
+            return;
+        }
+
+        if (model instanceof ScreenModel sm) {
+            Runnable legacyAction = sm.actions().get(actionName);
+            if (legacyAction != null) {
+                legacyAction.run();
+                return;
+            }
+        }
+        if (modelMetadata != null) {
+            ActionMetadata meta = modelMetadata.findAction(actionName);
+            if (meta != null) {
+                meta.invoke(model, explicitArgs, eventPayload);
+            }
+        }
+    }
+
+    private Object evaluateAstNodeDirect(ExprNode node, ExpressionEvaluator.EvaluationScope scope) {
+        return evaluator.evaluateAst(node, scope);
+    }
+
+    private static Object unwrapDirect(Object val) {
+        return val instanceof State<?> s ? s.get() : val;
+    }
+
+    private static Boolean coerceBoolean(Object val) {
+        if (val instanceof Boolean b) return b;
+        return Boolean.parseBoolean(String.valueOf(val));
     }
 
     private List<KairoId> buildPathFromRoot(KairoId targetId) {
@@ -697,29 +890,46 @@ public final class KairoRuntime {
         return path;
     }
 
-    private String findTwoWayExpression(VirtualNode node) {
-        return findTwoWayExpression(node, "value");
-    }
-
-    private String findTwoWayExpression(VirtualNode node, String property) {
-        return node.props().get("__bind:" + property);
-    }
-
     private void subscribeModelDependencies() {
         if (model == null) return;
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Supplier<Object> supplier : model.exposedBindings().values()) {
-            Object obj = supplier.get();
-            if (!seen.add(obj)) continue;
-            if (obj instanceof ReactiveSource reactive) {
-                lifecycleScope.ownForMount(reactive.subscribeAny(this::recompute));
+
+        if (model instanceof KairoView<?> kv) {
+            ReactiveSource stateSrc = kv.stateSource();
+            if (seen.add(stateSrc)) {
+                lifecycleScope.ownForMount(stateSrc.subscribeAny(() -> onSourceMutated(stateSrc)));
             }
         }
-        for (State<String> twoWay : model.twoWayStringStates().values()) {
-            if (seen.add(twoWay)) {
-                lifecycleScope.ownForMount(twoWay.subscribeAny(this::recompute));
+
+        if (model instanceof ScreenModel sm) {
+            for (Supplier<Object> supplier : sm.exposedBindings().values()) {
+                Object obj = supplier.get();
+                if (!seen.add(obj)) continue;
+                if (obj instanceof ReactiveSource reactive) {
+                    lifecycleScope.ownForMount(reactive.subscribeAny(() -> onSourceMutated(reactive)));
+                }
+            }
+            for (State<String> twoWay : sm.twoWayStringStates().values()) {
+                if (seen.add(twoWay)) {
+                    lifecycleScope.ownForMount(twoWay.subscribeAny(() -> onSourceMutated(twoWay)));
+                }
             }
         }
+
+        if (modelMetadata != null) {
+            for (PropertyMetadata prop : modelMetadata.properties().values()) {
+                if (!prop.reactive()) continue;
+                ReactiveSource rs = prop.readReactiveSource(model);
+                if (rs != null && seen.add(rs)) {
+                    lifecycleScope.ownForMount(rs.subscribeAny(() -> onSourceMutated(rs)));
+                }
+            }
+        }
+    }
+
+    private void onSourceMutated(ReactiveSource source) {
+        dirtySources.add(source);
+        recompute();
     }
 
     private FrameBuildResult buildAndLayoutFrame() {
@@ -727,14 +937,29 @@ public final class KairoRuntime {
         Map<KairoId, VirtualNode> nextNodeIndex = new LinkedHashMap<>();
         Map<KairoId, KairoId> nextParentByNode = new LinkedHashMap<>();
         Map<KairoId, StyleResolutionResult> nextStyleTraces = new LinkedHashMap<>();
+        Map<KairoId, NodeRuntimeContext> nextNodeContexts = new LinkedHashMap<>();
         List<String> createdIdKeys = new ArrayList<>();
         long[] styleNanosAcc = new long[1];
+        Set<ReactiveSource> dirtySnapshot = dirtySources.isEmpty()
+                ? Set.of()
+                : Collections.newSetFromMap(new IdentityHashMap<>(dirtySources.size()));
+        if (!dirtySources.isEmpty()) {
+            for (ReactiveSource rs : dirtySources) {
+                dirtySnapshot.add(rs);
+            }
+        }
+
+        ExpressionEvaluator.EvaluationScope rootScope = ExpressionEvaluator.EvaluationScope.forModel(model);
+        Map<String, ActionBinding> emptyRedirects = Map.of();
 
         VirtualNode built;
         try {
             long buildStart = System.nanoTime();
             built = buildNode(
                     rootIR,
+                    rootScope,
+                    emptyRedirects,
+                    "",
                     null,
                     "root",
                     ComputedStyle.empty(),
@@ -743,7 +968,9 @@ public final class KairoRuntime {
                     nextNodeIndex,
                     nextParentByNode,
                     nextStyleTraces,
+                    nextNodeContexts,
                     createdIdKeys,
+                    dirtySnapshot,
                     styleNanosAcc
             );
             long buildEnd = System.nanoTime();
@@ -751,11 +978,13 @@ public final class KairoRuntime {
             int nodesRebuilt = nextNodeIndex.size();
             if (built == null) {
                 renderGeneration = targetGeneration;
+                dirtySources.removeAll(dirtySnapshot);
                 return new FrameBuildResult(
                         null,
                         nextNodeIndex,
                         nextParentByNode,
                         nextStyleTraces,
+                        nextNodeContexts,
                         null,
                         treeBuildNanos,
                         styleNanosAcc[0],
@@ -772,11 +1001,13 @@ public final class KairoRuntime {
             long layoutNanos = Math.max(0L, System.nanoTime() - layoutStart);
             int layoutNodesProcessed = layoutResult.boundsByNode().size();
             renderGeneration = targetGeneration;
+            dirtySources.removeAll(dirtySnapshot);
             return new FrameBuildResult(
                     built,
                     nextNodeIndex,
                     nextParentByNode,
                     nextStyleTraces,
+                    nextNodeContexts,
                     layoutResult,
                     treeBuildNanos,
                     styleNanosAcc[0],
@@ -805,6 +1036,8 @@ public final class KairoRuntime {
         parentByNode.putAll(frame.parentByNode());
         styleTraces.clear();
         styleTraces.putAll(frame.styleTraces());
+        nodeContexts.clear();
+        nodeContexts.putAll(frame.nodeContexts());
         this.lastLayoutResult = frame.layoutResult();
         return previousActiveIds;
     }
@@ -813,6 +1046,7 @@ public final class KairoRuntime {
             Map<KairoId, VirtualNode> prevNodeIndex,
             Map<KairoId, KairoId> prevParentByNode,
             Map<KairoId, StyleResolutionResult> prevStyleTraces,
+            Map<KairoId, NodeRuntimeContext> prevNodeContexts,
             LayoutEngine.LayoutResult prevLayoutResult) {
         nodeIndex.clear();
         nodeIndex.putAll(prevNodeIndex);
@@ -820,6 +1054,8 @@ public final class KairoRuntime {
         parentByNode.putAll(prevParentByNode);
         styleTraces.clear();
         styleTraces.putAll(prevStyleTraces);
+        nodeContexts.clear();
+        nodeContexts.putAll(prevNodeContexts);
         this.lastLayoutResult = prevLayoutResult;
     }
 
@@ -827,6 +1063,7 @@ public final class KairoRuntime {
         nodeIndex.clear();
         parentByNode.clear();
         styleTraces.clear();
+        nodeContexts.clear();
         pressedNodeIds.clear();
         focusedNodeId = null;
         hoveredNodeId = null;
@@ -843,16 +1080,21 @@ public final class KairoRuntime {
                 if (Objects.equals(hoveredNodeId, prevId)) {
                     hoveredNodeId = null;
                 }
+                disposeNodeScope(prevId);
+                eventDispatcher.clearListeners(prevId);
             }
         }
         var it = stableNodeIds.entrySet().iterator();
         while (it.hasNext()) {
-            IdentityEntry entry = it.next().getValue();
+            Map.Entry<String, IdentityEntry> mapEntry = it.next();
+            IdentityEntry entry = mapEntry.getValue();
             if (entry.lastSeenGeneration != renderGeneration) {
                 entry.inactiveFrames++;
                 if (entry.inactiveFrames > identityGraceFrames) {
                     disposeNodeScope(entry.id);
                     eventDispatcher.clearListeners(entry.id);
+                    String prefix = mapEntry.getKey() + "::";
+                    bindingCache.keySet().removeIf(k -> k.startsWith(prefix));
                     it.remove();
                 }
             }
@@ -882,6 +1124,9 @@ public final class KairoRuntime {
 
     private VirtualNode buildNode(
             NodeIR ir,
+            ExpressionEvaluator.EvaluationScope scope,
+            Map<String, ActionBinding> eventRedirects,
+            String idNamespace,
             KairoId parentId,
             String pathKey,
             ComputedStyle parentStyle,
@@ -890,22 +1135,49 @@ public final class KairoRuntime {
             Map<KairoId, VirtualNode> targetNodeIndex,
             Map<KairoId, KairoId> targetParentByNode,
             Map<KairoId, StyleResolutionResult> targetStyleTraces,
+            Map<KairoId, NodeRuntimeContext> targetNodeContexts,
             List<String> createdIdKeys,
+            Set<ReactiveSource> dirtySnapshot,
             long[] styleNanosAcc) {
-        if (!evaluateConditionDirective(ir)) {
-            return null;
-        }
-        ir = expandIfCustom(ir, 0);
-        if (ir == null || !evaluateConditionDirective(ir)) {
+        if (ir == null || !evaluateConditionDirective(ir, scope, pathKey, dirtySnapshot)) {
             return null;
         }
 
-        StableKey stableKey = resolveStableKey(ir);
+        // Phase 8: Declarative <component name="..."> instantiation with isolated props, events, and slots
+        ComponentDefinition compDef = componentDefinitions.get(ir.componentType());
+        if (compDef != null && compDef.templateRoot() != null) {
+            return buildDeclarativeComponent(
+                    ir,
+                    compDef,
+                    scope,
+                    eventRedirects,
+                    idNamespace,
+                    parentId,
+                    pathKey,
+                    parentStyle,
+                    ancestors,
+                    targetGeneration,
+                    targetNodeIndex,
+                    targetParentByNode,
+                    targetStyleTraces,
+                    targetNodeContexts,
+                    createdIdKeys,
+                    dirtySnapshot,
+                    styleNanosAcc
+            );
+        }
+
+        ir = expandIfCustom(ir, scope, 0);
+        if (ir == null || !evaluateConditionDirective(ir, scope, pathKey, dirtySnapshot)) {
+            return null;
+        }
+
+        StableKey stableKey = resolveStableKey(ir, scope);
         String idKey = stableKey != null
-                ? "key:" + ir.componentType() + ":" + stableKey.value()
+                ? "key:" + idNamespace + ir.componentType() + ":" + stableKey.value()
                 : (ir.logicalId() != null
-                    ? "id:" + ir.componentType() + ":" + ir.logicalId()
-                    : "path:" + ir.componentType() + ":" + pathKey);
+                    ? "id:" + idNamespace + ir.componentType() + ":" + ir.logicalId()
+                    : "path:" + idNamespace + ir.componentType() + ":" + pathKey);
         IdentityEntry idEntry = stableNodeIds.get(idKey);
         if (idEntry == null) {
             idEntry = new IdentityEntry(KairoId.next(ir.logicalId()), targetGeneration);
@@ -922,21 +1194,47 @@ public final class KairoRuntime {
         props.putAll(ir.properties());
         props.remove("if");
         props.remove("when");
+        props.remove("for");
+        props.remove("__forVar");
 
-        Map<String, Supplier<Object>> scope = model != null ? model.exposedBindings() : Map.of();
+        Map<String, State<?>> writableStates = new LinkedHashMap<>();
         for (BindingSpec binding : ir.bindings().values()) {
-            if ("if".equals(binding.targetProperty()) || "when".equals(binding.targetProperty())) {
+            String propName = binding.targetProperty();
+            if ("if".equals(propName) || "when".equals(propName) || "for".equals(propName)) {
                 continue;
             }
-            Object evaluated = evaluator.evaluate(binding.expression(), scope);
-            props.put(binding.targetProperty(), String.valueOf(evaluated));
+            Object evaluated = evaluateCachedBinding(idKey + "::" + propName, binding.expression(), scope, dirtySnapshot);
+            props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
+
+            State<?> resolvedState = evaluator.resolveWritableState(binding.expression(), scope);
+            if (resolvedState != null && isTwoWayEligibleProperty(ir.componentType(), propName, binding.twoWay())) {
+                writableStates.put(propName, resolvedState);
+            }
             if (binding.twoWay()) {
-                props.put("__bind:" + binding.targetProperty(), binding.expression());
+                props.put("__bind:" + propName, binding.expression());
+            }
+        }
+
+        synchronizeTextAndEnabledProps(ir, props);
+
+        Map<String, ActionBinding> resolvedEvents = new LinkedHashMap<>();
+        for (Map.Entry<String, String> ev : ir.eventHandlers().entrySet()) {
+            String eventName = ev.getKey();
+            String handlerExpr = ev.getValue();
+            if (eventRedirects != null && eventRedirects.containsKey(handlerExpr)) {
+                ActionBinding redirected = eventRedirects.get(handlerExpr);
+                if (redirected != null) {
+                    resolvedEvents.put(eventName, redirected);
+                }
+            } else if (eventRedirects == null || eventRedirects.isEmpty() || !handlerExpr.equals(eventName)) {
+                resolvedEvents.put(eventName, new ActionBinding(handlerExpr, scope));
             }
         }
 
         Set<VisualState> states = EnumSet.noneOf(VisualState.class);
-        if ("true".equalsIgnoreCase(props.get("disabled"))) states.add(VisualState.DISABLED);
+        if ("true".equalsIgnoreCase(props.get("disabled")) || "false".equalsIgnoreCase(props.get("enabled"))) {
+            states.add(VisualState.DISABLED);
+        }
         if ("true".equalsIgnoreCase(props.get("error"))) states.add(VisualState.ERROR);
         if ("true".equalsIgnoreCase(props.get("checked"))) states.add(VisualState.CHECKED);
         if ("true".equalsIgnoreCase(props.get("selected"))) states.add(VisualState.SELECTED);
@@ -966,9 +1264,36 @@ public final class KairoRuntime {
         List<VirtualNode> children = new ArrayList<>();
         for (int i = 0; i < ir.children().size(); i++) {
             NodeIR childIR = ir.children().get(i);
+            if ("Item".equals(childIR.componentType())
+                    || childIR.bindings().containsKey("for")
+                    || childIR.properties().containsKey("for")) {
+                expandForDirective(
+                        childIR,
+                        scope,
+                        eventRedirects,
+                        idNamespace,
+                        id,
+                        pathKey + "/item-" + i,
+                        style,
+                        childAncestors,
+                        targetGeneration,
+                        targetNodeIndex,
+                        targetParentByNode,
+                        targetStyleTraces,
+                        targetNodeContexts,
+                        createdIdKeys,
+                        dirtySnapshot,
+                        styleNanosAcc,
+                        children
+                );
+                continue;
+            }
             String childKeyHint = childIR.stableKeyExpr() != null ? childIR.stableKeyExpr() : String.valueOf(i);
             VirtualNode childNode = buildNode(
                     childIR,
+                    scope,
+                    eventRedirects,
+                    idNamespace,
                     id,
                     pathKey + "/" + childKeyHint + ":" + childIR.componentType(),
                     style,
@@ -977,7 +1302,9 @@ public final class KairoRuntime {
                     targetNodeIndex,
                     targetParentByNode,
                     targetStyleTraces,
+                    targetNodeContexts,
                     createdIdKeys,
+                    dirtySnapshot,
                     styleNanosAcc
             );
             if (childNode != null) {
@@ -985,15 +1312,395 @@ public final class KairoRuntime {
             }
         }
 
-        VirtualNode node = new VirtualNode(id, ir.componentType(), ir.logicalId(), stableKey, props, style, states, ir.eventHandlers(), children);
+        VirtualNode node = new VirtualNode(
+                id, ir.componentType(), ir.logicalId(), stableKey, props, style, states, ir.eventHandlers(), children);
         targetNodeIndex.put(id, node);
         if (parentId != null) {
             targetParentByNode.put(id, parentId);
         }
+        targetNodeContexts.put(id, new NodeRuntimeContext(writableStates, resolvedEvents));
         return node;
     }
 
-    private NodeIR expandIfCustom(NodeIR ir, int depth) {
+    private VirtualNode buildDeclarativeComponent(
+            NodeIR invocation,
+            ComponentDefinition def,
+            ExpressionEvaluator.EvaluationScope callerScope,
+            Map<String, ActionBinding> callerEventRedirects,
+            String callerIdNamespace,
+            KairoId parentId,
+            String pathKey,
+            ComputedStyle parentStyle,
+            List<StyleEngine.StyleContext> ancestors,
+            long targetGeneration,
+            Map<KairoId, VirtualNode> targetNodeIndex,
+            Map<KairoId, KairoId> targetParentByNode,
+            Map<KairoId, StyleResolutionResult> targetStyleTraces,
+            Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            List<String> createdIdKeys,
+            Set<ReactiveSource> dirtySnapshot,
+            long[] styleNanosAcc) {
+        Map<String, Object> compProps = new LinkedHashMap<>();
+        Map<String, State<?>> compWritables = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : invocation.properties().entrySet()) {
+            compProps.put(entry.getKey(), entry.getValue());
+        }
+        for (BindingSpec binding : invocation.bindings().values()) {
+            String propName = binding.targetProperty();
+            if ("if".equals(propName) || "when".equals(propName) || "for".equals(propName)) {
+                continue;
+            }
+            Object evaluated = evaluateCachedBinding(
+                    pathKey + "::comp::" + propName, binding.expression(), callerScope, dirtySnapshot);
+            compProps.put(propName, evaluated);
+            State<?> ws = evaluator.resolveWritableState(binding.expression(), callerScope);
+            if (ws != null) {
+                compWritables.put(propName, ws);
+            }
+        }
+        ExpressionEvaluator.EvaluationScope compScope = callerScope.child(compProps, compWritables);
+
+        Map<String, ActionBinding> mergedEventRedirects = new LinkedHashMap<>();
+        for (Map.Entry<String, String> ev : invocation.eventHandlers().entrySet()) {
+            String val = ev.getValue();
+            if (callerEventRedirects != null && callerEventRedirects.containsKey(val)) {
+                mergedEventRedirects.put(ev.getKey(), callerEventRedirects.get(val));
+            } else {
+                mergedEventRedirects.put(ev.getKey(), new ActionBinding(val, callerScope));
+            }
+        }
+
+        Map<String, NodeIR> slots = SlotProjection.extractSlots(invocation);
+        NodeIR projected = SlotProjection.projectSlots(def.templateRoot(), slots);
+        if (projected == null) {
+            return null;
+        }
+        List<String> combinedClasses = new ArrayList<>(projected.styleClasses());
+        for (String cls : invocation.styleClasses()) {
+            if (!combinedClasses.contains(cls)) {
+                combinedClasses.add(cls);
+            }
+        }
+        String effectiveId = invocation.logicalId() != null ? invocation.logicalId() : projected.logicalId();
+        NodeIR normalized = new NodeIR(
+                projected.componentType(),
+                effectiveId,
+                invocation.stableKeyExpr() != null ? invocation.stableKeyExpr() : projected.stableKeyExpr(),
+                combinedClasses,
+                projected.properties(),
+                projected.bindings(),
+                projected.eventHandlers(),
+                invocation.slotName(),
+                projected.children(),
+                invocation.sourceLocation()
+        );
+
+        String instanceNamespace = callerIdNamespace
+                + (invocation.logicalId() != null ? invocation.logicalId() : pathKey)
+                + "::";
+        return buildNode(
+                normalized,
+                compScope,
+                mergedEventRedirects,
+                instanceNamespace,
+                parentId,
+                pathKey,
+                parentStyle,
+                ancestors,
+                targetGeneration,
+                targetNodeIndex,
+                targetParentByNode,
+                targetStyleTraces,
+                targetNodeContexts,
+                createdIdKeys,
+                dirtySnapshot,
+                styleNanosAcc
+        );
+    }
+
+    private void expandForDirective(
+            NodeIR directiveNode,
+            ExpressionEvaluator.EvaluationScope scope,
+            Map<String, ActionBinding> eventRedirects,
+            String idNamespace,
+            KairoId parentId,
+            String pathKey,
+            ComputedStyle parentStyle,
+            List<StyleEngine.StyleContext> ancestors,
+            long targetGeneration,
+            Map<KairoId, VirtualNode> targetNodeIndex,
+            Map<KairoId, KairoId> targetParentByNode,
+            Map<KairoId, StyleResolutionResult> targetStyleTraces,
+            Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            List<String> createdIdKeys,
+            Set<ReactiveSource> dirtySnapshot,
+            long[] styleNanosAcc,
+            List<VirtualNode> outChildren) {
+        if (!evaluateConditionDirective(directiveNode, scope, pathKey, dirtySnapshot)) {
+            return;
+        }
+        BindingSpec forBinding = directiveNode.bindings().get("for");
+        String forExpr = forBinding != null ? forBinding.expression() : directiveNode.properties().get("for");
+        if (forExpr == null || forExpr.isBlank()) {
+            return;
+        }
+        Object rawCollection = evaluator.evaluate(forExpr, scope);
+        List<?> items = toListView(rawCollection);
+        if (items.isEmpty()) {
+            return;
+        }
+        String loopVar = directiveNode.properties().getOrDefault("__forVar", "item");
+        String keyExpr = directiveNode.stableKeyExpr();
+        boolean isItemTag = "Item".equals(directiveNode.componentType());
+
+        for (int idx = 0; idx < items.size(); idx++) {
+            Object item = items.get(idx);
+            Map<String, Object> loopLocals = new LinkedHashMap<>(2);
+            loopLocals.put(loopVar, item);
+            loopLocals.put("index", idx);
+            ExpressionEvaluator.EvaluationScope itemScope = scope.child(loopLocals);
+
+            String resolvedKey = resolveLoopItemKey(keyExpr, item, idx, itemScope);
+
+            if (isItemTag) {
+                for (int c = 0; c < directiveNode.children().size(); c++) {
+                    NodeIR templateChild = directiveNode.children().get(c);
+                    String childKey = c == 0
+                            ? (templateChild.stableKeyExpr() != null ? templateChild.stableKeyExpr() : resolvedKey)
+                            : resolvedKey + "#" + c;
+                    NodeIR keyedChild = new NodeIR(
+                            templateChild.componentType(),
+                            templateChild.logicalId(),
+                            childKey,
+                            templateChild.styleClasses(),
+                            templateChild.properties(),
+                            templateChild.bindings(),
+                            templateChild.eventHandlers(),
+                            templateChild.slotName(),
+                            templateChild.children(),
+                            templateChild.sourceLocation()
+                    );
+                    VirtualNode built = buildNode(
+                            keyedChild,
+                            itemScope,
+                            eventRedirects,
+                            idNamespace,
+                            parentId,
+                            pathKey + "/k:" + resolvedKey + "/" + c,
+                            parentStyle,
+                            ancestors,
+                            targetGeneration,
+                            targetNodeIndex,
+                            targetParentByNode,
+                            targetStyleTraces,
+                            targetNodeContexts,
+                            createdIdKeys,
+                            dirtySnapshot,
+                            styleNanosAcc
+                    );
+                    if (built != null) {
+                        outChildren.add(built);
+                    }
+                }
+            } else {
+                Map<String, String> strippedProps = new LinkedHashMap<>(directiveNode.properties());
+                strippedProps.remove("for");
+                strippedProps.remove("__forVar");
+                Map<String, BindingSpec> strippedBindings = new LinkedHashMap<>(directiveNode.bindings());
+                strippedBindings.remove("for");
+                NodeIR instanceNode = new NodeIR(
+                        directiveNode.componentType(),
+                        directiveNode.logicalId(),
+                        resolvedKey,
+                        directiveNode.styleClasses(),
+                        strippedProps,
+                        strippedBindings,
+                        directiveNode.eventHandlers(),
+                        directiveNode.slotName(),
+                        directiveNode.children(),
+                        directiveNode.sourceLocation()
+                );
+                VirtualNode built = buildNode(
+                        instanceNode,
+                        itemScope,
+                        eventRedirects,
+                        idNamespace,
+                        parentId,
+                        pathKey + "/k:" + resolvedKey,
+                        parentStyle,
+                        ancestors,
+                        targetGeneration,
+                        targetNodeIndex,
+                        targetParentByNode,
+                        targetStyleTraces,
+                        targetNodeContexts,
+                        createdIdKeys,
+                        dirtySnapshot,
+                        styleNanosAcc
+                );
+                if (built != null) {
+                    outChildren.add(built);
+                }
+            }
+        }
+    }
+
+    private String resolveLoopItemKey(
+            String keyExpr,
+            Object item,
+            int index,
+            ExpressionEvaluator.EvaluationScope itemScope) {
+        if (keyExpr == null || keyExpr.isBlank()) {
+            return String.valueOf(index);
+        }
+        String trimmed = keyExpr.trim();
+        if (trimmed.startsWith("{{") && trimmed.endsWith("}}") && trimmed.length() >= 4) {
+            trimmed = trimmed.substring(2, trimmed.length() - 2).trim();
+        } else if (trimmed.startsWith("{") && trimmed.endsWith("}") && trimmed.length() >= 2) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        Object directMember = ExpressionEvaluator.readRawProperty(item, trimmed);
+        if (directMember != ExpressionEvaluator.PROPERTY_MISSING) {
+            Object unwrapped = directMember instanceof State<?> s ? s.get() : directMember;
+            if (unwrapped != null) {
+                return String.valueOf(unwrapped);
+            }
+        }
+        Object eval = evaluator.evaluate(trimmed, itemScope);
+        return (eval == null || "".equals(eval)) ? String.valueOf(index) : String.valueOf(eval);
+    }
+
+    private static List<?> toListView(Object raw) {
+        if (raw == null) return List.of();
+        if (raw instanceof dev.kairo.state.ObservableList<?> ol) {
+            return ol.snapshot();
+        }
+        if (raw instanceof List<?> list) {
+            return list;
+        }
+        if (raw instanceof Iterable<?> it) {
+            List<Object> out = new ArrayList<>();
+            for (Object elem : it) {
+                out.add(elem);
+            }
+            return out;
+        }
+        if (raw.getClass().isArray()) {
+            int len = Array.getLength(raw);
+            List<Object> out = new ArrayList<>(len);
+            for (int i = 0; i < len; i++) {
+                out.add(Array.get(raw, i));
+            }
+            return out;
+        }
+        return List.of();
+    }
+
+    private Object evaluateCachedBinding(
+            String cacheKey,
+            String expression,
+            ExpressionEvaluator.EvaluationScope scope,
+            Set<ReactiveSource> dirtySnapshot) {
+        CachedBinding cached = bindingCache.get(cacheKey);
+        if (cached != null && cached.expression().equals(expression) && !cached.readSources().isEmpty()) {
+            boolean anySourceDirty = false;
+            for (ReactiveSource rs : cached.readSources()) {
+                if (dirtySnapshot.contains(rs)) {
+                    anySourceDirty = true;
+                    break;
+                }
+            }
+            if (!anySourceDirty && !scope.isNested()) {
+                return cached.value();
+            }
+            if (!cached.snapshotDeps().isEmpty()) {
+                boolean depsUnchanged = true;
+                for (Map.Entry<String, Object> dep : cached.snapshotDeps().entrySet()) {
+                    Object curVal = readDependencyPathShallow(dep.getKey(), scope);
+                    if (!Objects.equals(dep.getValue(), curVal)) {
+                        depsUnchanged = false;
+                        break;
+                    }
+                }
+                if (depsUnchanged) {
+                    return cached.value();
+                }
+            }
+        }
+
+        Set<ReactiveSource> reads = Collections.newSetFromMap(new IdentityHashMap<>());
+        Object evaluated = evaluator.evaluate(expression, scope, reads::add);
+
+        if (!reads.isEmpty()) {
+            Set<String> depPaths = ExpressionDependencyCollector.dependencies(ExpressionEvaluator.parseCached(expression));
+            Map<String, Object> snapshots = new LinkedHashMap<>();
+            for (String depPath : depPaths) {
+                snapshots.put(depPath, readDependencyPathShallow(depPath, scope));
+            }
+            bindingCache.put(cacheKey, new CachedBinding(expression, reads, snapshots, evaluated));
+        }
+        return evaluated;
+    }
+
+    private Object readDependencyPathShallow(String dottedPath, ExpressionEvaluator.EvaluationScope scope) {
+        if (dottedPath == null || dottedPath.isEmpty()) return null;
+        String[] parts = dottedPath.split("\\.");
+        Object cur = scope.lookupRootRaw(parts[0]);
+        cur = unwrapShallow(cur);
+        for (int i = 1; i < parts.length && cur != null; i++) {
+            cur = ExpressionEvaluator.readRawProperty(cur, parts[i]);
+            cur = unwrapShallow(cur);
+        }
+        return cur;
+    }
+
+    private static Object unwrapShallow(Object val) {
+        Object cur = val;
+        while (cur instanceof State<?> || cur instanceof dev.kairo.state.Derived<?> || cur instanceof Supplier<?>) {
+            if (cur instanceof State<?> s) {
+                cur = s.get();
+            } else if (cur instanceof dev.kairo.state.Derived<?> d) {
+                cur = d.get();
+            } else if (cur instanceof Supplier<?> sup) {
+                cur = sup.get();
+            }
+        }
+        return cur;
+    }
+
+    private static boolean isTwoWayEligibleProperty(String componentType, String propName, boolean explicitTwoWay) {
+        if (explicitTwoWay) return true;
+        if ("value".equals(propName)) {
+            return "Input".equals(componentType) || "TextArea".equals(componentType) || "Select".equals(componentType);
+        }
+        if ("checked".equals(propName)) {
+            return "Checkbox".equals(componentType) || "Switch".equals(componentType);
+        }
+        return false;
+    }
+
+    private static void synchronizeTextAndEnabledProps(NodeIR ir, Map<String, String> props) {
+        if ("Text".equals(ir.componentType())) {
+            boolean hasText = ir.properties().containsKey("text") || ir.bindings().containsKey("text");
+            boolean hasValue = ir.properties().containsKey("value") || ir.bindings().containsKey("value");
+            if (hasText && !hasValue) {
+                props.put("value", props.get("text"));
+            } else if (hasValue && !hasText) {
+                props.put("text", props.get("value"));
+            }
+        }
+        boolean hasDisabled = ir.properties().containsKey("disabled") || ir.bindings().containsKey("disabled");
+        boolean hasEnabled = ir.properties().containsKey("enabled") || ir.bindings().containsKey("enabled");
+        if (hasEnabled && !hasDisabled && props.containsKey("enabled")) {
+            boolean isEnabled = !"false".equalsIgnoreCase(props.get("enabled"));
+            props.put("disabled", String.valueOf(!isEnabled));
+        } else if (hasDisabled && !hasEnabled && props.containsKey("disabled")) {
+            boolean isDisabled = "true".equalsIgnoreCase(props.get("disabled"));
+            props.put("enabled", String.valueOf(!isDisabled));
+        }
+    }
+
+    private NodeIR expandIfCustom(NodeIR ir, ExpressionEvaluator.EvaluationScope scope, int depth) {
         if (depth > 16) {
             throw new IllegalStateException("Custom component expansion exceeded max depth (16) for <" + ir.componentType() + ">");
         }
@@ -1004,9 +1711,10 @@ public final class KairoRuntime {
         Map<String, String> mergedProps = new LinkedHashMap<>();
         registry.find(ir.componentType()).ifPresent(desc -> mergedProps.putAll(desc.defaultProperties()));
         mergedProps.putAll(ir.properties());
-        Map<String, Supplier<Object>> scope = model != null ? model.exposedBindings() : Map.of();
         for (BindingSpec binding : ir.bindings().values()) {
-            if (!"if".equals(binding.targetProperty()) && !"when".equals(binding.targetProperty())) {
+            if (!"if".equals(binding.targetProperty())
+                    && !"when".equals(binding.targetProperty())
+                    && !"for".equals(binding.targetProperty())) {
                 mergedProps.put(binding.targetProperty(), String.valueOf(evaluator.evaluate(binding.expression(), scope)));
             }
         }
@@ -1046,15 +1754,20 @@ public final class KairoRuntime {
                 projected.children(),
                 projected.sourceLocation()
         );
-        return expandIfCustom(wrapped, depth + 1);
+        return expandIfCustom(wrapped, scope, depth + 1);
     }
 
-    private boolean evaluateConditionDirective(NodeIR ir) {
+    private boolean evaluateConditionDirective(
+            NodeIR ir,
+            ExpressionEvaluator.EvaluationScope scope,
+            String pathKey,
+            Set<ReactiveSource> dirtySnapshot) {
         BindingSpec condBinding = ir.bindings().get("if");
         if (condBinding == null) condBinding = ir.bindings().get("when");
-        Map<String, Supplier<Object>> scope = model != null ? model.exposedBindings() : Map.of();
         if (condBinding != null) {
-            return ExpressionEvaluator.asBoolean(evaluator.evaluate(condBinding.expression(), scope));
+            return ExpressionEvaluator.asBoolean(
+                    evaluateCachedBinding(pathKey + "::cond::" + condBinding.targetProperty(), condBinding.expression(), scope, dirtySnapshot)
+            );
         }
         String staticCond = ir.properties().get("if");
         if (staticCond == null) staticCond = ir.properties().get("when");
@@ -1064,12 +1777,17 @@ public final class KairoRuntime {
         return true;
     }
 
-    private StableKey resolveStableKey(NodeIR ir) {
+    private StableKey resolveStableKey(NodeIR ir, ExpressionEvaluator.EvaluationScope scope) {
         if (ir.stableKeyExpr() == null || ir.stableKeyExpr().isBlank()) return null;
         String expr = ir.stableKeyExpr().trim();
-        if (expr.startsWith("{{") && expr.endsWith("}}")) {
+        if (expr.startsWith("{{") && expr.endsWith("}}") && expr.length() >= 4) {
             String inner = expr.substring(2, expr.length() - 2).trim();
-            Object resolved = evaluator.evaluate(inner, model != null ? model.exposedBindings() : Map.of());
+            Object resolved = evaluator.evaluate(inner, scope);
+            return StableKey.of(String.valueOf(resolved));
+        }
+        if (expr.startsWith("{") && expr.endsWith("}") && expr.length() >= 2) {
+            String inner = expr.substring(1, expr.length() - 1).trim();
+            Object resolved = evaluator.evaluate(inner, scope);
             return StableKey.of(String.valueOf(resolved));
         }
         return StableKey.of(expr);

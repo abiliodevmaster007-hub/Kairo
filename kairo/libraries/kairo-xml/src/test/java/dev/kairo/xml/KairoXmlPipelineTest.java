@@ -68,4 +68,49 @@ final class KairoXmlPipelineTest {
                 .extracting(d -> d.code())
                 .contains("XML_NULL_SOURCE");
     }
+
+    @Test
+    void parsesSingleBraceBindingsTernariesLoopsAndComponentDefinitions() {
+        String xml = """
+                <kairo>
+                  <component name="AppInput">
+                    <Column class="field">
+                      <Text>{label}</Text>
+                      <Input value="{value}" hint="{hint}" onChange="onChange"/>
+                    </Column>
+                  </component>
+
+                  <Screen id="home">
+                    <AppInput id="emailField" label="Email" hint="you@kairo.dev" value="{state.email}" onChange="onEmailChanged"/>
+                    <Text id="greeting">Olá {state.name}!</Text>
+                    <Button id="submit" enabled="{state.canSubmit}" onClick="onSubmit">
+                      {state.loading ? "A autenticar..." : "Entrar"}
+                    </Button>
+                    <Item for="state.users" key="id">
+                      <Text>{item.name}</Text>
+                    </Item>
+                  </Screen>
+                </kairo>
+                """;
+
+        IRDocument doc = new KairoXmlParser().parseDocument("turbinado.xml", xml);
+        assertThat(doc.diagnostics().hasErrors()).isFalse();
+        assertThat(doc.componentDefinitions()).containsKey("AppInput");
+        assertThat(doc.root().children()).hasSize(4);
+
+        var button = doc.root().children().get(2);
+        assertThat(button.bindings().get("enabled").expression()).isEqualTo("state.canSubmit");
+        assertThat(button.bindings().get("text").expression())
+                .isEqualTo("state.loading ? \"A autenticar...\" : \"Entrar\"");
+
+        var greeting = doc.root().children().get(1);
+        assertThat(greeting.bindings().get("text").expression())
+                .contains("\"Olá \"")
+                .contains("(state.name)");
+
+        var itemLoop = doc.root().children().get(3);
+        assertThat(itemLoop.componentType()).isEqualTo("Item");
+        assertThat(itemLoop.bindings().get("for").expression()).isEqualTo("state.users");
+        assertThat(itemLoop.stableKeyExpr()).isEqualTo("id");
+    }
 }

@@ -208,6 +208,8 @@ public final class KairoViewFactory {
             pb.setIndeterminate("true".equalsIgnoreCase(safeVal));
         } else if ("disabled".equals(property)) {
             view.setEnabled(!"true".equalsIgnoreCase(safeVal));
+        } else if ("enabled".equals(property)) {
+            view.setEnabled(!"false".equalsIgnoreCase(safeVal));
         } else if ("visible".equals(property)) {
             view.setVisibility("false".equalsIgnoreCase(safeVal) ? View.GONE : View.VISIBLE);
         }

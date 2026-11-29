@@ -13,7 +13,7 @@ import java.util.Set;
  */
 public final class SemanticIRValidator {
     private static final Set<String> UNIVERSAL_PROPS = Set.of(
-            "style", "accessibilityLabel", "visible", "if", "when", "slot", "key"
+            "style", "accessibilityLabel", "visible", "if", "when", "for", "enabled", "slot", "key"
     );
 
     public Diagnostic.Bag validate(IRDocument document, ComponentRegistry registry) {
@@ -21,6 +21,11 @@ public final class SemanticIRValidator {
         document.diagnostics().all().forEach(bag::add);
         if (document.root() != null) {
             validateNode(document.root(), document, registry, bag);
+        }
+        for (var def : document.componentDefinitions().values()) {
+            if (def.templateRoot() != null) {
+                validateNode(def.templateRoot(), document, registry, bag);
+            }
         }
         return bag;
     }
@@ -40,10 +45,11 @@ public final class SemanticIRValidator {
 
         Optional<ComponentDescriptor> descriptorOpt = registry.find(tag);
         if (descriptorOpt.isEmpty()) {
-            if (!document.componentImports().containsKey(tag)) {
+            if (!document.componentImports().containsKey(tag)
+                    && !document.componentDefinitions().containsKey(tag)) {
                 bag.error(
                         "SEM_UNKNOWN_COMPONENT",
-                        "Unknown component '<" + tag + ">'. Register it in ComponentRegistry or add <import>.",
+                        "Unknown component '<" + tag + ">'. Register it in ComponentRegistry, define <component>, or add <import>.",
                         node.sourceLocation()
                 );
             }
@@ -71,12 +77,21 @@ public final class SemanticIRValidator {
             }
         }
 
-        // Check unknown properties
+        // Check unknown properties (literal and bound)
         for (String propName : node.properties().keySet()) {
-            if (!UNIVERSAL_PROPS.contains(propName) && !descriptor.supportsProp(propName)) {
+            if (!propName.startsWith("__") && !UNIVERSAL_PROPS.contains(propName) && !descriptor.supportsProp(propName)) {
                 bag.warning(
                         "SEM_UNKNOWN_PROP",
                         "Unknown property '" + propName + "' on <" + tag + ">",
+                        node.sourceLocation()
+                );
+            }
+        }
+        for (String boundProp : node.bindings().keySet()) {
+            if (!boundProp.startsWith("__") && !UNIVERSAL_PROPS.contains(boundProp) && !descriptor.supportsProp(boundProp)) {
+                bag.warning(
+                        "SEM_UNKNOWN_PROP",
+                        "Unknown property '" + boundProp + "' on <" + tag + ">",
                         node.sourceLocation()
                 );
             }

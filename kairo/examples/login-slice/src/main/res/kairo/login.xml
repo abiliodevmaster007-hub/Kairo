@@ -1,97 +1,27 @@
 <Screen id="login" class="login-page">
-  <Scroll id="mainScroll" class="main-scroll">
-    <Column id="pageContent" class="page-content">
-      <Card id="heroCard" class="hero-card">
-        <Row id="heroHeaderRow" class="hero-row" align="center">
-          <Stack id="emblemStack" class="emblem-stack">
-            <Box id="emblemGlow" class="emblem-glow"/>
-            <Image id="brandLogo" class="brand-logo" src="images/kairo_emblem.png" alt="Kairo Brand Emblem" fit="contain"/>
-            <Box id="liveBadgeDot" class="live-dot"/>
-          </Stack>
-          <Column id="heroTitles" class="hero-titles">
-            <Text id="eyebrow" class="eyebrow" value="KAIRO UI STUDIO • 19 COMPONENTES"/>
-            <Text id="heading" value="Kairo Studio Auth"/>
-            <Text id="subHeading" class="muted-copy" value="IR Neutral em Java 17 • Motor Android Nativo"/>
-          </Column>
-        </Row>
-        <Divider id="heroDivider" orientation="horizontal"/>
-        <Box id="statusBox" class="status-callout">
-          <Text id="statusText" class="status-text" value="{{ statusSummary }}"/>
-        </Box>
-      </Card>
+  <Column id="root" class="screen">
+    <Text id="heading" class="title">Entrar na conta</Text>
+    <Text id="subHeading" class="subtitle">Acesso direto ao painel em Java.</Text>
 
-      <Card id="authCard" class="section-card">
-        <Text id="authTitle" class="section-title" value="1. Autenticação &amp; Formulário"/>
-        <Form id="loginForm" class="login-form" validateOn="submit" onSubmit="submit">
-          <Column id="emailFieldGroup" class="field-group">
-            <Text id="emailLabel" class="field-label" value="Email"/>
-            <FormField id="emailField" name="email" label="Email" helperText="Use dev@kairo.dev">
-              <Input id="email" class="text-input" bind:value="email" type="email" placeholder="dev@kairo.dev" error="{{ emailHasError }}"/>
-            </FormField>
-          </Column>
+    <Input id="email"
+           class="field"
+           type="email"
+           hint="Email"
+           value="{state.email}"
+           onChange="onEmailChanged"/>
 
-          <Column id="passwordFieldGroup" class="field-group">
-            <Text id="passwordLabel" class="field-label" value="Palavra-passe"/>
-            <FormField id="passwordField" name="password" label="Palavra-passe" sensitive="true">
-              <Input id="password" class="text-input" bind:value="password" type="password" placeholder="Mínimo 6 caracteres" error="{{ passwordHasError }}"/>
-            </FormField>
-          </Column>
+    <Input id="password"
+           class="field"
+           type="password"
+           hint="Palavra-passe"
+           value="{state.password}"
+           onChange="onPasswordChanged"/>
 
-          <Text id="feedback" class="feedback-copy" value="{{ feedback }}"/>
+    <Text id="feedback" class="feedback" if="{state.message != ''}">{state.message}</Text>
 
-          <Row id="authActionsRow" class="action-row" align="center">
-            <Button id="submit" class="primary grow-1" disabled="{{ !canSubmit }}" onClick="submit">Entrar</Button>
-            <Button id="demoBtn" class="secondary" onClick="demoFill">Demo</Button>
-            <Button id="resetBtn" class="ghost" onClick="resetForm">Reset</Button>
-          </Row>
-        </Form>
-      </Card>
-
-      <Card id="controlsCard" class="section-card">
-        <Row id="controlsHeaderRow" class="action-row" align="center">
-          <Text id="controlsTitle" class="section-title grow-1" value="2. Estúdio Interativo"/>
-          <Text id="progressReadout" class="accent-label" value="{{ completionLabel }}"/>
-        </Row>
-
-        <Progress id="readinessProgress" class="progress-bar" indeterminate="false" max="100" value="{{ completionScore }}"/>
-
-        <Row id="progressControlsRow" class="action-row" align="center">
-          <Text id="progressHint" class="muted-copy grow-1" value="Ajustar conclusão:"/>
-          <Button id="decBoostBtn" class="secondary" onClick="decreaseBoost">-10%</Button>
-          <Button id="incBoostBtn" class="secondary" onClick="increaseBoost">+10%</Button>
-        </Row>
-
-        <Divider id="controlsDivider" orientation="horizontal"/>
-
-        <Row id="themeSwitchRow" class="action-row" align="center">
-          <Column id="themeSwitchCopy" class="field-group grow-1">
-            <Text id="themeLabel" class="field-label" value="Tema da Interface"/>
-            <Text id="themeSub" class="muted-copy" value="Dark Obsidian / Light Porcelain"/>
-          </Column>
-          <Switch id="themeSwitch" class="native-toggle" bind:checked="lightTheme" label="Claro" onChange="applyTheme"/>
-        </Row>
-
-        <Checkbox id="rememberCheck" class="native-toggle" bind:checked="rememberSession" label="Manter sessão iniciada neste dispositivo"/>
-
-        <Column id="selectGroup" class="field-group">
-          <Text id="selectLabel" class="field-label" value="Destino de Execução"/>
-          <Select id="targetSelect" class="select-input" bind:value="deploymentTarget" options="android:Samsung Galaxy S25 5G (ARM64)|desktop:Desktop JVM Preview|wasm:Web Canvas Engine"/>
-        </Column>
-
-        <Column id="notesGroup" class="field-group">
-          <Text id="notesLabel" class="field-label" value="Notas de Sessão"/>
-          <FormField id="notesField" name="notes" label="Notas">
-            <TextArea id="notesInput" class="text-area" bind:value="sessionNotes" rows="3" placeholder="Escreva notas da sessão em multi-linha..."/>
-          </FormField>
-        </Column>
-      </Card>
-
-      <Card id="telemetryCard" class="section-card">
-        <Text id="telemetryTitle" class="section-title" value="3. Telemetria &amp; Catálogo (19/19)"/>
-        <Text id="catalogSummary" class="muted-copy" value="Screen • Scroll • Column • Row • Box • Stack • Card • Text • Image • Divider • Progress • Form • FormField • Input • TextArea • Button • Checkbox • Switch • Select"/>
-        <Divider id="telemetryDivider" orientation="horizontal"/>
-        <Text id="telemetryReadout" class="telemetry-copy" value="{{ telemetrySummary }}"/>
-      </Card>
-    </Column>
-  </Scroll>
+    <Button id="submit"
+            class="primary-btn"
+            enabled="{state.canSubmit}"
+            onClick="onSubmit">{state.loading ? "A autenticar..." : "Entrar"}</Button>
+  </Column>
 </Screen>
