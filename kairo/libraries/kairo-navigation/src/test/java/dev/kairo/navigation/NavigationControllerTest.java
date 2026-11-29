@@ -139,7 +139,7 @@ final class NavigationControllerTest {
         assertThat(args.getString("missing", "fallback")).isEqualTo("fallback");
         assertThat(args.contains("id")).isTrue();
 
-        assertThatThrownBy(() -> NavigationArgs.of("oddKeyOnly"))
+        assertThatThrownBy(() -> NavigationArgs.ofEntries("oddKeyOnly"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> args.getInt("missing"))
                 .isInstanceOf(IllegalArgumentException.class);

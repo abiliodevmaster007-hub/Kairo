@@ -34,7 +34,7 @@ final class RoutesXmlTest {
         // Verify named route registration
         assertThat(router.navigate("login")).isTrue();
         assertThat(router.current().get().viewPath()).isEqualTo("login.xml");
-        assertThat(router.current().get().history()).isIsFalse();
+        assertThat(router.current().get().history()).isFalse();
 
         // Verify path parameter routing
         assertThat(router.navigate("/items/99")).isTrue();
