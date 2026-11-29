@@ -68,5 +68,7 @@ public interface Renderer {
         );
     }
 
+    default void prepareTransition(String type, String direction, int durationMillis, boolean reversed) {}
+
     default void flushFrame() {}
 }

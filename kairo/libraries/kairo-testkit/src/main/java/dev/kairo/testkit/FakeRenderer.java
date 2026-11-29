@@ -49,14 +49,22 @@ public final class FakeRenderer implements Renderer {
         @Override public String componentType() { return componentType; }
     }
 
+    public record TransitionRecord(
+            String type,
+            String direction,
+            int durationMillis,
+            boolean reversed
+    ) {}
+
     private final Map<KairoId, FakeNode> nodes = new LinkedHashMap<>();
     private final List<RenderPatch> appliedPatches = new ArrayList<>();
+    private final List<TransitionRecord> transitions = new ArrayList<>();
     private KairoId rootId;
     private Consumer<UIEvent> eventSink = ignored -> {};
 
     @Override
     public Capabilities capabilities() {
-        return new Capabilities(true, true, false, "fake-testkit");
+        return new Capabilities(true, true, true, "fake-testkit");
     }
 
     @Override
@@ -184,6 +192,23 @@ public final class FakeRenderer implements Renderer {
 
     public void dispatch(UIEvent event) {
         eventSink.accept(event);
+    }
+
+    @Override
+    public void prepareTransition(String type, String direction, int durationMillis, boolean reversed) {
+        transitions.add(new TransitionRecord(type, direction, durationMillis, reversed));
+    }
+
+    public List<TransitionRecord> transitionHistory() {
+        return List.copyOf(transitions);
+    }
+
+    public TransitionRecord lastTransition() {
+        return transitions.isEmpty() ? null : transitions.get(transitions.size() - 1);
+    }
+
+    public void clearTransitions() {
+        transitions.clear();
     }
 
     public List<RenderPatch> appliedPatches() {

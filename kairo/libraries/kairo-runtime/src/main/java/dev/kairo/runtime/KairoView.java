@@ -1,5 +1,7 @@
 package dev.kairo.runtime;
 
+import dev.kairo.navigation.NavigationArgs;
+import dev.kairo.navigation.NavigationController;
 import dev.kairo.state.State;
 
 import java.util.function.UnaryOperator;
@@ -8,12 +10,15 @@ import java.util.function.UnaryOperator;
  * Base class for declarative Kairo views supporting:
  * 1) @UIState / @Stateless fields directly on the View (controller-less) or via KairoScreen,
  * 2) Optional Controller classes via KairoView<Controller> (createController / initialState),
- * 3) Immutable state records (initialState / setState(UnaryOperator<S>)) and State<T> fields.
+ * 3) Immutable state records (initialState / setState(UnaryOperator<S>)) and State<T> fields,
+ * 4) Runtime-scoped navigation via navigate(), args(), and onEnter(NavigationArgs).
  */
 public abstract class KairoView<S> {
     private final State<S> state = State.of(null);
     private final State<Long> uiStatePulse = State.of(0L);
     private boolean initialized;
+    private NavigationController navigationController;
+    private NavigationArgs navigationArgs = NavigationArgs.empty();
 
     protected S initialState() {
         return null;
@@ -21,6 +26,38 @@ public abstract class KairoView<S> {
 
     protected S createController() {
         return null;
+    }
+
+    /**
+     * Navigation lifecycle hook invoked strictly when entering this View via navigation
+     * (start, to, toView, replace, clearAndTo, back) — never during recompute() or state updates.
+     */
+    protected void onEnter(NavigationArgs args) {
+    }
+
+    protected final NavigationController navigate() {
+        if (navigationController == null) {
+            throw new IllegalStateException(
+                    "NavigationController is not attached to " + getClass().getSimpleName()
+                            + ". Mount the view through KairoRuntime before calling navigate()."
+            );
+        }
+        return navigationController;
+    }
+
+    protected final NavigationArgs args() {
+        return navigationArgs != null ? navigationArgs : NavigationArgs.empty();
+    }
+
+    final void attachNavigationContext(NavigationController controller, NavigationArgs args) {
+        this.navigationController = controller;
+        this.navigationArgs = args != null ? args : NavigationArgs.empty();
+    }
+
+    final void notifyOnEnter(NavigationArgs args) {
+        NavigationArgs safeArgs = args != null ? args : NavigationArgs.empty();
+        this.navigationArgs = safeArgs;
+        onEnter(safeArgs);
     }
 
     public final S state() {

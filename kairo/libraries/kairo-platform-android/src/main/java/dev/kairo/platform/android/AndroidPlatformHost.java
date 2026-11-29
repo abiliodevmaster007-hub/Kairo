@@ -6,6 +6,7 @@ import android.content.Context;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.core.CapabilityRegistry;
 import dev.kairo.lifecycle.LifecycleScope;
+import dev.kairo.navigation.NavigationController;
 import dev.kairo.navigation.Router;
 import dev.kairo.renderer.android.AndroidRenderer;
 import dev.kairo.resources.ResourceManager;
@@ -89,6 +90,10 @@ public final class AndroidPlatformHost {
 
     public boolean onSystemBackPressed(Router router) {
         return router != null && router.back();
+    }
+
+    public boolean onSystemBackPressed(NavigationController controller) {
+        return controller != null && controller.back();
     }
 
     public void onHostUnmount(LifecycleScope scope) {

@@ -318,6 +318,11 @@ public final class DeclarativeModelValidator {
             return;
         }
 
+        if (ast instanceof ExprNode.CallExpr chained && isBuiltInNavigateChain(chained)) {
+            validateBuiltInNavigateChain(node, eventName, rawActionExpr, chained, scope, bag);
+            return;
+        }
+
         String actionName;
         List<ExprNode> explicitArgs;
         if (ast instanceof ExprNode.IdentifierExpr id) {
@@ -333,6 +338,14 @@ public final class DeclarativeModelValidator {
 
         ActionMetadata action = rootMeta.findAction(actionName);
         if (action == null) {
+            if ("navigate".equals(actionName)) {
+                validateBuiltInArgCountAndTypes(node, eventName, rawActionExpr, "navigate", explicitArgs, 1, scope, bag);
+                return;
+            }
+            if ("navigateBack".equals(actionName)) {
+                validateBuiltInArgCountAndTypes(node, eventName, rawActionExpr, "navigateBack", explicitArgs, 0, scope, bag);
+                return;
+            }
             String ownerNames = rootMeta.stateClass() != Object.class && rootMeta.stateClass() != Void.class
                     ? rootMeta.targetClass().getSimpleName() + " or " + rootMeta.stateClass().getSimpleName()
                     : rootMeta.targetClass().getSimpleName();
@@ -405,6 +418,66 @@ public final class DeclarativeModelValidator {
                                 TypeResolver.friendlyName(params[0]),
                                 rawActionExpr,
                                 "Action parameter type is incompatible with event payload"),
+                        node.sourceLocation()
+                );
+            }
+        }
+    }
+
+    private static boolean isBuiltInNavigateChain(ExprNode.CallExpr call) {
+        return call.target() instanceof ExprNode.CallExpr rootCall
+                && rootCall.target() == null
+                && "navigate".equals(rootCall.functionName())
+                && rootCall.arguments().isEmpty();
+    }
+
+    private void validateBuiltInNavigateChain(
+            NodeIR node,
+            String eventName,
+            String rawActionExpr,
+            ExprNode.CallExpr call,
+            TypeScope scope,
+            Diagnostic.Bag bag) {
+        String method = call.functionName();
+        switch (method) {
+            case "to", "toView", "replace", "replaceView", "clearAndTo", "clearAndToView" ->
+                    validateBuiltInArgCountAndTypes(node, eventName, rawActionExpr, "navigate()." + method, call.arguments(), 1, scope, bag);
+            case "back", "clear", "popToRoot" ->
+                    validateBuiltInArgCountAndTypes(node, eventName, rawActionExpr, "navigate()." + method, call.arguments(), 0, scope, bag);
+            default -> bag.error(
+                    "ACTION_NOT_FOUND",
+                    formatDiagnostic(node, eventName, "Supported NavigationController method",
+                            method, rawActionExpr, "Unsupported navigation method '" + method + "'"),
+                    node.sourceLocation()
+            );
+        }
+    }
+
+    private void validateBuiltInArgCountAndTypes(
+            NodeIR node,
+            String eventName,
+            String rawActionExpr,
+            String actionLabel,
+            List<ExprNode> args,
+            int expectedCount,
+            TypeScope scope,
+            Diagnostic.Bag bag) {
+        if (args.size() != expectedCount) {
+            bag.error(
+                    "ACTION_ARG_MISMATCH",
+                    formatDiagnostic(node, eventName, expectedCount + " arg(s)", args.size() + " arg(s)",
+                            rawActionExpr, "Argument count mismatch for action '" + actionLabel + "'"),
+                    node.sourceLocation()
+            );
+            return;
+        }
+        if (expectedCount == 1) {
+            Class<?> argType = inferType(args.get(0), scope, node, eventName, rawActionExpr, bag);
+            if (argType != null && !TypeResolver.isCompatible(String.class, argType)) {
+                bag.error(
+                        "ACTION_ARG_MISMATCH",
+                        formatDiagnostic(node, eventName, "String", TypeResolver.friendlyName(argType),
+                                rawActionExpr, "Incompatible argument type for action '" + actionLabel + "'"),
                         node.sourceLocation()
                 );
             }

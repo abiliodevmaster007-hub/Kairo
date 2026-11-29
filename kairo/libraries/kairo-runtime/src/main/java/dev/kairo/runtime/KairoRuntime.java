@@ -8,6 +8,7 @@ import dev.kairo.core.Diagnostic;
 import dev.kairo.core.KairoId;
 import dev.kairo.core.StableKey;
 import dev.kairo.css.CssStylesheet;
+import dev.kairo.css.KairoCssParser;
 import dev.kairo.events.CommonEvents;
 import dev.kairo.events.EventDispatcher;
 import dev.kairo.events.UIEvent;
@@ -22,8 +23,13 @@ import dev.kairo.layout.LayoutConstraints;
 import dev.kairo.layout.LayoutEngine;
 import dev.kairo.lifecycle.Disposable;
 import dev.kairo.lifecycle.LifecycleScope;
+import dev.kairo.navigation.NavigationArgs;
+import dev.kairo.navigation.NavigationController;
+import dev.kairo.navigation.Router;
+import dev.kairo.navigation.Transition;
 import dev.kairo.renderer.api.RenderPatch;
 import dev.kairo.renderer.api.Renderer;
+import dev.kairo.resources.ResourceManager;
 import dev.kairo.runtime.introspection.ActionMetadata;
 import dev.kairo.runtime.introspection.ModelMetadata;
 import dev.kairo.runtime.introspection.PropertyMetadata;
@@ -38,8 +44,11 @@ import dev.kairo.style.StyleResolutionResult;
 import dev.kairo.style.ThemeRegistry;
 import dev.kairo.style.ViewportCapabilities;
 import dev.kairo.style.VisualState;
+import dev.kairo.xml.KairoXmlParser;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -145,8 +154,22 @@ public final class KairoRuntime {
     private static final int DEFAULT_IDENTITY_GRACE_FRAMES = 8;
     private static final int MAX_RECOMPUTE_PASSES = 32;
 
+    public record ViewSource(String xml, CssStylesheet stylesheet) {
+        public ViewSource(String xml) {
+            this(xml, null);
+        }
+    }
+
+    @FunctionalInterface
+    public interface ViewSourceResolver {
+        ViewSource resolve(String viewPath);
+    }
+
     private final ComponentRegistry registry;
     private final Renderer renderer;
+    private final NavigationController navigation;
+    private final KairoXmlParser xmlParser = new KairoXmlParser();
+    private final KairoCssParser cssParser = new KairoCssParser();
     private final StyleEngine styleEngine = new StyleEngine();
     private final ThemeRegistry themeRegistry = new ThemeRegistry();
     private final LayoutEngine layoutEngine = new LayoutEngine();
@@ -179,6 +202,7 @@ public final class KairoRuntime {
     private final Map<Object, Map<String, UiStateToken>> uiStateTokenIndex = new IdentityHashMap<>();
     private final State<Long> runtimeUiStatePulse = State.of(0L);
     private final Set<KairoId> pressedNodeIds = new HashSet<>();
+    private final Map<String, ViewSource> registeredViews = new LinkedHashMap<>();
     private KairoId focusedNodeId;
     private KairoId hoveredNodeId;
 
@@ -200,10 +224,54 @@ public final class KairoRuntime {
     private long renderGeneration = 0L;
     private int identityGraceFrames = DEFAULT_IDENTITY_GRACE_FRAMES;
     private boolean recomputeQueued;
+    private ResourceManager resourceManager;
+    private ViewSourceResolver viewSourceResolver;
+    private CssStylesheet defaultNavigationStylesheet = CssStylesheet.empty();
+    private LayoutConstraints navigationViewport = LayoutConstraints.fixed(390, 844);
+    private boolean navigationHostActive;
+    private boolean mountingFromNavigation;
+    private long navigationSequence = 0L;
+    private Disposable navigationSubscription;
 
     public KairoRuntime(ComponentRegistry registry, Renderer renderer) {
-        this.registry = registry;
-        this.renderer = renderer;
+        this(registry, renderer, new NavigationController());
+    }
+
+    public KairoRuntime(ComponentRegistry registry, Renderer renderer, NavigationController navigation) {
+        this.registry = Objects.requireNonNull(registry, "registry cannot be null");
+        this.renderer = Objects.requireNonNull(renderer, "renderer cannot be null");
+        this.navigation = Objects.requireNonNull(navigation, "navigation cannot be null");
+        this.navigationSubscription = this.navigation.addNavigationListener(this::handleNavigationEvent);
+    }
+
+    public NavigationController navigation() {
+        return navigation;
+    }
+
+    public Router router() {
+        return navigation.router();
+    }
+
+    public void setResourceManager(ResourceManager resourceManager) {
+        this.resourceManager = resourceManager;
+    }
+
+    public void setViewSourceResolver(ViewSourceResolver resolver) {
+        this.viewSourceResolver = resolver;
+    }
+
+    public void registerXmlView(String viewPath, String xml) {
+        registerXmlView(viewPath, xml, null);
+    }
+
+    public void registerXmlView(String viewPath, String xml, CssStylesheet stylesheet) {
+        if (viewPath == null || viewPath.trim().isEmpty()) {
+            throw new IllegalArgumentException("viewPath cannot be null or blank");
+        }
+        if (xml == null) {
+            throw new IllegalArgumentException("xml cannot be null");
+        }
+        registeredViews.put(normalizeViewPath(viewPath), new ViewSource(xml, stylesheet));
     }
 
     public RuntimeState state() {
@@ -285,18 +353,70 @@ public final class KairoRuntime {
         return combined;
     }
 
+    public void mountRoutes(String routesXml, CssStylesheet defaultStylesheet, LayoutConstraints viewport) {
+        IRDocument routesDoc = xmlParser.parseDocument("<routes.xml>", routesXml);
+        mountRoutes(routesDoc, defaultStylesheet, viewport);
+    }
+
+    public void mountRoutes(IRDocument routesDoc, CssStylesheet defaultStylesheet, LayoutConstraints viewport) {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            throw new IllegalStateException("Cannot mount routes on a destroyed KairoRuntime");
+        }
+        if (routesDoc == null) {
+            throw new IllegalArgumentException("routesDoc cannot be null");
+        }
+        if (!registry.contains("Routes") || !registry.contains("Route")) {
+            Router.registerAll(registry);
+        }
+        Diagnostic.Bag diag = new SemanticIRValidator().validate(routesDoc, registry);
+        if (diag.hasErrors()) {
+            throw new IllegalStateException(formatDiagnostics("Kairo declarative routes validation failed:", diag));
+        }
+        Diagnostic.Bag routeErrors = new Diagnostic.Bag();
+        navigation.registerRoutes(routesDoc, routeErrors);
+        if (routeErrors.hasErrors()) {
+            throw new IllegalStateException(formatDiagnostics("Kairo route definition error:", routeErrors));
+        }
+        this.defaultNavigationStylesheet = defaultStylesheet != null ? defaultStylesheet : CssStylesheet.empty();
+        this.navigationViewport = viewport != null ? viewport : this.navigationViewport;
+        this.navigationHostActive = true;
+        if (!navigation.startInitial()) {
+            throw new IllegalStateException("No initial route could be started from <Routes>");
+        }
+    }
+
+    public void mountNavigation(String initialRouteOrPath, CssStylesheet defaultStylesheet, LayoutConstraints viewport) {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            throw new IllegalStateException("Cannot mount navigation on a destroyed KairoRuntime");
+        }
+        this.defaultNavigationStylesheet = defaultStylesheet != null ? defaultStylesheet : CssStylesheet.empty();
+        this.navigationViewport = viewport != null ? viewport : this.navigationViewport;
+        this.navigationHostActive = true;
+        if (!navigation.start(initialRouteOrPath)) {
+            String reason = navigation.lastBlockedReason();
+            throw new IllegalStateException(
+                    "Failed to start initial navigation target '" + initialRouteOrPath + "'"
+                            + (reason != null ? ": " + reason : "")
+            );
+        }
+    }
+
     public void mountValidated(IRDocument document, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
         Diagnostic.Bag diag = validate(document, model);
         if (diag.hasErrors()) {
-            StringBuilder sb = new StringBuilder("Kairo declarative validation failed:\n");
-            for (Diagnostic d : diag.all()) {
-                if (d.severity() == Diagnostic.Severity.ERROR) {
-                    sb.append(d).append('\n');
-                }
-            }
-            throw new IllegalStateException(sb.toString());
+            throw new IllegalStateException(formatDiagnostics("Kairo declarative validation failed:", diag));
         }
         mount(document, stylesheet, model, viewport);
+    }
+
+    private static String formatDiagnostics(String header, Diagnostic.Bag diag) {
+        StringBuilder sb = new StringBuilder(header).append('\n');
+        for (Diagnostic d : diag.all()) {
+            if (d.severity() == Diagnostic.Severity.ERROR) {
+                sb.append(d).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     public void mount(IRDocument document, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
@@ -332,7 +452,16 @@ public final class KairoRuntime {
         this.model = model;
         this.modelMetadata = UIModelIntrospector.introspect(model);
         this.viewport = viewport;
+        if (viewport != null) {
+            this.navigationViewport = viewport;
+        }
+        if (stylesheet != null && !mountingFromNavigation) {
+            this.defaultNavigationStylesheet = stylesheet;
+        }
         if (model instanceof KairoView<?> kv) {
+            if (!mountingFromNavigation) {
+                kv.attachNavigationContext(navigation, NavigationArgs.empty());
+            }
             kv.ensureInitialized();
         }
 
@@ -661,7 +790,16 @@ public final class KairoRuntime {
         if (runtimeState == RuntimeState.DISPOSED) {
             return;
         }
+        if (navigationSubscription != null) {
+            navigationSubscription.dispose();
+            navigationSubscription = null;
+        }
         unmount();
+        navigation.dispose();
+        registeredViews.clear();
+        viewSourceResolver = null;
+        resourceManager = null;
+        navigationHostActive = false;
         stableNodeIds.clear();
         rootIR = null;
         componentDefinitions = Map.of();
@@ -671,6 +809,207 @@ public final class KairoRuntime {
         recomputeQueued = false;
         lifecycleScope.onDestroy();
         runtimeState = RuntimeState.DISPOSED;
+    }
+
+    private void handleNavigationEvent(Router.NavigationEvent event) {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            return;
+        }
+        Router.BackStackEntry entry = event.entry();
+        if (entry == null) {
+            return;
+        }
+        String viewPath = entry.viewPath();
+        if (viewPath == null || viewPath.isBlank()) {
+            if (navigationHostActive) {
+                throw new IllegalStateException(
+                        "Navigation target '" + entry.path() + "' does not declare an XML view path"
+                );
+            }
+            return;
+        }
+        ViewSource source = resolveViewSource(viewPath);
+        if (source == null) {
+            if (navigationHostActive) {
+                throw new IllegalStateException(
+                        "Cannot resolve XML view '" + viewPath + "' for navigation target '" + entry.path() + "'"
+                );
+            }
+            return;
+        }
+
+        final long mySequence = ++navigationSequence;
+
+        IRDocument doc = xmlParser.parseDocument(viewPath, source.xml());
+        CssStylesheet effectiveSheet = resolveEffectiveStylesheet(doc, source, viewPath);
+        Object targetModel = instantiateTargetModel(doc, viewPath);
+
+        if (targetModel instanceof KairoView<?> kv) {
+            kv.attachNavigationContext(navigation, entry.args());
+            kv.ensureInitialized();
+            kv.notifyOnEnter(entry.args());
+        }
+
+        if (mySequence != navigationSequence || runtimeState == RuntimeState.DISPOSED) {
+            return;
+        }
+
+        Transition transition = event.transition() != null ? event.transition() : Transition.none();
+        renderer.prepareTransition(
+                transition.type().name(),
+                transition.direction().name(),
+                transition.durationMillis(),
+                event.back()
+        );
+
+        boolean prevFlag = this.mountingFromNavigation;
+        this.mountingFromNavigation = true;
+        try {
+            mountValidated(doc, effectiveSheet, targetModel, navigationViewport);
+        } finally {
+            this.mountingFromNavigation = prevFlag;
+        }
+    }
+
+    private ViewSource resolveViewSource(String viewPath) {
+        String normalized = normalizeViewPath(viewPath);
+        ViewSource registered = registeredViews.get(normalized);
+        if (registered != null) {
+            return registered;
+        }
+        if (viewSourceResolver != null) {
+            ViewSource custom = viewSourceResolver.resolve(normalized);
+            if (custom != null) {
+                return custom;
+            }
+        }
+        if (resourceManager != null) {
+            String xml = resolveResourceTextWithFallback(normalized);
+            if (xml != null) {
+                return new ViewSource(xml, null);
+            }
+        }
+        return null;
+    }
+
+    private String resolveResourceTextWithFallback(String rawPath) {
+        var direct = resourceManager.resolveText(rawPath);
+        if (direct.isPresent()) {
+            return direct.get();
+        }
+        if (!rawPath.startsWith("kairo/")) {
+            var prefixed = resourceManager.resolveText("kairo/" + rawPath);
+            if (prefixed.isPresent()) {
+                return prefixed.get();
+            }
+        }
+        return null;
+    }
+
+    private CssStylesheet resolveEffectiveStylesheet(IRDocument doc, ViewSource source, String viewPath) {
+        if (source.stylesheet() != null) {
+            return source.stylesheet();
+        }
+        CssStylesheet base = defaultNavigationStylesheet != null ? defaultNavigationStylesheet : CssStylesheet.empty();
+        if (doc.styleImports().isEmpty() || resourceManager == null) {
+            return base;
+        }
+        List<CssStylesheet> toMerge = new ArrayList<>();
+        toMerge.add(base);
+        String parentDir = parentDirectory(normalizeViewPath(viewPath));
+        for (String styleImport : doc.styleImports()) {
+            String normalizedImport = normalizeViewPath(styleImport);
+            String cssText = resolveResourceTextWithFallback(normalizedImport);
+            if (cssText == null && !parentDir.isEmpty()) {
+                cssText = resolveResourceTextWithFallback(parentDir + "/" + normalizedImport);
+            }
+            if (cssText != null) {
+                toMerge.add(cssParser.parse(cssText));
+            }
+        }
+        if (toMerge.size() == 1) {
+            return base;
+        }
+        return mergeStylesheets(toMerge);
+    }
+
+    private static CssStylesheet mergeStylesheets(List<CssStylesheet> sheets) {
+        List<String> imports = new ArrayList<>();
+        Map<String, String> tokens = new LinkedHashMap<>();
+        Map<String, Map<String, String>> namedThemes = new LinkedHashMap<>();
+        List<CssStylesheet.Rule> rules = new ArrayList<>();
+        for (CssStylesheet sheet : sheets) {
+            if (sheet == null) continue;
+            imports.addAll(sheet.imports());
+            tokens.putAll(sheet.tokens());
+            for (Map.Entry<String, Map<String, String>> e : sheet.namedThemes().entrySet()) {
+                namedThemes.computeIfAbsent(e.getKey(), ignored -> new LinkedHashMap<>())
+                        .putAll(e.getValue());
+            }
+            rules.addAll(sheet.rules());
+        }
+        return new CssStylesheet(imports, tokens, namedThemes, rules);
+    }
+
+    private Object instantiateTargetModel(IRDocument doc, String viewPath) {
+        NodeIR root = doc != null ? doc.root() : null;
+        String targetClassName = root != null ? root.properties().get("target") : null;
+        if (targetClassName == null || targetClassName.trim().isEmpty()) {
+            return new KairoScreen() {};
+        }
+        String fqcn = targetClassName.trim();
+        final Class<?> cls;
+        try {
+            ClassLoader cl = Thread.currentThread().getContextClassLoader();
+            cls = Class.forName(fqcn, true, cl != null ? cl : KairoRuntime.class.getClassLoader());
+        } catch (ClassNotFoundException ex) {
+            throw new IllegalStateException(
+                    "Cannot find target class '" + fqcn + "' declared in view '" + viewPath + "'",
+                    ex
+            );
+        }
+        try {
+            Constructor<?> ctor = cls.getDeclaredConstructor();
+            try {
+                ctor.setAccessible(true);
+            } catch (RuntimeException ignored) {
+                // Android ART / module encapsulation fallback
+            }
+            return ctor.newInstance();
+        } catch (NoSuchMethodException ex) {
+            throw new IllegalStateException(
+                    "Target class '" + fqcn + "' declared in view '" + viewPath
+                            + "' must declare a zero-argument constructor",
+                    ex
+            );
+        } catch (InstantiationException | IllegalAccessException ex) {
+            throw new IllegalStateException(
+                    "Failed to instantiate target class '" + fqcn + "' declared in view '" + viewPath + "'",
+                    ex
+            );
+        } catch (InvocationTargetException ex) {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new IllegalStateException(
+                    "Constructor of target class '" + fqcn + "' failed for view '" + viewPath + "'",
+                    cause
+            );
+        }
+    }
+
+    private static String normalizeViewPath(String path) {
+        String trimmed = path.trim();
+        while (trimmed.startsWith("/")) {
+            trimmed = trimmed.substring(1);
+        }
+        return trimmed;
+    }
+
+    private static String parentDirectory(String normalizedPath) {
+        int idx = normalizedPath.lastIndexOf('/');
+        return idx > 0 ? normalizedPath.substring(0, idx) : "";
     }
 
     public void verifyRendererConsistency() {
@@ -891,6 +1230,15 @@ public final class KairoRuntime {
             return;
         }
         ExprNode ast = ExpressionEvaluator.parseCached(binding.actionExpr());
+        if (ast instanceof ExprNode.CallExpr chained
+                && chained.target() instanceof ExprNode.CallExpr rootCall
+                && rootCall.target() == null
+                && "navigate".equals(rootCall.functionName())
+                && rootCall.arguments().isEmpty()) {
+            invokeBuiltInNavigateChain(chained, binding.scope());
+            return;
+        }
+
         String actionName;
         List<Object> explicitArgs;
         if (ast instanceof ExprNode.IdentifierExpr id) {
@@ -920,7 +1268,33 @@ public final class KairoRuntime {
                         ? kv.state()
                         : model;
                 resolved.metadata().invoke(targetObj, explicitArgs, eventPayload);
+                return;
             }
+        }
+        if ("navigate".equals(actionName) && explicitArgs.size() == 1 && explicitArgs.get(0) != null) {
+            navigation.to(String.valueOf(explicitArgs.get(0)));
+        } else if ("navigateBack".equals(actionName) && explicitArgs.isEmpty()) {
+            navigation.back();
+        }
+    }
+
+    private void invokeBuiltInNavigateChain(ExprNode.CallExpr call, ExpressionEvaluator.EvaluationScope scope) {
+        String method = call.functionName();
+        List<Object> args = new ArrayList<>(call.arguments().size());
+        for (ExprNode argNode : call.arguments()) {
+            args.add(evaluateAstNodeDirect(argNode, scope));
+        }
+        switch (method) {
+            case "to" -> { if (args.size() == 1 && args.get(0) != null) navigation.to(String.valueOf(args.get(0))); }
+            case "toView" -> { if (args.size() == 1 && args.get(0) != null) navigation.toView(String.valueOf(args.get(0))); }
+            case "replace" -> { if (args.size() == 1 && args.get(0) != null) navigation.replace(String.valueOf(args.get(0))); }
+            case "replaceView" -> { if (args.size() == 1 && args.get(0) != null) navigation.replaceView(String.valueOf(args.get(0))); }
+            case "clearAndTo" -> { if (args.size() == 1 && args.get(0) != null) navigation.clearAndTo(String.valueOf(args.get(0))); }
+            case "clearAndToView" -> { if (args.size() == 1 && args.get(0) != null) navigation.clearAndToView(String.valueOf(args.get(0))); }
+            case "back" -> navigation.back();
+            case "clear" -> navigation.clear();
+            case "popToRoot" -> navigation.popToRoot();
+            default -> {}
         }
     }
 

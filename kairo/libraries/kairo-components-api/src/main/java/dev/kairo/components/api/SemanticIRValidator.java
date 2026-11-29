@@ -13,7 +13,7 @@ import java.util.Set;
  */
 public final class SemanticIRValidator {
     private static final Set<String> UNIVERSAL_PROPS = Set.of(
-            "style", "accessibilityLabel", "visible", "if", "when", "for", "enabled", "slot", "key"
+            "style", "accessibilityLabel", "visible", "if", "when", "for", "enabled", "slot", "key", "target"
     );
 
     public Diagnostic.Bag validate(IRDocument document, ComponentRegistry registry) {

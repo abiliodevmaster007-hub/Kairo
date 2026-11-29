@@ -8,4 +8,7 @@ dependencies {
     api(project(":libraries:kairo-layout"))
     api(project(":libraries:kairo-components-api"))
     api(project(":libraries:kairo-renderer-api"))
+    api(project(":libraries:kairo-navigation"))
+    api(project(":libraries:kairo-resources"))
+    implementation(project(":libraries:kairo-xml"))
 }
