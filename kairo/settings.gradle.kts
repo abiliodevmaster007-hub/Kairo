@@ -16,6 +16,7 @@ include(
     ":libraries:kairo-components-input",
     ":libraries:kairo-components-form",
     ":libraries:kairo-components-list",
+    ":libraries:kairo-components-navigation",
     ":libraries:kairo-navigation",
     ":libraries:kairo-async",
     ":libraries:kairo-resources",
