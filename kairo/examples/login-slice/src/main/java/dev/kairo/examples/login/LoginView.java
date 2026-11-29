@@ -1,40 +1,62 @@
 package dev.kairo.examples.login;
 
-import dev.kairo.runtime.KairoView;
+import dev.kairo.annotations.UIState;
+import dev.kairo.runtime.KairoScreen;
 
 /**
- * Pure declarative KairoView for the Sign-In app.
+ * Pure declarative KairoScreen for the Sign-In app using @UIState fields.
  */
-public final class LoginView extends KairoView<LoginState> {
+public final class LoginView extends KairoScreen {
 
-    @Override
-    protected LoginState initialState() {
-        return LoginState.initial();
+    @UIState
+    String email = "";
+
+    @UIState
+    String password = "";
+
+    @UIState
+    String message = "";
+
+    @UIState
+    boolean loading = false;
+
+    @UIState
+    boolean authenticated = false;
+
+    public boolean canSubmit() {
+        return !loading && !email.isBlank() && !password.isBlank();
     }
 
     public void onEmailChanged(String value) {
-        setState(s -> s.withEmail(value).clearMessage());
+        email = value == null ? "" : value;
+        message = "";
     }
 
     public void onPasswordChanged(String value) {
-        setState(s -> s.withPassword(value).clearMessage());
+        password = value == null ? "" : value;
+        message = "";
     }
 
     public void onSubmit() {
-        LoginState current = state();
-        String trimmedEmail = current.email().trim();
+        String trimmedEmail = email.trim();
         if (!trimmedEmail.contains("@")) {
-            setState(s -> s.withSubmission(false, false, "Introduza um email válido."));
+            loading = false;
+            authenticated = false;
+            message = "Introduza um email válido.";
             return;
         }
-        if (current.password().length() < 6) {
-            setState(s -> s.withSubmission(false, false, "A palavra-passe precisa de pelo menos 6 caracteres."));
+        if (password.length() < 6) {
+            loading = false;
+            authenticated = false;
+            message = "A palavra-passe precisa de pelo menos 6 caracteres.";
             return;
         }
-        setState(s -> s.withSubmission(true, true, "Sessão pronta para " + trimmedEmail));
+        loading = true;
+        authenticated = true;
+        message = "Sessão pronta para " + trimmedEmail;
     }
 
     public boolean isAuthenticated() {
-        return state().authenticated();
+        return authenticated;
     }
 }

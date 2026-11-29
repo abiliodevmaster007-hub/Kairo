@@ -1,5 +1,7 @@
 package dev.kairo.runtime;
 
+import dev.kairo.annotations.Stateless;
+import dev.kairo.annotations.UIState;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.components.input.InputComponents;
@@ -439,6 +441,169 @@ final class XmlTurbinadoPhaseTest {
                 .contains("Expected: Boolean")
                 .contains("Received: String")
                 .contains("Expression: state.email");
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 11: @UIState, @Stateless, KairoScreen, setState(Runnable) & optional Controller
+    // -------------------------------------------------------------------------
+
+    static final class UiProfile {
+        final String handle;
+        UiProfile(String handle) { this.handle = handle; }
+        public String handle() { return handle; }
+    }
+
+    static final class AnnotatedScreenView extends KairoScreen {
+        @UIState String title = "Título Fixo";
+        @UIState private int counter = 0;
+        @UIState boolean enabled = true;
+        @UIState UiProfile profile = new UiProfile("@kairo");
+        @Stateless int internalDebugHits = 0;
+
+        public void increment() {
+            counter++;
+            internalDebugHits++;
+        }
+
+        public void bumpStatelessOnly() {
+            internalDebugHits++;
+        }
+
+        public void updateAsyncBatch(int nextCount, String nextHandle) {
+            setState(() -> {
+                counter = nextCount;
+                profile = new UiProfile(nextHandle);
+                internalDebugHits += 10;
+            });
+        }
+    }
+
+    @Test
+    void uiStateTracksPrimitivesAndObjectsSelectivelyWhileIgnoringStatelessFields() {
+        ComponentRegistry registry = baseRegistry();
+        String xml = """
+                <Screen id="root">
+                  <Text id="title">{title}</Text>
+                  <Text id="counter">{counter}</Text>
+                  <Text id="handle">{profile.handle}</Text>
+                  <Button id="incBtn" enabled="{enabled}" onClick="increment">+</Button>
+                  <Button id="noopBtn" onClick="bumpStatelessOnly">Debug</Button>
+                </Screen>
+                """;
+        IRDocument doc = new KairoXmlParser().parseDocument("uistate.xml", xml);
+        assertThat(doc.diagnostics().hasErrors()).isFalse();
+
+        AnnotatedScreenView view = new AnnotatedScreenView();
+        FakeRenderer renderer = new FakeRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        EventTestDriver driver = new EventTestDriver(renderer);
+
+        runtime.mountValidated(doc, CssStylesheet.empty(), view, Fixtures.STANDARD_PHONE);
+        assertThat(renderer.findByLogicalId("counter").props.get("text")).isEqualTo("0");
+        assertThat(renderer.findByLogicalId("handle").props.get("text")).isEqualTo("@kairo");
+
+        // Mutating only @Stateless field must produce ZERO patches and ZERO expression evaluations
+        int patchesBefore = runtime.patchHistory().size();
+        runtime.resetExpressionEvaluationCount();
+        driver.click("noopBtn");
+        assertThat(view.internalDebugHits).isEqualTo(1);
+        assertThat(runtime.patchHistory().size()).isEqualTo(patchesBefore);
+        assertThat(runtime.expressionEvaluationCount()).isZero();
+
+        // Clicking increment changes only @UIState int counter -> title, handle, enabled stay cached (evalCount == 1)
+        runtime.resetExpressionEvaluationCount();
+        driver.click("incBtn");
+        assertThat(renderer.findByLogicalId("counter").props.get("text")).isEqualTo("1");
+        assertThat(runtime.patchHistory().size()).isEqualTo(patchesBefore + 1);
+        assertThat(runtime.expressionEvaluationCount()).isEqualTo(1L);
+
+        // Flutter-style setState(Runnable) coalesces counter + object replacement into 1 batch
+        int batchesBeforeSetState = runtime.patchHistory().size();
+        runtime.resetExpressionEvaluationCount();
+        view.updateAsyncBatch(9, "@android");
+        assertThat(renderer.findByLogicalId("counter").props.get("text")).isEqualTo("9");
+        assertThat(renderer.findByLogicalId("handle").props.get("text")).isEqualTo("@android");
+        assertThat(runtime.patchHistory().size()).isEqualTo(batchesBeforeSetState + 1);
+        assertThat(runtime.expressionEvaluationCount()).isEqualTo(2L);
+
+        runtime.destroy();
+    }
+
+    public static final class OptionalProfileController {
+        @UIState String email = "";
+        @UIState boolean accepted = false;
+
+        public boolean ready() {
+            return accepted && email.contains("@");
+        }
+
+        public void onSubmit() {
+            email = email.trim().toLowerCase();
+        }
+    }
+
+    static final class OptionalControllerView extends KairoView<OptionalProfileController> {
+        @Override
+        protected OptionalProfileController createController() {
+            return new OptionalProfileController();
+        }
+    }
+
+    @Test
+    void optionalControllerSupportsUiStateTwoWayBindingsAndControllerActions() {
+        ComponentRegistry registry = baseRegistry();
+        String xml = """
+                <Screen id="root">
+                  <Input id="emailInput" value="{state.email}"/>
+                  <Checkbox id="acceptBox" checked="{controller.accepted}" label="Aceito"/>
+                  <Text id="mirror">{email}</Text>
+                  <Button id="go" enabled="{state.ready}" onClick="onSubmit">Enviar</Button>
+                </Screen>
+                """;
+        IRDocument doc = new KairoXmlParser().parseDocument("controller.xml", xml);
+        assertThat(doc.diagnostics().hasErrors()).isFalse();
+
+        OptionalControllerView view = new OptionalControllerView();
+        FakeRenderer renderer = new FakeRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        EventTestDriver driver = new EventTestDriver(renderer);
+
+        runtime.mountValidated(doc, CssStylesheet.empty(), view, Fixtures.STANDARD_PHONE);
+        assertThat(renderer.findByLogicalId("go").props.get("enabled")).isEqualTo("false");
+
+        driver.typeText("emailInput", "  DEV@KAIRO.DEV ");
+        assertThat(view.controller().email).isEqualTo("  DEV@KAIRO.DEV ");
+        assertThat(renderer.findByLogicalId("mirror").props.get("text")).isEqualTo("  DEV@KAIRO.DEV ");
+
+        var box = renderer.findByLogicalId("acceptBox");
+        renderer.dispatch(new CommonEvents.ChangeEvent<>(box.id(), false, true));
+        assertThat(view.controller().accepted).isTrue();
+        assertThat(renderer.findByLogicalId("go").props.get("enabled")).isEqualTo("true");
+
+        driver.click("go");
+        assertThat(view.controller().email).isEqualTo("dev@kairo.dev");
+        assertThat(renderer.findByLogicalId("mirror").props.get("text")).isEqualTo("dev@kairo.dev");
+
+        runtime.destroy();
+    }
+
+    static final class ConflictingAnnotationsView extends KairoScreen {
+        @UIState
+        @Stateless
+        String broken = "";
+    }
+
+    @Test
+    void reportsErrorWhenFieldCombinesUiStateAndStateless() {
+        ComponentRegistry registry = baseRegistry();
+        IRDocument doc = new KairoXmlParser().parseDocument("conflict.xml", "<Screen id=\"s\"><Text>{broken}</Text></Screen>");
+        KairoRuntime runtime = new KairoRuntime(registry, new FakeRenderer());
+
+        Diagnostic.Bag diag = runtime.validate(doc, new ConflictingAnnotationsView());
+        assertThat(diag.hasErrors()).isTrue();
+        assertThat(diag.all())
+                .extracting(Diagnostic::code)
+                .contains("MODEL_CONFLICTING_ANNOTATIONS");
     }
 
     private static ComponentRegistry baseRegistry() {

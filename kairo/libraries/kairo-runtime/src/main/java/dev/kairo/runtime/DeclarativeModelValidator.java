@@ -54,10 +54,8 @@ public final class DeclarativeModelValidator {
                 return localTypes.get(name);
             }
             if (modelMetadata != null) {
-                if ("state".equals(name)) {
-                    return modelMetadata.stateClass() != Object.class
-                            ? modelMetadata.stateClass()
-                            : modelMetadata.targetClass();
+                if ("state".equals(name) || "controller".equals(name)) {
+                    return modelMetadata.effectiveStateClass();
                 }
                 PropertyMetadata prop = modelMetadata.findProperty(name);
                 if (prop != null) {
@@ -81,6 +79,11 @@ public final class DeclarativeModelValidator {
                     if (modelMetadata != null) {
                         PropertyMetadata prop = modelMetadata.findProperty(id.name());
                         if (prop != null) return prop.elementType();
+                        PropertyMetadata stateProp = modelMetadata.findStateProperty(id.name());
+                        if (stateProp != null) return stateProp.elementType();
+                    }
+                    if (parent != null) {
+                        return parent.resolveElementType(expr);
                     }
                 } else if (ast instanceof ExprNode.PropertyAccessExpr propAccess) {
                     Class<?> targetType = inferType(propAccess.target(), this, null, null, null, null);
@@ -106,6 +109,12 @@ public final class DeclarativeModelValidator {
             return bag;
         }
         ModelMetadata rootMeta = UIModelIntrospector.introspect(model);
+        SourceLocation rootLoc = document.root() != null
+                ? document.root().sourceLocation()
+                : new SourceLocation(document.fileName(), 1, 1);
+        for (String err : rootMeta.validationErrors()) {
+            bag.error("MODEL_CONFLICTING_ANNOTATIONS", err, rootLoc);
+        }
         TypeScope rootScope = new TypeScope(rootMeta, Map.of(), Map.of(), null);
         if (document.root() != null) {
             validateNode(document.root(), document, registry, rootMeta, rootScope, null, bag);
@@ -324,10 +333,13 @@ public final class DeclarativeModelValidator {
 
         ActionMetadata action = rootMeta.findAction(actionName);
         if (action == null) {
+            String ownerNames = rootMeta.stateClass() != Object.class && rootMeta.stateClass() != Void.class
+                    ? rootMeta.targetClass().getSimpleName() + " or " + rootMeta.stateClass().getSimpleName()
+                    : rootMeta.targetClass().getSimpleName();
             bag.error(
                     "ACTION_NOT_FOUND",
                     formatDiagnostic(node, eventName, "View action method '" + actionName + "'",
-                            "Missing", rawActionExpr, "No matching action method found on " + rootMeta.targetClass().getSimpleName()),
+                            "Missing", rawActionExpr, "No matching action method found on " + ownerNames),
                     node.sourceLocation()
             );
             return;

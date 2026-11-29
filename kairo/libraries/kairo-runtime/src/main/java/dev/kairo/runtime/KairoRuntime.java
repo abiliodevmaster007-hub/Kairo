@@ -79,14 +79,46 @@ public final class KairoRuntime {
     private record ActionBinding(String actionExpr, ExpressionEvaluator.EvaluationScope scope) {}
 
     private static final class NodeRuntimeContext {
-        final Map<String, State<?>> writableStates;
+        final Map<String, ExpressionEvaluator.WritableBinding> writableBindings;
         final Map<String, ActionBinding> eventBindings;
 
         NodeRuntimeContext(
-                Map<String, State<?>> writableStates,
+                Map<String, ExpressionEvaluator.WritableBinding> writableBindings,
                 Map<String, ActionBinding> eventBindings) {
-            this.writableStates = writableStates;
+            this.writableBindings = writableBindings;
             this.eventBindings = eventBindings;
+        }
+    }
+
+    private static final class UiStateToken implements ReactiveSource {
+        private final String propertyName;
+
+        UiStateToken(String propertyName) {
+            this.propertyName = propertyName;
+        }
+
+        @Override
+        public Disposable subscribeAny(Runnable listener) {
+            return () -> {};
+        }
+
+        @Override
+        public String toString() {
+            return "UiStateToken(" + propertyName + ")";
+        }
+    }
+
+    private static final class UiStateEntry {
+        final Object owner;
+        final PropertyMetadata property;
+        final UiStateToken token;
+        Object lastSnapshot;
+
+        UiStateEntry(Object owner, PropertyMetadata property, Object initialSnapshot) {
+            this.owner = owner;
+            this.property = property;
+            this.token = new UiStateToken(property.name());
+            this.lastSnapshot = initialSnapshot;
         }
     }
 
@@ -143,6 +175,9 @@ public final class KairoRuntime {
     private final Map<KairoId, NodeRuntimeContext> nodeContexts = new LinkedHashMap<>();
     private final Map<String, CachedBinding> bindingCache = new LinkedHashMap<>();
     private final Set<ReactiveSource> dirtySources = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<UiStateEntry> uiStateEntries = new ArrayList<>();
+    private final Map<Object, Map<String, UiStateToken>> uiStateTokenIndex = new IdentityHashMap<>();
+    private final State<Long> runtimeUiStatePulse = State.of(0L);
     private final Set<KairoId> pressedNodeIds = new HashSet<>();
     private KairoId focusedNodeId;
     private KairoId hoveredNodeId;
@@ -519,6 +554,8 @@ public final class KairoRuntime {
             nodeContexts.clear();
             bindingCache.clear();
             dirtySources.clear();
+            uiStateEntries.clear();
+            uiStateTokenIndex.clear();
             pressedNodeIds.clear();
             focusedNodeId = null;
             hoveredNodeId = null;
@@ -740,7 +777,7 @@ public final class KairoRuntime {
         NodeRuntimeContext ctx = nodeContexts.get(target.id());
 
         if (event instanceof CommonEvents.InputEvent inputEvent) {
-            State writable = resolveTargetWritableState(target, ctx, "value");
+            ExpressionEvaluator.WritableBinding writable = resolveTargetWritableBinding(target, ctx, "value");
             ActionBinding onInput = resolveEventBinding(target, ctx, "onInput");
             ActionBinding onChange = resolveEventBinding(target, ctx, "onChange");
             State.transaction(() -> {
@@ -752,24 +789,28 @@ public final class KairoRuntime {
                 } else if (onChange != null) {
                     invokeActionBinding(onChange, inputEvent.value());
                 }
+                flushUiStateChangesAfterEvent();
             });
         } else if (event instanceof CommonEvents.ClickEvent) {
             ActionBinding onClick = resolveEventBinding(target, ctx, "onClick");
             if (onClick != null) {
-                State.transaction(() -> invokeActionBinding(onClick, null));
+                State.transaction(() -> {
+                    invokeActionBinding(onClick, null);
+                    flushUiStateChangesAfterEvent();
+                });
             }
         } else if (event instanceof CommonEvents.ChangeEvent<?> changeEvent) {
             Object rawNew = changeEvent.newValue();
             String primaryProp = rawNew instanceof Boolean ? "checked" : "value";
-            State writable = resolveTargetWritableState(target, ctx, primaryProp);
+            ExpressionEvaluator.WritableBinding writable = resolveTargetWritableBinding(target, ctx, primaryProp);
             if (writable == null) {
-                writable = resolveTargetWritableState(target, ctx, "value");
+                writable = resolveTargetWritableBinding(target, ctx, "value");
             }
             if (writable == null) {
-                writable = resolveTargetWritableState(target, ctx, "checked");
+                writable = resolveTargetWritableBinding(target, ctx, "checked");
             }
             ActionBinding onChange = resolveEventBinding(target, ctx, "onChange");
-            final State resolvedWritable = writable;
+            final ExpressionEvaluator.WritableBinding resolvedWritable = writable;
             State.transaction(() -> {
                 if (resolvedWritable != null) {
                     Object currentVal = resolvedWritable.get();
@@ -781,11 +822,15 @@ public final class KairoRuntime {
                 if (onChange != null) {
                     invokeActionBinding(onChange, rawNew);
                 }
+                flushUiStateChangesAfterEvent();
             });
         } else if (event instanceof CommonEvents.SubmitEvent) {
             ActionBinding onSubmit = resolveEventBinding(target, ctx, "onSubmit");
             if (onSubmit != null) {
-                State.transaction(() -> invokeActionBinding(onSubmit, null));
+                State.transaction(() -> {
+                    invokeActionBinding(onSubmit, null);
+                    flushUiStateChangesAfterEvent();
+                });
             }
         } else if (event instanceof CommonEvents.FocusEvent focusEvent) {
             KairoId nextFocused = focusEvent.focused() ? target.id() : null;
@@ -809,13 +854,23 @@ public final class KairoRuntime {
         }
     }
 
-    private State<?> resolveTargetWritableState(VirtualNode target, NodeRuntimeContext ctx, String property) {
-        if (ctx != null && ctx.writableStates.containsKey(property)) {
-            return ctx.writableStates.get(property);
+    private void flushUiStateChangesAfterEvent() {
+        if (syncUiStateSnapshotsIntoDirtySources()) {
+            runtimeUiStatePulse.set(runtimeUiStatePulse.peek() + 1L);
+        }
+    }
+
+    private ExpressionEvaluator.WritableBinding resolveTargetWritableBinding(
+            VirtualNode target, NodeRuntimeContext ctx, String property) {
+        if (ctx != null && ctx.writableBindings.containsKey(property)) {
+            return ctx.writableBindings.get(property);
         }
         String bindExpr = target.props().get("__bind:" + property);
         if (bindExpr != null && model instanceof ScreenModel sm) {
-            return sm.twoWayStringStates().get(bindExpr);
+            State<String> legacy = sm.twoWayStringStates().get(bindExpr);
+            if (legacy != null) {
+                return ExpressionEvaluator.WritableBinding.fromState(legacy);
+            }
         }
         return null;
     }
@@ -828,7 +883,7 @@ public final class KairoRuntime {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        return new ActionBinding(raw, ExpressionEvaluator.EvaluationScope.forModel(model));
+        return new ActionBinding(raw, ExpressionEvaluator.EvaluationScope.forModel(model, this::lookupUiStateToken));
     }
 
     private void invokeActionBinding(ActionBinding binding, Object eventPayload) {
@@ -859,9 +914,12 @@ public final class KairoRuntime {
             }
         }
         if (modelMetadata != null) {
-            ActionMetadata meta = modelMetadata.findAction(actionName);
-            if (meta != null) {
-                meta.invoke(model, explicitArgs, eventPayload);
+            ModelMetadata.ResolvedAction resolved = modelMetadata.resolveAction(actionName);
+            if (resolved != null) {
+                Object targetObj = resolved.onStateTarget() && model instanceof KairoView<?> kv
+                        ? kv.state()
+                        : model;
+                resolved.metadata().invoke(targetObj, explicitArgs, eventPayload);
             }
         }
     }
@@ -891,14 +949,26 @@ public final class KairoRuntime {
     }
 
     private void subscribeModelDependencies() {
+        uiStateEntries.clear();
+        uiStateTokenIndex.clear();
         if (model == null) return;
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        lifecycleScope.ownForMount(runtimeUiStatePulse.subscribeAny(this::onUiStateSyncPulse));
 
         if (model instanceof KairoView<?> kv) {
             ReactiveSource stateSrc = kv.stateSource();
             if (seen.add(stateSrc)) {
-                lifecycleScope.ownForMount(stateSrc.subscribeAny(() -> onSourceMutated(stateSrc)));
+                lifecycleScope.ownForMount(stateSrc.subscribeAny(() -> {
+                    syncControllerRegistration(kv, seen);
+                    onSourceMutated(stateSrc);
+                }));
             }
+            ReactiveSource uiStateSrc = kv.uiStateSource();
+            if (seen.add(uiStateSrc)) {
+                lifecycleScope.ownForMount(uiStateSrc.subscribeAny(this::onUiStateSyncPulse));
+            }
+            syncControllerRegistration(kv, seen);
         }
 
         if (model instanceof ScreenModel sm) {
@@ -917,13 +987,81 @@ public final class KairoRuntime {
         }
 
         if (modelMetadata != null) {
-            for (PropertyMetadata prop : modelMetadata.properties().values()) {
-                if (!prop.reactive()) continue;
-                ReactiveSource rs = prop.readReactiveSource(model);
+            registerObjectReactiveAndUiState(model, modelMetadata, seen);
+        }
+    }
+
+    private void syncControllerRegistration(KairoView<?> kv, Set<Object> seen) {
+        Object stateObj = kv.state();
+        if (stateObj == null) {
+            return;
+        }
+        ModelMetadata stateMeta = UIModelIntrospector.introspect(stateObj);
+        registerObjectReactiveAndUiState(stateObj, stateMeta, seen);
+    }
+
+    private void registerObjectReactiveAndUiState(Object owner, ModelMetadata meta, Set<Object> seen) {
+        if (owner == null || meta == null) return;
+        for (PropertyMetadata prop : meta.properties().values()) {
+            if (prop.reactive()) {
+                ReactiveSource rs = prop.readReactiveSource(owner);
                 if (rs != null && seen.add(rs)) {
                     lifecycleScope.ownForMount(rs.subscribeAny(() -> onSourceMutated(rs)));
                 }
             }
+            if (prop.uiState()) {
+                Map<String, UiStateToken> ownerTokens =
+                        uiStateTokenIndex.computeIfAbsent(owner, ignored -> new LinkedHashMap<>());
+                if (!ownerTokens.containsKey(prop.name())) {
+                    Object initial = snapshotUiStateValue(prop.readRaw(owner));
+                    UiStateEntry entry = new UiStateEntry(owner, prop, initial);
+                    uiStateEntries.add(entry);
+                    ownerTokens.put(prop.name(), entry.token);
+                }
+            }
+        }
+    }
+
+    private ReactiveSource lookupUiStateToken(Object owner, String propertyName) {
+        if (owner == null || propertyName == null) {
+            return null;
+        }
+        Map<String, UiStateToken> ownerTokens = uiStateTokenIndex.get(owner);
+        return ownerTokens != null ? ownerTokens.get(propertyName) : null;
+    }
+
+    private boolean syncUiStateSnapshotsIntoDirtySources() {
+        boolean anyChanged = false;
+        for (int i = 0; i < uiStateEntries.size(); i++) {
+            UiStateEntry entry = uiStateEntries.get(i);
+            Object current = entry.property.readRaw(entry.owner);
+            if (!Objects.equals(entry.lastSnapshot, current)) {
+                entry.lastSnapshot = snapshotUiStateValue(current);
+                dirtySources.add(entry.token);
+                anyChanged = true;
+            }
+        }
+        return anyChanged;
+    }
+
+    private static Object snapshotUiStateValue(Object value) {
+        if (value == null) return null;
+        if (value instanceof List<?> list) {
+            return new ArrayList<>(list);
+        }
+        if (value instanceof Set<?> set) {
+            return new LinkedHashSet<>(set);
+        }
+        if (value instanceof Map<?, ?> map) {
+            return new LinkedHashMap<>(map);
+        }
+        return value;
+    }
+
+    private void onUiStateSyncPulse() {
+        syncUiStateSnapshotsIntoDirtySources();
+        if (!dirtySources.isEmpty()) {
+            recompute();
         }
     }
 
@@ -933,6 +1071,7 @@ public final class KairoRuntime {
     }
 
     private FrameBuildResult buildAndLayoutFrame() {
+        syncUiStateSnapshotsIntoDirtySources();
         long targetGeneration = renderGeneration + 1L;
         Map<KairoId, VirtualNode> nextNodeIndex = new LinkedHashMap<>();
         Map<KairoId, KairoId> nextParentByNode = new LinkedHashMap<>();
@@ -949,7 +1088,8 @@ public final class KairoRuntime {
             }
         }
 
-        ExpressionEvaluator.EvaluationScope rootScope = ExpressionEvaluator.EvaluationScope.forModel(model);
+        ExpressionEvaluator.EvaluationScope rootScope =
+                ExpressionEvaluator.EvaluationScope.forModel(model, this::lookupUiStateToken);
         Map<String, ActionBinding> emptyRedirects = Map.of();
 
         VirtualNode built;
@@ -1197,7 +1337,7 @@ public final class KairoRuntime {
         props.remove("for");
         props.remove("__forVar");
 
-        Map<String, State<?>> writableStates = new LinkedHashMap<>();
+        Map<String, ExpressionEvaluator.WritableBinding> writableBindings = new LinkedHashMap<>();
         for (BindingSpec binding : ir.bindings().values()) {
             String propName = binding.targetProperty();
             if ("if".equals(propName) || "when".equals(propName) || "for".equals(propName)) {
@@ -1206,9 +1346,10 @@ public final class KairoRuntime {
             Object evaluated = evaluateCachedBinding(idKey + "::" + propName, binding.expression(), scope, dirtySnapshot);
             props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
 
-            State<?> resolvedState = evaluator.resolveWritableState(binding.expression(), scope);
-            if (resolvedState != null && isTwoWayEligibleProperty(ir.componentType(), propName, binding.twoWay())) {
-                writableStates.put(propName, resolvedState);
+            ExpressionEvaluator.WritableBinding resolvedWritable =
+                    evaluator.resolveWritableBinding(binding.expression(), scope);
+            if (resolvedWritable != null && isTwoWayEligibleProperty(ir.componentType(), propName, binding.twoWay())) {
+                writableBindings.put(propName, resolvedWritable);
             }
             if (binding.twoWay()) {
                 props.put("__bind:" + propName, binding.expression());
@@ -1318,7 +1459,7 @@ public final class KairoRuntime {
         if (parentId != null) {
             targetParentByNode.put(id, parentId);
         }
-        targetNodeContexts.put(id, new NodeRuntimeContext(writableStates, resolvedEvents));
+        targetNodeContexts.put(id, new NodeRuntimeContext(writableBindings, resolvedEvents));
         return node;
     }
 
@@ -1341,7 +1482,7 @@ public final class KairoRuntime {
             Set<ReactiveSource> dirtySnapshot,
             long[] styleNanosAcc) {
         Map<String, Object> compProps = new LinkedHashMap<>();
-        Map<String, State<?>> compWritables = new LinkedHashMap<>();
+        Map<String, ExpressionEvaluator.WritableBinding> compWritables = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : invocation.properties().entrySet()) {
             compProps.put(entry.getKey(), entry.getValue());
         }
@@ -1353,9 +1494,9 @@ public final class KairoRuntime {
             Object evaluated = evaluateCachedBinding(
                     pathKey + "::comp::" + propName, binding.expression(), callerScope, dirtySnapshot);
             compProps.put(propName, evaluated);
-            State<?> ws = evaluator.resolveWritableState(binding.expression(), callerScope);
-            if (ws != null) {
-                compWritables.put(propName, ws);
+            ExpressionEvaluator.WritableBinding wb = evaluator.resolveWritableBinding(binding.expression(), callerScope);
+            if (wb != null) {
+                compWritables.put(propName, wb);
             }
         }
         ExpressionEvaluator.EvaluationScope compScope = callerScope.child(compProps, compWritables);
@@ -1629,9 +1770,20 @@ public final class KairoRuntime {
         }
 
         Set<ReactiveSource> reads = Collections.newSetFromMap(new IdentityHashMap<>());
-        Object evaluated = evaluator.evaluate(expression, scope, reads::add);
+        boolean[] uncacheable = new boolean[1];
+        Object evaluated = evaluator.evaluate(expression, scope, new ExpressionEvaluator.ReadObserver() {
+            @Override
+            public void onReactiveRead(ReactiveSource source) {
+                reads.add(source);
+            }
 
-        if (!reads.isEmpty()) {
+            @Override
+            public void onUncacheableRead() {
+                uncacheable[0] = true;
+            }
+        });
+
+        if (!uncacheable[0] && !reads.isEmpty()) {
             Set<String> depPaths = ExpressionDependencyCollector.dependencies(ExpressionEvaluator.parseCached(expression));
             Map<String, Object> snapshots = new LinkedHashMap<>();
             for (String depPath : depPaths) {

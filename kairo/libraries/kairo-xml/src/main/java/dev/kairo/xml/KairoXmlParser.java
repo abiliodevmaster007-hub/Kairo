@@ -254,6 +254,9 @@ public final class KairoXmlParser {
                 }
             }
 
+            if ("slot".equals(tag) && slotName == null) {
+                slotName = "default";
+            }
             Frame frame = new Frame(tag, id, keyExpr, slotName, classes, sourceLoc);
             frame.props.putAll(props);
             frame.bindings.putAll(bindings);

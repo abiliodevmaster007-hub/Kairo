@@ -18,16 +18,17 @@ Este documento congela o contrato declarativo entre o programador Kairo e o runt
 
 ---
 
-## 2. Contrato Java (`KairoView<S>`)
+## 2. Contrato Java (`KairoScreen` e `KairoView<S>`)
 
-Duas formas ergonómicas são suportadas nativamente sem implementar `exposedBindings()`, `twoWayStringStates()` ou `actions()`:
+Três formas ergonómicas são suportadas nativamente sem implementar `exposedBindings()`, `twoWayStringStates()` ou `actions()`:
 
-1. **Estado Imutável (`KairoView<S>`):**
-   - Estender `KairoView<S>` e sobrescrever `protected S initialState()`.
-   - Atualizar estado com `setState(s -> ...)` e ler via `state()`.
-2. **Estado Reativo Granular (`State<T>`, `Derived<T>`, `ObservableList<T>`):**
-   - Declarar campos `State<T>`, `Derived<T>` ou `ObservableList<T>` na própria classe `KairoView` (ou modelo POJO).
-   - O runtime subscreve todas as fontes reativas automaticamente e suporta sincronização bidirecional direta em `{state.campo}`.
+1. **Campos `@UIState` & `@Stateless` Diretos (`KairoScreen` / `KairoView<Void>`):**
+   - Declarar variáveis Java normais (primitivos ou classes/objetos) com `@UIState` diretamente na View, e marcar campos internos não visuais com `@Stateless`.
+   - O runtime faz tracking seletivo por campo sem boilerplate; atualizações assíncronas podem ser agrupadas com `setState(() -> { ... })`.
+2. **Controller Opcional (`KairoView<Controller>`):**
+   - Declarar um controller dedicado via `protected Controller createController()` (ou `initialState()`), ligando `{campo}`, `{state.campo}` ou `{controller.campo}` e ações no controller ou na View.
+3. **Estado Imutável ou Reativo Explícito (`State<T>`, `Derived<T>`, `ObservableList<T>`):**
+   - Suporte contínuo a records imutáveis com `initialState()` / `setState(s -> ...)` e campos reativos `State<T>`, `Derived<T>`, `ObservableList<T>`.
 
 ---
 

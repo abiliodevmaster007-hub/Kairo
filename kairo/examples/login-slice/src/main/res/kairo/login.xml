@@ -7,21 +7,21 @@
            class="field"
            type="email"
            hint="Email"
-           value="{state.email}"
+           value="{email}"
            onChange="onEmailChanged"/>
 
     <Input id="password"
            class="field"
            type="password"
            hint="Palavra-passe"
-           value="{state.password}"
+           value="{password}"
            onChange="onPasswordChanged"/>
 
-    <Text id="feedback" class="feedback" if="{state.message != ''}">{state.message}</Text>
+    <Text id="feedback" class="feedback" if="{message != ''}">{message}</Text>
 
     <Button id="submit"
             class="primary-btn"
-            enabled="{state.canSubmit}"
-            onClick="onSubmit">{state.loading ? "A autenticar..." : "Entrar"}</Button>
+            enabled="{canSubmit}"
+            onClick="onSubmit">{loading ? "A autenticar..." : "Entrar"}</Button>
   </Column>
 </Screen>

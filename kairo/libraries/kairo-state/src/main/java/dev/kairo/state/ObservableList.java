@@ -4,6 +4,7 @@ import dev.kairo.lifecycle.Disposable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -12,7 +13,7 @@ import java.util.function.Consumer;
  * Granular observable collection supporting add, insert, remove, update, move, clear, setAll,
  * and automatic Derived dependency tracking.
  */
-public final class ObservableList<T> implements ReactiveSource {
+public final class ObservableList<T> implements ReactiveSource, Iterable<T> {
     public sealed interface Mutation<T> {
         record Added<T>(int index, T item) implements Mutation<T> {}
         record Removed<T>(int index, T item) implements Mutation<T> {}
@@ -47,6 +48,11 @@ public final class ObservableList<T> implements ReactiveSource {
         synchronized (lock) {
             return Collections.unmodifiableList(new ArrayList<>(items));
         }
+    }
+
+    @Override
+    public Iterator<T> iterator() {
+        return snapshot().iterator();
     }
 
     public int size() {

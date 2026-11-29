@@ -47,8 +47,8 @@ public final class IRValidator {
         if ("Item".equals(node.componentType()) && (node.stableKeyExpr() == null || node.stableKeyExpr().isBlank())) {
             bag.error("IR_ITEM_MISSING_KEY", "<Item> requires a stable 'key' attribute", node.sourceLocation());
         }
-        if ("slot".equals(node.componentType()) && (node.slotName() == null || node.slotName().isBlank())) {
-            bag.error("IR_SLOT_MISSING_NAME", "<slot> requires a non-blank 'name' attribute", node.sourceLocation());
+        if ("slot".equals(node.componentType()) && node.slotName() != null && node.slotName().isBlank()) {
+            bag.error("IR_SLOT_MISSING_NAME", "<slot> 'name' attribute cannot be blank", node.sourceLocation());
         }
         String forProp = node.properties().get("for");
         if (forProp != null && !node.bindings().containsKey("for")) {

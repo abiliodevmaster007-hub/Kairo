@@ -1,8 +1,11 @@
 package dev.kairo.runtime.introspection;
 
+import dev.kairo.annotations.Stateless;
 import dev.kairo.annotations.UIAction;
 import dev.kairo.annotations.UIExpose;
+import dev.kairo.annotations.UIState;
 import dev.kairo.runtime.KairoRuntime;
+import dev.kairo.runtime.KairoScreen;
 import dev.kairo.runtime.KairoView;
 import dev.kairo.state.Derived;
 import dev.kairo.state.ObservableList;
@@ -13,21 +16,22 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 
 /**
  * Reflection-cached (zero external dependencies, Android ART safe) introspector for KairoView,
- * ScreenModel, Java records, POJOs, and data items.
+ * KairoScreen, optional controllers, ScreenModel, Java records, POJOs, and data items.
  */
 public final class UIModelIntrospector {
     private static final Set<String> EXCLUDED_METHODS = Set.of(
             "getClass", "hashCode", "equals", "toString", "wait", "notify", "notifyAll",
-            "initialState", "state", "stateSource", "setState", "setStateValue", "ensureInitialized",
+            "initialState", "createController", "state", "controller", "stateSource", "uiStateSource",
+            "setState", "setStateValue", "ensureInitialized",
             "exposedBindings", "twoWayStringStates", "actions"
     );
 
@@ -46,46 +50,72 @@ public final class UIModelIntrospector {
     private static ModelMetadata buildMetadata(Class<?> cls) {
         Map<String, PropertyMetadata> properties = new LinkedHashMap<>();
         Map<String, ActionMetadata> actions = new LinkedHashMap<>();
+        List<String> validationErrors = new ArrayList<>();
 
-        collectClassMembers(cls, properties, actions);
+        collectClassMembers(cls, properties, actions, validationErrors);
 
         Class<?> stateClass = Object.class;
         Map<String, PropertyMetadata> stateProperties = new LinkedHashMap<>();
+        Map<String, ActionMetadata> stateActions = new LinkedHashMap<>();
         if (KairoView.class.isAssignableFrom(cls)) {
             stateClass = TypeResolver.resolveSuperclassTypeArgument(cls, KairoView.class);
             if (stateClass != Object.class && stateClass != Void.class) {
                 ModelMetadata stateMeta = introspect(stateClass);
                 stateProperties.putAll(stateMeta.properties());
+                stateActions.putAll(stateMeta.actions());
+                validationErrors.addAll(stateMeta.validationErrors());
             }
         }
-        return new ModelMetadata(cls, stateClass, properties, stateProperties, actions);
+        return new ModelMetadata(cls, stateClass, properties, stateProperties, actions, stateActions, validationErrors);
     }
 
     private static void collectClassMembers(
             Class<?> cls,
             Map<String, PropertyMetadata> properties,
-            Map<String, ActionMetadata> actions) {
+            Map<String, ActionMetadata> actions,
+            List<String> validationErrors) {
         Map<String, List<Method>> groupedMethods = new LinkedHashMap<>();
+        boolean isRecord = cls.isRecord();
 
         Class<?> cursor = cls;
         while (cursor != null
                 && cursor != Object.class
-                && cursor != KairoView.class) {
+                && cursor != KairoView.class
+                && cursor != KairoScreen.class) {
             for (Field f : cursor.getDeclaredFields()) {
                 if (f.isSynthetic() || Modifier.isStatic(f.getModifiers())) {
                     continue;
                 }
-                boolean isExposed = !Modifier.isPrivate(f.getModifiers()) || f.isAnnotationPresent(UIExpose.class);
+                boolean hasUiState = f.isAnnotationPresent(UIState.class);
+                boolean hasStateless = f.isAnnotationPresent(Stateless.class);
+                if (hasUiState && hasStateless) {
+                    validationErrors.add(
+                            "Field '" + f.getName() + "' on " + cursor.getSimpleName()
+                                    + " cannot declare both @UIState and @Stateless"
+                    );
+                }
+                boolean isExposed = hasUiState
+                        || hasStateless
+                        || !Modifier.isPrivate(f.getModifiers())
+                        || f.isAnnotationPresent(UIExpose.class);
                 if (!isExposed) {
                     continue;
                 }
                 safeMakeAccessible(f);
                 String name = f.getName();
                 Class<?> rawType = f.getType();
-                boolean writableState = State.class.isAssignableFrom(rawType);
-                boolean reactive = writableState
+                boolean isStateWrapper = State.class.isAssignableFrom(rawType);
+                boolean isReactiveType = isStateWrapper
                         || Derived.class.isAssignableFrom(rawType)
                         || ObservableList.class.isAssignableFrom(rawType);
+                boolean stateless = hasStateless;
+                boolean uiState = hasUiState && !hasStateless && !isReactiveType;
+                boolean reactive = !stateless && isReactiveType;
+                boolean canWriteField = uiState && !Modifier.isFinal(f.getModifiers());
+                boolean writableState = !stateless && (isStateWrapper || canWriteField);
+                BiConsumer<Object, Object> rawWriter = canWriteField
+                        ? (target, val) -> writeField(f, target, val)
+                        : null;
                 Class<?> valueType = TypeResolver.resolveUnwrappedType(f.getGenericType(), rawType);
                 Class<?> elemType = TypeResolver.resolveElementType(f.getGenericType(), rawType);
                 properties.putIfAbsent(name, new PropertyMetadata(
@@ -94,7 +124,11 @@ public final class UIModelIntrospector {
                         elemType,
                         writableState,
                         reactive,
-                        target -> readField(f, target)
+                        uiState,
+                        stateless,
+                        false,
+                        target -> readField(f, target),
+                        rawWriter
                 ));
             }
 
@@ -138,13 +172,16 @@ public final class UIModelIntrospector {
                 actions.put(methodName, new ActionMetadata(methodName, m, ActionMetadata.Issue.NONE));
 
                 if (m.getParameterCount() == 0 && m.getReturnType() != void.class && !m.isAnnotationPresent(UIAction.class)) {
-                    registerPropertyMethod(m, properties);
+                    registerPropertyMethod(m, isRecord, properties);
                 }
             }
         }
     }
 
-    private static void registerPropertyMethod(Method m, Map<String, PropertyMetadata> properties) {
+    private static void registerPropertyMethod(
+            Method m,
+            boolean isRecord,
+            Map<String, PropertyMetadata> properties) {
         String methodName = m.getName();
         List<String> propNames = new ArrayList<>(2);
         if (methodName.startsWith("get") && methodName.length() > 3 && Character.isUpperCase(methodName.charAt(3))) {
@@ -160,6 +197,7 @@ public final class UIModelIntrospector {
         boolean reactive = writableState
                 || Derived.class.isAssignableFrom(rawType)
                 || ObservableList.class.isAssignableFrom(rawType);
+        boolean computedMethod = !isRecord && !reactive;
         Class<?> valueType = TypeResolver.resolveUnwrappedType(m.getGenericReturnType(), rawType);
         Class<?> elemType = TypeResolver.resolveElementType(m.getGenericReturnType(), rawType);
 
@@ -170,7 +208,11 @@ public final class UIModelIntrospector {
                     elemType,
                     writableState,
                     reactive,
-                    target -> invokeZeroArg(m, target)
+                    false,
+                    false,
+                    computedMethod,
+                    target -> invokeZeroArg(m, target),
+                    null
             ));
         }
     }
@@ -193,6 +235,18 @@ public final class UIModelIntrospector {
             return f.get(target);
         } catch (IllegalAccessException ex) {
             return null;
+        }
+    }
+
+    private static void writeField(Field f, Object target, Object val) {
+        if (target == null) {
+            return;
+        }
+        try {
+            Object coerced = TypeResolver.coerceArgument(f.getType(), val);
+            f.set(target, coerced);
+        } catch (IllegalAccessException ex) {
+            throw new IllegalStateException("Cannot write @UIState field '" + f.getName() + "'", ex);
         }
     }
 
