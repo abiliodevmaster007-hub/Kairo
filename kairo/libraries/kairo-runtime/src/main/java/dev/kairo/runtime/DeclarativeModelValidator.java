@@ -111,7 +111,7 @@ public final class DeclarativeModelValidator {
         ModelMetadata rootMeta = UIModelIntrospector.introspect(model);
         SourceLocation rootLoc = document.root() != null
                 ? document.root().sourceLocation()
-                : new SourceLocation(document.fileName(), 1, 1);
+                : new SourceLocation(document.sourceFile(), 1, 1);
         for (String err : rootMeta.validationErrors()) {
             bag.error("MODEL_CONFLICTING_ANNOTATIONS", err, rootLoc);
         }

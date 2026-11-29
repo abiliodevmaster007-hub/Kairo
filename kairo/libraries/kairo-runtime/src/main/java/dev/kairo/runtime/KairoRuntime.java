@@ -1771,7 +1771,7 @@ public final class KairoRuntime {
 
         Set<ReactiveSource> reads = Collections.newSetFromMap(new IdentityHashMap<>());
         boolean[] uncacheable = new boolean[1];
-        Object evaluated = evaluator.evaluate(expression, scope, new ExpressionEvaluator.ReadObserver() {
+        Object evaluated = evaluator.evaluateWithObserver(expression, scope, new ExpressionEvaluator.ReadObserver() {
             @Override
             public void onReactiveRead(ReactiveSource source) {
                 reads.add(source);

@@ -347,20 +347,20 @@ public final class ExpressionEvaluator {
 
     public Object evaluate(String expression, Map<String, Supplier<Object>> scope) {
         if (expression == null || expression.isBlank()) return "";
-        Object result = evaluate(expression, EvaluationScope.forSupplierMap(scope), (ReadObserver) null);
+        Object result = evaluateWithObserver(expression, EvaluationScope.forSupplierMap(scope), null);
         return result == null ? "" : result;
     }
 
     public Object evaluate(String expression, EvaluationScope scope) {
-        return evaluate(expression, scope, (ReadObserver) null);
+        return evaluateWithObserver(expression, scope, null);
     }
 
     public Object evaluate(String expression, EvaluationScope scope, Consumer<ReactiveSource> readObserver) {
         ReadObserver adapted = readObserver == null ? null : readObserver::accept;
-        return evaluate(expression, scope, adapted);
+        return evaluateWithObserver(expression, scope, adapted);
     }
 
-    public Object evaluate(String expression, EvaluationScope scope, ReadObserver observer) {
+    public Object evaluateWithObserver(String expression, EvaluationScope scope, ReadObserver observer) {
         if (expression == null || expression.isBlank()) return "";
         evaluationCount.incrementAndGet();
         ExprNode ast = parseCached(expression);
