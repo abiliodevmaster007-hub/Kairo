@@ -1,5 +1,7 @@
 package dev.kairo.components.navigation;
 
+import dev.kairo.components.api.ComponentRegistry;
+import dev.kairo.components.api.SemanticIRValidator;
 import dev.kairo.core.Diagnostic;
 import dev.kairo.core.SourceLocation;
 import dev.kairo.ir.IRDocument;

@@ -3,9 +3,7 @@ package dev.kairo.components.navigation;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.components.input.InputComponents;
-import dev.kairo.core.Diagnostic;
 import dev.kairo.css.CssStylesheet;
-import dev.kairo.navigation.NavigationArgs;
 import dev.kairo.navigation.Router;
 import dev.kairo.runtime.KairoRuntime;
 import dev.kairo.runtime.KairoScreen;
@@ -58,7 +56,7 @@ final class NavigationWidgetsIntegrationTest {
                         <DrawerItem route="settings" icon="settings.svg" text="Configurações"/>
                         <DrawerDivider/>
                         <DrawerItem icon="logout.svg" text="Sair" onClick="logout"/>
-                    </DrawerItem>
+                    </Drawer>
 
                     <Slot name="content">
                         <Text id="contentTitle" value="Conteúdo principal"/>
@@ -66,14 +64,14 @@ final class NavigationWidgetsIntegrationTest {
 
                     <NavBar>
                         <NavItem route="dashboard" icon="home.svg" text="Início"/>
-                        <NavItem route="profile" icon="user.svg" text="Perfil"/>
+                        <NavItem id="profile" route="profile" icon="user.svg" text="Perfil"/>
                     </NavBar>
 
                     <FloatActionButton icon="plus.svg" text="Criar" onClick="createTask" position="bottom-end"/>
                 </Screen>
                 """;
 
-        var parseRoutes = new KairoXmlParser().parse("routes.xml", routesXml);
+        var parseRoutes = new KairoXmlParser().parseDocument("routes.xml", routesXml);
         assertThat(parseRoutes.diagnostics().hasErrors()).isFalse();
 
         FakeRenderer renderer = new FakeRenderer();
@@ -84,7 +82,7 @@ final class NavigationWidgetsIntegrationTest {
         runtime.registerXmlView("settings.xml", "<Fragment><Column><Text id='settingsTitle' value='Definições'/></Column></Fragment>");
         runtime.registerXmlView("messages.xml", "<Fragment><Column><Text id='messagesTitle' value='Mensagens'/></Column></Fragment>");
 
-        runtime.mountRoutes(parseRoutes.root(), CssStylesheet.empty(), Fixtures.STANDARD_PHONE);
+        runtime.mountRoutes(parseRoutes, CssStylesheet.empty(), Fixtures.STANDARD_PHONE);
 
         // Verify TopBar title rendered
         assertThat(renderer.findByLogicalId("contentTitle").props.get("text")).isEqualTo("Conteúdo principal");
