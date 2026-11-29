@@ -347,7 +347,7 @@ public final class NavigationComponents {
                 .build());
 
         registry.register(ComponentDescriptor.builder("DrawerDivider")
-                .role(SemanticRole.SEPARATOR)
+                .role(SemanticRole.CONTAINER)
                 .axis(LayoutAxisHint.LEAF)
                 .children(ChildrenPolicy.NONE)
                 .build());
