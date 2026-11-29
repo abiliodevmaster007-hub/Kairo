@@ -1,0 +1,1063 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  Bell,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Code,
+  Eye,
+  FileText,
+  Home,
+  Layers,
+  ListTodo,
+  LogOut,
+  Menu,
+  Moon,
+  Plus,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  Trash2,
+  User,
+  X
+} from 'lucide-react';
+import { KairoMark } from './KairoMark';
+
+type RouteName = 'login' | 'dashboard' | 'tasks' | 'form' | 'profile';
+
+interface Task {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export function CompleteAppPreviewSection() {
+  const [currentRoute, setCurrentRoute] = useState<RouteName>('login');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeCodeTab, setActiveCodeTab] = useState<'routes' | 'dashboard' | 'tasks' | 'form' | 'profile' | 'css' | 'activity'>('routes');
+
+  // Login state
+  const [loginEmail, setLoginEmail] = useState('abilio@kairo.dev');
+  const [loginPassword, setLoginPassword] = useState('master123');
+  const [rememberMe, setRememberMe] = useState(true);
+  const [appDarkMode, setAppDarkMode] = useState(true);
+  const [loginEnv, setLoginEnv] = useState('Produção');
+  const [loginFeedback, setLoginFeedback] = useState('');
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+
+  // Tasks state
+  const [newTaskInput, setNewTaskInput] = useState('');
+  const [tasks, setTasks] = useState<Task[]>([
+    { id: '1', title: 'Validar arquitetura neutra (Zero platform imports)', done: true },
+    { id: '2', title: 'Testar TopBar, Drawer, NavBar e FAB em runtime', done: true },
+    { id: '3', title: 'Verificar reconciliação de List com StableKey', done: false },
+    { id: '4', title: 'Empacotar APK Android via Kairo CLI', done: false },
+  ]);
+
+  // Form state
+  const [formName, setFormName] = useState('Abílio DevMaster');
+  const [formEmail, setFormEmail] = useState('abilio@kairo.dev');
+  const [formCategory, setFormCategory] = useState('Arquitetura');
+  const [formBio, setFormBio] = useState('Engenheiro focado em UI declarativa de alta performance para Android e JVM.');
+  const [formNotifications, setFormNotifications] = useState(true);
+  const [formTerms, setFormTerms] = useState(true);
+  const [formStatus, setFormStatus] = useState<string | null>(null);
+
+  // Profile state
+  const [profileLang, setProfileLang] = useState('Português');
+  const [profileTelemetry, setProfileTelemetry] = useState(true);
+  const [notifCount, setNotifCount] = useState(3);
+
+  const handleLoginSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!loginEmail.includes('@')) {
+      setLoginFeedback('Introduza um email válido.');
+      return;
+    }
+    if (loginPassword.length < 6) {
+      setLoginFeedback('A palavra-passe precisa de pelo menos 6 caracteres.');
+      return;
+    }
+
+    setIsAuthenticating(true);
+    setLoginFeedback('');
+    setTimeout(() => {
+      setIsAuthenticating(false);
+      setCurrentRoute('dashboard');
+    }, 400);
+  };
+
+  const handleLogout = () => {
+    setDrawerOpen(false);
+    setCurrentRoute('login');
+    setLoginFeedback('');
+  };
+
+  const handleAddTask = () => {
+    if (!newTaskInput.trim()) return;
+    const newTask: Task = {
+      id: String(Date.now()),
+      title: newTaskInput.trim(),
+      done: false,
+    };
+    setTasks((prev) => [newTask, ...prev]);
+    setNewTaskInput('');
+  };
+
+  const handleToggleTask = (id: string) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t))
+    );
+  };
+
+  const handleDeleteTask = (id: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const handleClearTasks = () => {
+    setTasks([]);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formName.trim()) {
+      setFormStatus('Por favor indique o seu nome completo.');
+      return;
+    }
+    if (!formTerms) {
+      setFormStatus('É necessário aceitar os termos de conformidade.');
+      return;
+    }
+    setFormStatus(`Registo submetido com sucesso para ${formName} (${formCategory})!`);
+  };
+
+  const codeSnippets: Record<string, { label: string; file: string; code: string }> = {
+    routes: {
+      label: 'routes.xml',
+      file: 'examples/login-slice/src/main/res/kairo/routes.xml',
+      code: `<Routes initial="login">
+    <Route name="login" view="login.xml" history="false" transition="fade"/>
+    <Route name="dashboard" view="dashboard.xml" transition="fade"/>
+    <Route name="tasks" view="tasks.xml" transition="slide"/>
+    <Route name="form" view="form.xml" transition="slide"/>
+    <Route name="profile" view="profile.xml" transition="slide"/>
+</Routes>`,
+    },
+    dashboard: {
+      label: 'dashboard.xml',
+      file: 'examples/login-slice/src/main/res/kairo/dashboard.xml',
+      code: `<Screen id="dashboard" target="dev.kairo.examples.login.DashboardScreen">
+  <TopBar>
+    <TopBarLeading><TopBarLogo src="images/kairo_emblem.png"/></TopBarLeading>
+    <TopBarCenter><TopBarTitle text="Painel Principal" subtitle="Sistema de Testes Integrado"/></TopBarCenter>
+    <TopBarTrailing><TopBarAction icon="bell.svg" onClick="openNotifications"/></TopBarTrailing>
+  </TopBar>
+
+  <Drawer open="false">
+    <DrawerHeader>
+      <Text value="Utilizador Kairo"/>
+      <DrawerBadge value="Pro"/>
+    </DrawerHeader>
+    <DrawerSection title="Módulos">
+      <DrawerItem route="dashboard" icon="home.svg" text="Painel Geral"/>
+      <DrawerItem route="tasks" icon="tasks.svg" text="Tarefas e Listas"/>
+      <DrawerItem route="form" icon="form.svg" text="Formulário e Validação"/>
+      <DrawerItem route="profile" icon="user.svg" text="Perfil de Utilizador"/>
+    </DrawerSection>
+    <DrawerDivider/>
+    <DrawerFooter><DrawerItem icon="logout.svg" text="Terminar Sessão" onClick="logout"/></DrawerFooter>
+  </Drawer>
+
+  <Slot name="content">
+    <Scroll>
+      <Column gap="16" padding="16">
+        <Row gap="12">
+          <Card id="cardStats1"><Text heading="true" value="Total de Widgets"/><Text value="47 Componentes"/></Card>
+          <Card id="cardStats2"><Text heading="true" value="Plataforma"/><Text value="Android + C++ SceneGraph"/></Card>
+        </Row>
+        <Button onClick="goToTasks">Ir para Tarefas</Button>
+      </Column>
+    </Scroll>
+  </Slot>
+
+  <NavBar>
+    <NavItem route="dashboard" icon="home.svg" text="Início"/>
+    <NavItem route="tasks" icon="tasks.svg" text="Tarefas"/>
+    <NavItem route="form" icon="form.svg" text="Form"/>
+    <NavItem route="profile" icon="user.svg" text="Perfil"/>
+  </NavBar>
+
+  <FloatActionButton icon="plus.svg" text="Novo" onClick="openNewAction" position="bottom-end"/>
+</Screen>`,
+    },
+    tasks: {
+      label: 'tasks.xml',
+      file: 'examples/login-slice/src/main/res/kairo/tasks.xml',
+      code: `<Screen id="tasks" target="dev.kairo.examples.login.TasksScreen">
+  <TopBar>
+    <TopBarLeading><TopBarBack onClick="goBack"/></TopBarLeading>
+    <TopBarCenter><TopBarTitle text="Tarefas e Listas" subtitle="Reconciliação O(N)"/></TopBarCenter>
+    <TopBarTrailing><TopBarAction icon="trash.svg" onClick="clearAll"/></TopBarTrailing>
+  </TopBar>
+
+  <Slot name="content">
+    <Column gap="12" padding="16">
+      <Row gap="8">
+        <Input id="taskInput" placeholder="Nova tarefa..." value="{taskInputText}" onChange="onTaskInputChanged"/>
+        <Button id="btnAddTask" onClick="addTask">Adicionar</Button>
+      </Row>
+      <List id="tasksList" items="{tasks}" key="id">
+        <Item for="{tasks}" key="{item.id}">
+          <Card>
+            <Row align="center" gap="12">
+              <Checkbox checked="{item.done}" onChange="toggleTask"/>
+              <Text value="{item.title}"/>
+              <Button onClick="deleteTask">Apagar</Button>
+            </Row>
+          </Card>
+        </Item>
+      </List>
+    </Column>
+  </Slot>
+
+  <NavBar>...</NavBar>
+  <FloatActionButton icon="plus.svg" text="Adicionar" onClick="addTask" position="bottom-end"/>
+</Screen>`,
+    },
+    form: {
+      label: 'form.xml',
+      file: 'examples/login-slice/src/main/res/kairo/form.xml',
+      code: `<Screen id="form" target="dev.kairo.examples.login.AppFormScreen">
+  <TopBar>
+    <TopBarLeading><TopBarBack onClick="goBack"/></TopBarLeading>
+    <TopBarCenter><TopBarTitle text="Formulário e Validação" subtitle="Form & FormField"/></TopBarCenter>
+  </TopBar>
+
+  <Slot name="content">
+    <Scroll>
+      <Column gap="16" padding="16">
+        <Form id="registerForm" validateOn="submit">
+          <FormField name="fullName" label="Nome Completo">
+            <Input id="formName" value="{fullName}" onChange="onNameChanged"/>
+          </FormField>
+          <FormField name="category" label="Área de Especialização">
+            <Select id="formCategory" options="Arquitetura,Backend,Frontend,Mobile" value="{category}"/>
+          </FormField>
+          <FormField name="bio" label="Biografia">
+            <TextArea id="formBio" rows="3" value="{bio}"/>
+          </FormField>
+          <FormField name="notifications" label="Notificações">
+            <Switch id="formNotifications" checked="{notificationsEnabled}"/>
+          </FormField>
+          <FormField name="terms" label="Termos">
+            <Checkbox id="formTerms" checked="{termsAccepted}"/>
+          </FormField>
+          <Button onClick="submitForm">Enviar Formulário</Button>
+        </Form>
+      </Column>
+    </Scroll>
+  </Slot>
+</Screen>`,
+    },
+    profile: {
+      label: 'profile.xml',
+      file: 'examples/login-slice/src/main/res/kairo/profile.xml',
+      code: `<Screen id="profile" target="dev.kairo.examples.login.ProfileScreen">
+  <TopBar>
+    <TopBarLeading><TopBarBack onClick="goBack"/></TopBarLeading>
+    <TopBarCenter><TopBarTitle text="Perfil e Definições" subtitle="Dados de Sessão"/></TopBarCenter>
+  </TopBar>
+
+  <Slot name="content">
+    <Scroll>
+      <Column gap="16" padding="16">
+        <Card elevation="2">
+          <Row align="center" gap="16">
+            <Image src="images/kairo_emblem.png" alt="Avatar"/>
+            <Column gap="4">
+              <Text heading="true" value="Abílio DevMaster"/>
+              <Text value="Engenheiro de Software"/>
+              <DrawerBadge value="Sessão Ativa"/>
+            </Column>
+          </Row>
+          <Divider orientation="horizontal"/>
+          <Switch label="Diagnóstico Local" checked="true"/>
+          <Select options="Português,English,Español" value="Português"/>
+          <Button onClick="logout">Terminar Sessão</Button>
+        </Card>
+      </Column>
+    </Scroll>
+  </Slot>
+</Screen>`,
+    },
+    css: {
+      label: 'login.css',
+      file: 'examples/login-slice/src/main/res/kairo/login.css',
+      code: `Theme {
+  color.primary: #6366F1;
+  color.primaryPressed: #4338CA;
+  color.accent: #10B981;
+  color.surface: #09090B;
+  color.cardBg: #121217;
+  color.inputBg: #18181F;
+  color.text: #F4F4F5;
+  color.muted: #A1A1AA;
+  spacing.sm: 12px;
+  spacing.md: 16px;
+  radius.sm: 10px;
+}
+
+Screen { background: token(color.surface); color: token(color.text); }
+Card { background: token(color.cardBg); border-radius: token(radius.sm); padding: token(spacing.md); }
+Input { background: token(color.inputBg); color: token(color.text); border-radius: token(radius.sm); }
+Button { background: token(color.primary); color: #FFF; border-radius: token(radius.sm); }`,
+    },
+    activity: {
+      label: 'KairoLoginActivity.java',
+      file: 'examples/login-slice/src/main/java/dev/kairo/examples/login/android/KairoLoginActivity.java',
+      code: `ComponentRegistry registry = new ComponentRegistry();
+BasicComponents.registerAll(registry);
+InputComponents.registerAll(registry);
+FormController.registerAll(registry);
+KairoListDiff.registerAll(registry);
+Router.registerAll(registry);
+NavigationComponents.registerAll(registry);
+
+AndroidPlatformHost platformHost = new AndroidPlatformHost();
+mountedHost = platformHost.bootstrap(this, registry);
+
+runtime.registerXmlView("login.xml", readAsset("kairo/login.xml"));
+runtime.registerXmlView("dashboard.xml", readAsset("kairo/dashboard.xml"));
+runtime.registerXmlView("tasks.xml", readAsset("kairo/tasks.xml"));
+runtime.registerXmlView("form.xml", readAsset("kairo/form.xml"));
+runtime.registerXmlView("profile.xml", readAsset("kairo/profile.xml"));
+
+runtime.mountRoutes(readAsset("kairo/routes.xml"), stylesheet, viewport);`,
+    },
+  };
+
+  return (
+    <section className="py-16 lg:py-24 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Header */}
+        <div className="max-w-3xl mb-12">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-[#4F46E5] dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 mb-4">
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>App Completa Multi-Ecrãs · examples/login-slice</span>
+          </div>
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 text-balance">
+            Kairo Test Suite: Uma aplicação completa usando os 47 componentes.
+          </h2>
+          <p className="mt-3 text-base sm:text-lg text-zinc-600 dark:text-zinc-400 leading-relaxed text-balance">
+            Criada a partir da fatia de login, com navegação declarativa (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;Routes&gt;</code>),
+            barras contextuais (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;TopBar&gt;</code>, <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;NavBar&gt;</code>, <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;Drawer&gt;</code>),
+            ação flutuante (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;FloatActionButton&gt;</code>), formulário com validação e lista reativa com <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">StableKey</code>.
+          </p>
+        </div>
+
+        {/* Dual Layout: Live Interactive App + Declarative Code Inspector */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Column 1: Interactive Device Shell */}
+          <div className="lg:col-span-5 flex flex-col items-center">
+            <div className="w-full max-w-[380px] rounded-[36px] p-3 shadow-2xl bg-zinc-900 border-4 border-zinc-800 ring-1 ring-zinc-700/50">
+              {/* Notch / Speaker bar */}
+              <div className="flex items-center justify-between px-6 pt-1 pb-2">
+                <span className="text-[11px] font-semibold text-zinc-400">9:41</span>
+                <div className="w-20 h-4 bg-zinc-950 rounded-full flex items-center justify-center">
+                  <div className="w-2 h-2 rounded-full bg-zinc-800" />
+                </div>
+                <div className="flex items-center gap-1.5 text-zinc-400">
+                  <span className="text-[10px] font-semibold">5G</span>
+                  <div className="w-4 h-2 rounded-sm border border-zinc-500 bg-emerald-500" />
+                </div>
+              </div>
+
+              {/* Screen Body */}
+              <div className="relative w-full h-[620px] rounded-[26px] overflow-hidden bg-[#09090B] text-zinc-100 flex flex-col select-none">
+                {/* 1. LOGIN SCREEN */}
+                {currentRoute === 'login' && (
+                  <div className="flex-1 flex flex-col p-5 overflow-y-auto justify-between">
+                    <div className="space-y-4 pt-4">
+                      {/* Logo & Header */}
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center">
+                          <KairoMark className="w-6 h-6 text-indigo-400" />
+                        </div>
+                        <div>
+                          <h3 className="text-xl font-bold text-zinc-100">Kairo Suite</h3>
+                          <p className="text-xs text-zinc-400">Ambiente de Teste Multi-Ecrãs</p>
+                        </div>
+                      </div>
+
+                      <div className="h-px bg-zinc-800 my-2" />
+
+                      {/* Card Content */}
+                      <div className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-4 space-y-3.5">
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-zinc-300">Email Corporativo</label>
+                          <input
+                            type="email"
+                            value={loginEmail}
+                            onChange={(e) => setLoginEmail(e.target.value)}
+                            placeholder="utilizador@kairo.dev"
+                            className="w-full h-10 px-3 rounded-lg bg-[#18181F] border border-zinc-700/80 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-zinc-300">Palavra-passe</label>
+                          <input
+                            type="password"
+                            value={loginPassword}
+                            onChange={(e) => setLoginPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="w-full h-10 px-3 rounded-lg bg-[#18181F] border border-zinc-700/80 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
+                          />
+                        </div>
+
+                        {/* Checkbox and Switch */}
+                        <div className="flex items-center justify-between pt-1 text-xs">
+                          <label className="flex items-center gap-2 cursor-pointer text-zinc-300">
+                            <input
+                              type="checkbox"
+                              checked={rememberMe}
+                              onChange={(e) => setRememberMe(e.target.checked)}
+                              className="w-4 h-4 rounded text-indigo-600 accent-indigo-600"
+                            />
+                            <span>Lembrar sessão</span>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => setAppDarkMode(!appDarkMode)}
+                            className="flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200"
+                          >
+                            {appDarkMode ? <Moon className="w-3.5 h-3.5 text-indigo-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+                            <span>{appDarkMode ? 'Escuro' : 'Claro'}</span>
+                          </button>
+                        </div>
+
+                        {/* Select environment */}
+                        <div className="space-y-1 pt-1">
+                          <label className="text-[11px] font-medium text-zinc-400">Ambiente de Execução</label>
+                          <select
+                            value={loginEnv}
+                            onChange={(e) => setLoginEnv(e.target.value)}
+                            className="w-full h-9 px-2.5 rounded-lg bg-[#18181F] border border-zinc-700/80 text-xs text-zinc-200 focus:outline-none"
+                          >
+                            <option value="Produção">Produção (Live NDK)</option>
+                            <option value="Homologação">Homologação (FakeRenderer)</option>
+                            <option value="Localhost">Localhost (Android ART)</option>
+                          </select>
+                        </div>
+
+                        {/* Progress */}
+                        <div className="space-y-1 pt-1">
+                          <div className="flex justify-between text-[10px] text-zinc-400">
+                            <span>Sincronização do Grafo</span>
+                            <span>100%</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                            <div className="h-full bg-indigo-500 rounded-full w-full" />
+                          </div>
+                        </div>
+
+                        {loginFeedback && (
+                          <p className="text-xs text-rose-400 font-medium">{loginFeedback}</p>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleLoginSubmit()}
+                          disabled={isAuthenticating}
+                          className="w-full h-10 mt-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                          {isAuthenticating ? (
+                            <span>A autenticar na JVM...</span>
+                          ) : (
+                            <>
+                              <span>Entrar no Sistema</span>
+                              <ChevronRight className="w-4 h-4" />
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="text-center py-2 text-[10px] text-zinc-500">
+                      Kairo Framework v0.1 · 47 Widgets Registados
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. AUTHENTICATED MULTI-SCREEN SHELL */}
+                {currentRoute !== 'login' && (
+                  <div className="flex-1 flex flex-col relative overflow-hidden">
+                    {/* TOPBAR */}
+                    <header className="h-14 px-3.5 border-b border-zinc-800 bg-[#101014] flex items-center justify-between shrink-0 z-20">
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setDrawerOpen(true)}
+                          className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                          aria-label="Abrir gaveta"
+                        >
+                          <Menu className="w-4 h-4" />
+                        </button>
+                        {currentRoute !== 'dashboard' && (
+                          <button
+                            type="button"
+                            onClick={() => setCurrentRoute('dashboard')}
+                            className="p-1 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                            aria-label="Voltar"
+                          >
+                            <ArrowLeft className="w-4 h-4" />
+                          </button>
+                        )}
+                        <div>
+                          <h4 className="text-xs font-semibold text-zinc-100 leading-tight">
+                            {currentRoute === 'dashboard' && 'Painel Geral'}
+                            {currentRoute === 'tasks' && 'Tarefas & List Diff'}
+                            {currentRoute === 'form' && 'Formulário & Validação'}
+                            {currentRoute === 'profile' && 'Perfil de Utilizador'}
+                          </h4>
+                          <p className="text-[10px] text-zinc-400 leading-none">
+                            {currentRoute === 'dashboard' && 'Visão Executiva'}
+                            {currentRoute === 'tasks' && `${tasks.length} itens com StableKey`}
+                            {currentRoute === 'form' && 'Campos tipados'}
+                            {currentRoute === 'profile' && 'Sessão Ativa'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setNotifCount(0)}
+                          className="relative p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                        >
+                          <Bell className="w-4 h-4" />
+                          {notifCount > 0 && (
+                            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-indigo-500" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentRoute('profile')}
+                          className="w-7 h-7 rounded-full bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-[10px] font-bold text-indigo-300"
+                        >
+                          AD
+                        </button>
+                      </div>
+                    </header>
+
+                    {/* DRAWER OVERLAY */}
+                    {drawerOpen && (
+                      <div className="absolute inset-0 z-30 flex">
+                        <div
+                          className="absolute inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+                          onClick={() => setDrawerOpen(false)}
+                        />
+                        <div className="relative w-64 h-full bg-[#121217] border-r border-zinc-800 p-4 flex flex-col justify-between shadow-2xl">
+                          <div>
+                            {/* Drawer Header */}
+                            <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-full bg-indigo-600 flex items-center justify-center text-xs font-bold text-white">
+                                  AD
+                                </div>
+                                <div>
+                                  <div className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
+                                    <span>Abílio Master</span>
+                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-400">PRO</span>
+                                  </div>
+                                  <p className="text-[10px] text-zinc-400">abilio@kairo.dev</p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setDrawerOpen(false)}
+                                className="p-1 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+
+                            {/* Drawer Navigation Items */}
+                            <div className="py-4 space-y-1">
+                              <p className="px-2 text-[10px] font-medium text-zinc-500 uppercase tracking-wider mb-2">Módulos</p>
+                              {[
+                                { id: 'dashboard', label: 'Painel Geral', icon: Home },
+                                { id: 'tasks', label: 'Tarefas e Listas', icon: ListTodo },
+                                { id: 'form', label: 'Formulário & Validação', icon: FileText },
+                                { id: 'profile', label: 'Perfil e Definições', icon: User },
+                              ].map((item) => {
+                                const Icon = item.icon;
+                                const active = currentRoute === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setCurrentRoute(item.id as RouteName);
+                                      setDrawerOpen(false);
+                                    }}
+                                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
+                                        : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
+                                    }`}
+                                  >
+                                    <Icon className="w-4 h-4" />
+                                    <span>{item.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Drawer Footer */}
+                          <div className="pt-4 border-t border-zinc-800">
+                            <button
+                              type="button"
+                              onClick={handleLogout}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-rose-400 hover:bg-rose-950/30 transition-colors cursor-pointer"
+                            >
+                              <LogOut className="w-4 h-4" />
+                              <span>Terminar Sessão</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* CONTENT SLOT */}
+                    <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-20">
+                      {/* SCREEN: DASHBOARD */}
+                      {currentRoute === 'dashboard' && (
+                        <div className="space-y-4">
+                          {/* Banner Box */}
+                          <div className="p-3.5 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border border-indigo-800/40">
+                            <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold mb-1">
+                              <ShieldCheck className="w-4 h-4" />
+                              <span>Grafo de Cena Ativo</span>
+                            </div>
+                            <p className="text-xs text-zinc-300">
+                              47 widgets sincronizados via IR sem reconciliações desnecessárias.
+                            </p>
+                          </div>
+
+                          {/* Metric Cards */}
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-3.5 space-y-1.5">
+                              <span className="text-[11px] text-zinc-400">Total Widgets</span>
+                              <div className="text-lg font-bold text-zinc-100">47 Ativos</div>
+                              <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+                                <div className="h-full bg-emerald-500 w-full" />
+                              </div>
+                            </div>
+                            <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-3.5 space-y-1.5">
+                              <span className="text-[11px] text-zinc-400">Tarefas Pendentes</span>
+                              <div className="text-lg font-bold text-indigo-400">{tasks.filter((t) => !t.done).length} de {tasks.length}</div>
+                              <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+                                <div className="h-full bg-indigo-500" style={{ width: `${(tasks.filter((t) => t.done).length / (tasks.length || 1)) * 100}%` }} />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Quick Actions */}
+                          <div className="space-y-2">
+                            <h5 className="text-xs font-semibold text-zinc-300">Ações Rápidas</h5>
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setCurrentRoute('tasks')}
+                                className="p-3 rounded-xl bg-[#121217] border border-zinc-800 hover:border-zinc-700 text-left transition-colors cursor-pointer"
+                              >
+                                <ListTodo className="w-4 h-4 text-indigo-400 mb-1" />
+                                <div className="text-xs font-medium text-zinc-200">Ver Tarefas</div>
+                                <div className="text-[10px] text-zinc-500">List diff O(N)</div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCurrentRoute('form')}
+                                className="p-3 rounded-xl bg-[#121217] border border-zinc-800 hover:border-zinc-700 text-left transition-colors cursor-pointer"
+                              >
+                                <FileText className="w-4 h-4 text-purple-400 mb-1" />
+                                <div className="text-xs font-medium text-zinc-200">Formulário</div>
+                                <div className="text-[10px] text-zinc-500">Campos validados</div>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Progress section */}
+                          <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-3.5 space-y-2">
+                            <div className="flex items-center justify-between text-xs font-medium">
+                              <span className="text-zinc-300">Conformidade Arquitetural</span>
+                              <span className="text-emerald-400 font-semibold">100% Neutro</span>
+                            </div>
+                            <p className="text-[11px] text-zinc-400">
+                              Zero dependências de <code className="text-[10px] font-mono text-zinc-300">android.*</code> ou UI nos 47 módulos do core.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* SCREEN: TASKS (List diff) */}
+                      {currentRoute === 'tasks' && (
+                        <div className="space-y-3.5">
+                          {/* Input row */}
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newTaskInput}
+                              onChange={(e) => setNewTaskInput(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && handleAddTask()}
+                              placeholder="Nova tarefa com StableKey..."
+                              className="flex-1 h-9 px-3 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddTask}
+                              className="px-3 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Adicionar</span>
+                            </button>
+                          </div>
+
+                          {/* List of items */}
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                              <span>Itens ({tasks.length})</span>
+                              {tasks.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={handleClearTasks}
+                                  className="text-rose-400 hover:text-rose-300 cursor-pointer"
+                                >
+                                  Limpar tudo
+                                </button>
+                              )}
+                            </div>
+
+                            {tasks.length === 0 ? (
+                              <div className="py-8 text-center text-xs text-zinc-500 bg-[#121217] rounded-xl border border-dashed border-zinc-800">
+                                Nenhuma tarefa registada. Use o botão abaixo para criar.
+                              </div>
+                            ) : (
+                              tasks.map((task) => (
+                                <div
+                                  key={task.id}
+                                  className="flex items-center justify-between p-3 rounded-xl bg-[#121217] border border-zinc-800/80 hover:border-zinc-700 transition-colors"
+                                >
+                                  <label className="flex items-center gap-2.5 flex-1 cursor-pointer mr-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={task.done}
+                                      onChange={() => handleToggleTask(task.id)}
+                                      className="w-4 h-4 rounded text-indigo-600 accent-indigo-600 cursor-pointer"
+                                    />
+                                    <span className={`text-xs ${task.done ? 'line-through text-zinc-500' : 'text-zinc-200'}`}>
+                                      {task.title}
+                                    </span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTask(task.id)}
+                                    className="text-zinc-500 hover:text-rose-400 p-1 cursor-pointer"
+                                    aria-label="Apagar tarefa"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* SCREEN: FORM & VALIDATION */}
+                      {currentRoute === 'form' && (
+                        <form onSubmit={handleFormSubmit} className="space-y-3.5">
+                          <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-4 space-y-3">
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-medium text-zinc-300">Nome Completo</label>
+                              <input
+                                type="text"
+                                value={formName}
+                                onChange={(e) => setFormName(e.target.value)}
+                                className="w-full h-9 px-3 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-medium text-zinc-300">Email de Contacto</label>
+                              <input
+                                type="email"
+                                value={formEmail}
+                                onChange={(e) => setFormEmail(e.target.value)}
+                                className="w-full h-9 px-3 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-medium text-zinc-300">Área de Especialização</label>
+                              <select
+                                value={formCategory}
+                                onChange={(e) => setFormCategory(e.target.value)}
+                                className="w-full h-9 px-2.5 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-200 focus:outline-none"
+                              >
+                                <option value="Arquitetura">Arquitetura de Software</option>
+                                <option value="Backend">Backend & Grafo Reativo</option>
+                                <option value="Frontend">Frontend & SceneGraph</option>
+                                <option value="Mobile">Mobile NDK & Android</option>
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-medium text-zinc-300">Biografia / Notas</label>
+                              <textarea
+                                rows={3}
+                                value={formBio}
+                                onChange={(e) => setFormBio(e.target.value)}
+                                className="w-full p-2.5 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
+                              />
+                            </div>
+
+                            <div className="pt-1 flex items-center justify-between text-xs">
+                              <span className="text-zinc-300">Alertas por Notificação</span>
+                              <button
+                                type="button"
+                                onClick={() => setFormNotifications(!formNotifications)}
+                                className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer ${
+                                  formNotifications ? 'bg-indigo-600' : 'bg-zinc-700'
+                                }`}
+                              >
+                                <div className={`w-4 h-4 rounded-full bg-white transition-transform ${formNotifications ? 'translate-x-4' : 'translate-x-0'}`} />
+                              </button>
+                            </div>
+
+                            <label className="flex items-center gap-2 pt-1 text-xs text-zinc-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={formTerms}
+                                onChange={(e) => setFormTerms(e.target.checked)}
+                                className="w-4 h-4 rounded text-indigo-600 accent-indigo-600"
+                              />
+                              <span>Aceito os termos de conformidade</span>
+                            </label>
+
+                            {formStatus && (
+                              <p className="text-xs text-emerald-400 font-medium pt-1">{formStatus}</p>
+                            )}
+
+                            <button
+                              type="submit"
+                              className="w-full h-9 mt-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Submeter Formulário</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* SCREEN: PROFILE & SETTINGS */}
+                      {currentRoute === 'profile' && (
+                        <div className="space-y-4">
+                          <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-4 space-y-3.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-12 h-12 rounded-full bg-indigo-600 flex items-center justify-center text-sm font-bold text-white">
+                                AD
+                              </div>
+                              <div>
+                                <h4 className="text-sm font-bold text-zinc-100">Abílio DevMaster</h4>
+                                <p className="text-xs text-zinc-400">Engenheiro de Software</p>
+                                <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                  <span>Sessão Verificada</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="h-px bg-zinc-800" />
+
+                            <div className="space-y-3 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="text-zinc-300">Diagnóstico em Memória</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setProfileTelemetry(!profileTelemetry)}
+                                  className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer ${
+                                    profileTelemetry ? 'bg-indigo-600' : 'bg-zinc-700'
+                                  }`}
+                                >
+                                  <div className={`w-4 h-4 rounded-full bg-white transition-transform ${profileTelemetry ? 'translate-x-4' : 'translate-x-0'}`} />
+                                </button>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-medium text-zinc-400">Idioma da Interface</label>
+                                <select
+                                  value={profileLang}
+                                  onChange={(e) => setProfileLang(e.target.value)}
+                                  className="w-full h-8 px-2.5 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-200 focus:outline-none"
+                                >
+                                  <option value="Português">Português</option>
+                                  <option value="English">English</option>
+                                  <option value="Español">Español</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="pt-2">
+                              <button
+                                type="button"
+                                onClick={handleLogout}
+                                className="w-full h-9 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-950/20 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                              >
+                                <LogOut className="w-3.5 h-3.5" />
+                                <span>Terminar Sessão</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* FLOAT ACTION BUTTON (FAB) */}
+                    <div className="absolute bottom-16 right-4 z-20">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (currentRoute === 'dashboard') setCurrentRoute('tasks');
+                          else if (currentRoute === 'tasks') handleAddTask();
+                          else if (currentRoute === 'form') setFormStatus('Ação rápida de validação acionada.');
+                          else setCurrentRoute('dashboard');
+                        }}
+                        className="w-11 h-11 rounded-full bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer ring-2 ring-indigo-400/30"
+                        title="FloatActionButton do Kairo"
+                      >
+                        <Plus className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    {/* NAVBAR */}
+                    <nav className="h-14 px-2 border-t border-zinc-800 bg-[#101014] flex items-center justify-around shrink-0 z-20">
+                      {[
+                        { id: 'dashboard', label: 'Início', icon: Home },
+                        { id: 'tasks', label: 'Tarefas', icon: ListTodo },
+                        { id: 'form', label: 'Form', icon: FileText },
+                        { id: 'profile', label: 'Perfil', icon: User },
+                      ].map((tab) => {
+                        const Icon = tab.icon;
+                        const active = currentRoute === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setCurrentRoute(tab.id as RouteName)}
+                            className={`flex flex-col items-center justify-center gap-0.5 flex-1 h-full cursor-pointer transition-colors ${
+                              active ? 'text-indigo-400 font-semibold' : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                            <span className="text-[10px]">{tab.label}</span>
+                          </button>
+                        );
+                      })}
+                    </nav>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 text-center">
+              Interaja diretamente: clique nos ecrãs, abra a gaveta lateral, adicione tarefas e envie formulários.
+            </p>
+          </div>
+
+          {/* Column 2: Code & Architecture Inspector */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Code className="w-4 h-4 text-indigo-500" />
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Arquitetura Declarativa & XML dos 47 Widgets
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                {codeSnippets[activeCodeTab].file}
+              </span>
+            </div>
+
+            {/* Code Tabs */}
+            <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-[#121217] border border-zinc-200 dark:border-zinc-800">
+              {Object.entries(codeSnippets).map(([key, item]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveCodeTab(key as any)}
+                  className={`px-3 py-1.5 text-xs font-mono rounded-lg transition-colors cursor-pointer ${
+                    activeCodeTab === key
+                      ? 'bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-bold shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Code Box */}
+            <div className="relative rounded-2xl bg-[#09090B] border border-zinc-800 overflow-hidden shadow-xl">
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-900/60">
+                <div className="flex items-center gap-2">
+                  <div className="w-2.5 h-2.5 rounded-full bg-red-500/80" />
+                  <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/80" />
+                  <div className="w-2.5 h-2.5 rounded-full bg-green-500/80" />
+                  <span className="ml-2 text-xs font-mono text-zinc-400">{codeSnippets[activeCodeTab].label}</span>
+                </div>
+                <div className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Validado pelo SemanticIRValidator</span>
+                </div>
+              </div>
+
+              <pre className="p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed max-h-[460px]">
+                <code>{codeSnippets[activeCodeTab].code}</code>
+              </pre>
+            </div>
+
+            {/* Summary bullet points */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121217]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
+                  <Layers className="w-4 h-4 text-indigo-500" />
+                  <span>Navegação Desacoplada</span>
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                  Transições <code className="text-[11px] font-mono">fade</code> e <code className="text-[11px] font-mono">slide</code> orquestradas pelo <code className="text-[11px] font-mono">Router</code> sem dependências visuais no código Java.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121217]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
+                  <Check className="w-4 h-4 text-emerald-500" />
+                  <span>Reconciliação e StableKey</span>
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                  O componente <code className="text-[11px] font-mono">&lt;List&gt;</code> sincroniza adições e remoções emitindo apenas mutações pontuais para a camada Android.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

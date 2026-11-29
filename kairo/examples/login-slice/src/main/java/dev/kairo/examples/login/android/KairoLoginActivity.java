@@ -10,10 +10,13 @@ import android.widget.TextView;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.components.input.InputComponents;
+import dev.kairo.components.form.FormController;
+import dev.kairo.components.list.KairoListDiff;
+import dev.kairo.components.navigation.NavigationComponents;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
-import dev.kairo.examples.login.LoginView;
 import dev.kairo.layout.LayoutConstraints;
+import dev.kairo.navigation.Router;
 import dev.kairo.platform.android.AndroidPlatformHost;
 import dev.kairo.renderer.android.AndroidRenderer;
 import dev.kairo.runtime.KairoRuntime;
@@ -29,7 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Thin Android Activity host for Kairo's declarative Sign-In app.
+ * Thin Android Activity host for Kairo's declarative multi-screen app.
  */
 public final class KairoLoginActivity extends Activity {
     private AndroidPlatformHost.MountedHost mountedHost;
@@ -43,6 +46,10 @@ public final class KairoLoginActivity extends Activity {
             ComponentRegistry registry = new ComponentRegistry();
             BasicComponents.registerAll(registry);
             InputComponents.registerAll(registry);
+            FormController.registerAll(registry);
+            KairoListDiff.registerAll(registry);
+            Router.registerAll(registry);
+            NavigationComponents.registerAll(registry);
 
             AndroidPlatformHost platformHost = new AndroidPlatformHost();
             mountedHost = platformHost.bootstrap(this, registry);
@@ -56,13 +63,20 @@ public final class KairoLoginActivity extends Activity {
             insetHost.setFitsSystemWindows(true);
             insetHost.setBackgroundColor(0xFF09090B);
 
-            String xml = readAsset("kairo/login.xml");
+            String routesXml = readAsset("kairo/routes.xml");
+            String loginXml = readAsset("kairo/login.xml");
+            String dashboardXml = readAsset("kairo/dashboard.xml");
+            String tasksXml = readAsset("kairo/tasks.xml");
+            String formXml = readAsset("kairo/form.xml");
+            String profileXml = readAsset("kairo/profile.xml");
             String css = readAsset("kairo/login.css");
 
-            var doc = new KairoXmlParser().parseDocument("login.xml", xml);
-            if (doc.diagnostics().hasErrors()) {
-                throw new IllegalStateException("Login XML errors: " + doc.diagnostics().all());
-            }
+            runtime.registerXmlView("login.xml", loginXml);
+            runtime.registerXmlView("dashboard.xml", dashboardXml);
+            runtime.registerXmlView("tasks.xml", tasksXml);
+            runtime.registerXmlView("form.xml", formXml);
+            runtime.registerXmlView("profile.xml", profileXml);
+
             CssStylesheet stylesheet = new KairoCssParser().parse(css);
 
             DisplayMetrics metrics = getResources().getDisplayMetrics();
@@ -74,9 +88,8 @@ public final class KairoLoginActivity extends Activity {
 
             runtime.updateTheme(buildScaledSpacingTokens(density));
 
-            LoginView view = new LoginView();
             LayoutConstraints viewport = LayoutConstraints.fixed(width, height);
-            runtime.mountValidated(doc, stylesheet, view, viewport);
+            runtime.mountRoutes(routesXml, stylesheet, viewport);
 
             insetHost.addView(rootHost, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,

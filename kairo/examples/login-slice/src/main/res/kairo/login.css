@@ -3,30 +3,74 @@ Theme {
   color.primaryPressed: #4338CA;
   color.accent: #10B981;
   color.surface: #09090B;
+  color.cardBg: #121217;
   color.inputBg: #18181F;
   color.text: #F4F4F5;
   color.muted: #A1A1AA;
   color.borderStrong: #3F3F52;
+  color.borderSubtle: #27272A;
+  color.danger: #EF4444;
+  spacing.xs: 6px;
   spacing.sm: 12px;
   spacing.md: 16px;
   spacing.lg: 24px;
+  radius.xs: 6px;
   radius.sm: 10px;
+  radius.md: 14px;
   border.thin: 1px;
 }
 
-Screen.login-page {
+Screen {
   background: token(color.surface);
   color: token(color.text);
 }
 
+Screen.login-page {
+  background: token(color.surface);
+}
+
+Screen.dashboard-page {
+  background: token(color.surface);
+}
+
+Screen.tasks-page {
+  background: token(color.surface);
+}
+
+Screen.form-page {
+  background: token(color.surface);
+}
+
+Screen.profile-page {
+  background: token(color.surface);
+}
+
 Column.screen {
+  padding: token(spacing.md);
+  gap: token(spacing.md);
+}
+
+Card {
+  background: token(color.cardBg);
+  border-color: token(color.borderSubtle);
+  border-width: token(border.thin);
+  border-radius: token(radius.md);
+  padding: token(spacing.md);
+  gap: token(spacing.sm);
+}
+
+Card.login-card {
   padding: token(spacing.lg);
   gap: token(spacing.md);
 }
 
+Row.logo-row {
+  padding-bottom: token(spacing.xs);
+}
+
 Text.title {
   color: token(color.text);
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
 }
 
@@ -35,7 +79,7 @@ Text.subtitle {
   font-size: 14px;
 }
 
-Input.field {
+Input.field, Input {
   background: token(color.inputBg);
   color: token(color.text);
   border-color: token(color.borderStrong);
@@ -45,8 +89,28 @@ Input.field {
   font-size: 15px;
 }
 
-Input.field:focused {
+Input:focused, TextArea:focused {
   border-color: token(color.primary);
+}
+
+TextArea {
+  background: token(color.inputBg);
+  color: token(color.text);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  font-size: 15px;
+}
+
+Select {
+  background: token(color.inputBg);
+  color: token(color.text);
+  border-color: token(color.borderStrong);
+  border-width: token(border.thin);
+  border-radius: token(radius.sm);
+  padding: token(spacing.sm) token(spacing.md);
+  font-size: 15px;
 }
 
 Text.feedback {
@@ -55,19 +119,55 @@ Text.feedback {
   font-weight: 600;
 }
 
-Button.primary-btn {
+Button, Button.primary-btn {
   background: token(color.primary);
   color: #FFFFFF;
   border-radius: token(radius.sm);
   padding: token(spacing.sm) token(spacing.md);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
-Button.primary-btn:pressed {
+Button:pressed {
   background: token(color.primaryPressed);
 }
 
-Button.primary-btn:disabled {
+Button:disabled {
   opacity: 0.45;
+}
+
+Divider {
+  border-color: token(color.borderSubtle);
+  border-width: token(border.thin);
+}
+
+Progress {
+  color: token(color.primary);
+  border-radius: token(radius.xs);
+}
+
+/* Navigation components styles */
+Row.topbar {
+  background: #101014;
+  border-color: token(color.borderSubtle);
+  padding: token(spacing.sm) token(spacing.md);
+}
+
+Row.navbar {
+  background: #101014;
+  border-color: token(color.borderSubtle);
+  padding: token(spacing.xs) token(spacing.sm);
+}
+
+Column.drawer {
+  background: #101014;
+  border-color: token(color.borderSubtle);
+  padding: token(spacing.md);
+}
+
+Button.fab-pos-bottom-end {
+  background: token(color.primary);
+  border-radius: 9999px;
+  padding: token(spacing.md);
+  font-weight: 700;
 }

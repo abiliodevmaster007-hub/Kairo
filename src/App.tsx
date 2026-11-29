@@ -13,8 +13,9 @@ import { WhyAndAudienceSection } from './components/WhyAndAudienceSection';
 import { WaitlistSection, type WaitlistSubmission } from './components/WaitlistSection';
 import { FrameworkExplorerSection } from './components/FrameworkExplorerSection';
 import { GalleryPreviewSection } from './components/GalleryPreviewSection';
+import { CompleteAppPreviewSection } from './components/CompleteAppPreviewSection';
 
-type AppView = 'overview' | 'framework' | 'gallery';
+type AppView = 'app-suite' | 'overview' | 'framework' | 'gallery';
 
 const STORAGE_KEY = 'kairo_waitlist_v01';
 const THEME_KEY = 'kairo-theme';
@@ -28,7 +29,7 @@ export default function App() {
     }
   });
 
-  const [activeView, setActiveView] = useState<AppView>('overview');
+  const [activeView, setActiveView] = useState<AppView>('app-suite');
   const [heroFormOpen, setHeroFormOpen] = useState(false);
   const [heroEmail, setHeroEmail] = useState('');
   const [heroProject, setHeroProject] = useState('');
@@ -146,6 +147,7 @@ export default function App() {
                 >
                   {(
                     [
+                      { id: 'app-suite', label: 'App Completa (Multi-Ecrãs)' },
                       { id: 'overview', label: 'Visão Geral' },
                       { id: 'framework', label: 'Framework (12 Etapas)' },
                       { id: 'gallery', label: 'Kairo Gallery' },
@@ -327,6 +329,8 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        {activeView === 'app-suite' && <CompleteAppPreviewSection />}
 
         {activeView === 'overview' && (
           <>

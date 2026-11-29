@@ -54,6 +54,12 @@ public final class LoginView extends KairoScreen {
         loading = true;
         authenticated = true;
         message = "Sessão pronta para " + trimmedEmail;
+
+        try {
+            navigate().replace("dashboard");
+        } catch (IllegalStateException ignored) {
+            // NavigationController not attached when mounted in single-view test
+        }
     }
 
     public boolean isAuthenticated() {

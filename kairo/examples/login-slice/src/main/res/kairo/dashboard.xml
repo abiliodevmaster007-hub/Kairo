@@ -1,0 +1,71 @@
+<Screen id="dashboard" target="dev.kairo.examples.login.DashboardScreen" class="dashboard-page">
+  <TopBar>
+    <TopBarLeading>
+      <TopBarLogo src="images/kairo_emblem.png"/>
+    </TopBarLeading>
+    <TopBarCenter>
+      <TopBarTitle text="Painel Principal" subtitle="Sistema de Testes Integrado"/>
+    </TopBarCenter>
+    <TopBarTrailing>
+      <TopBarAction id="dashNotify" icon="bell.svg" onClick="openNotifications"/>
+    </TopBarTrailing>
+  </TopBar>
+
+  <Drawer open="false">
+    <DrawerHeader>
+      <Text id="drawerUser" value="Utilizador Kairo"/>
+      <DrawerBadge value="Pro"/>
+    </DrawerHeader>
+    <DrawerSection title="Módulos">
+      <DrawerItem id="drawerItemDash" route="dashboard" icon="home.svg" text="Painel Geral"/>
+      <DrawerItem id="drawerItemTasks" route="tasks" icon="tasks.svg" text="Tarefas e Listas"/>
+      <DrawerItem id="drawerItemForm" route="form" icon="form.svg" text="Formulário e Validação"/>
+      <DrawerItem id="drawerItemProfile" route="profile" icon="user.svg" text="Perfil de Utilizador"/>
+    </DrawerSection>
+    <DrawerDivider/>
+    <DrawerFooter>
+      <DrawerItem id="drawerLogout" icon="logout.svg" text="Terminar Sessão" onClick="logout"/>
+    </DrawerFooter>
+  </Drawer>
+
+  <Slot name="content">
+    <Scroll>
+      <Column class="screen" gap="16" padding="16">
+        <Row gap="12">
+          <Card id="cardStats1" elevation="2">
+            <Text heading="true" value="Total de Widgets"/>
+            <Text id="widgetCountText" value="47 Componentes"/>
+            <Progress value="1.0" max="1.0" indeterminate="false"/>
+          </Card>
+          <Card id="cardStats2" elevation="2">
+            <Text heading="true" value="Estado da Plataforma"/>
+            <Text value="Android + SceneGraph C++"/>
+            <Progress value="0.95" max="1.0" indeterminate="false"/>
+          </Card>
+        </Row>
+
+        <Divider orientation="horizontal"/>
+
+        <Stack>
+          <Box padding="16">
+            <Text id="dashBannerText" value="Acesso rápido a todas as áreas do framework Kairo"/>
+          </Box>
+        </Stack>
+
+        <Row gap="12">
+          <Button id="btnOpenTasks" onClick="goToTasks">Ir para Tarefas</Button>
+          <Button id="btnOpenForm" onClick="goToForm">Preencher Formulário</Button>
+        </Row>
+      </Column>
+    </Scroll>
+  </Slot>
+
+  <NavBar>
+    <NavItem id="navDash" route="dashboard" icon="home.svg" text="Início"/>
+    <NavItem id="navTasks" route="tasks" icon="tasks.svg" text="Tarefas"/>
+    <NavItem id="navForm" route="form" icon="form.svg" text="Form"/>
+    <NavItem id="navProfile" route="profile" icon="user.svg" text="Perfil"/>
+  </NavBar>
+
+  <FloatActionButton id="dashFab" icon="plus.svg" text="Novo" onClick="openNewAction" position="bottom-end"/>
+</Screen>

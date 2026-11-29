@@ -6,6 +6,7 @@ dependencies {
     testImplementation(project(":libraries:kairo-components-form"))
     testImplementation(project(":libraries:kairo-components-list"))
     testImplementation(project(":libraries:kairo-navigation"))
+    testImplementation(project(":libraries:kairo-components-navigation"))
     testImplementation(project(":libraries:kairo-inspector"))
     testImplementation(project(":libraries:kairo-testkit"))
     testImplementation(project(":examples:login-slice"))

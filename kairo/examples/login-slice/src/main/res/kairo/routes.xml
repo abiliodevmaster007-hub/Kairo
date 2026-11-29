@@ -1,0 +1,7 @@
+<Routes initial="login">
+    <Route name="login" view="login.xml" history="false" transition="fade"/>
+    <Route name="dashboard" view="dashboard.xml" transition="fade"/>
+    <Route name="tasks" view="tasks.xml" transition="slide"/>
+    <Route name="form" view="form.xml" transition="slide"/>
+    <Route name="profile" view="profile.xml" transition="slide"/>
+</Routes>
