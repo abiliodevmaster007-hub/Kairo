@@ -127,9 +127,9 @@ final class NavigationControllerTest {
     @Test
     void navigationArgsValidatesPairsAndTypedAccessors() {
         NavigationArgs args = NavigationArgs.builder()
-                .put("id", "42")
-                .put("active", "true")
-                .put("ratio", 1.75)
+                .set("id", "42")
+                .set("active", "true")
+                .set("ratio", 1.75)
                 .build();
 
         assertThat(args.getInt("id")).isEqualTo(42);
