@@ -1060,14 +1060,24 @@ public final class KairoRuntime {
 
     private void onUiStateSyncPulse() {
         syncUiStateSnapshotsIntoDirtySources();
-        if (!dirtySources.isEmpty()) {
-            recompute();
-        }
+        scheduleCoalescedRecompute();
     }
 
     private void onSourceMutated(ReactiveSource source) {
         dirtySources.add(source);
-        recompute();
+        scheduleCoalescedRecompute();
+    }
+
+    private void scheduleCoalescedRecompute() {
+        State.schedulePostFlush(this, this::recomputeIfDirty);
+    }
+
+    private void recomputeIfDirty() {
+        if (!dirtySources.isEmpty()
+                && lifecycleScope.isMounted()
+                && (runtimeState == RuntimeState.MOUNTED || runtimeState == RuntimeState.RECONCILING)) {
+            recompute();
+        }
     }
 
     private FrameBuildResult buildAndLayoutFrame() {

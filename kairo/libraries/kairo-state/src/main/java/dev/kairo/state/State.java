@@ -35,6 +35,7 @@ public final class State<T> implements ReactiveSource {
         final Map<Object, Runnable> coalescedCallbacks = new LinkedHashMap<>();
         final Map<ObservableList<?>, List<ObservableList.Mutation<?>>> pendingListMutations = new LinkedHashMap<>();
         final Map<Derived<?>, Integer> derivedFlushCounts = new IdentityHashMap<>();
+        final Map<Object, Runnable> postFlushHooks = new LinkedHashMap<>();
         boolean flushing;
 
         void scheduleDerived(Derived<?> derived) {
@@ -47,6 +48,10 @@ public final class State<T> implements ReactiveSource {
 
         void scheduleListMutation(ObservableList<?> list, ObservableList.Mutation<?> mutation) {
             pendingListMutations.computeIfAbsent(list, ignored -> new ArrayList<>()).add(mutation);
+        }
+
+        void schedulePostFlush(Object owner, Runnable hook) {
+            postFlushHooks.put(new ListenerKey(owner, owner), hook);
         }
     }
 
@@ -235,6 +240,18 @@ public final class State<T> implements ReactiveSource {
         }
     }
 
+    public static void schedulePostFlush(Object owner, Runnable hook) {
+        if (owner == null || hook == null) {
+            return;
+        }
+        TransactionBuffer tx = ACTIVE_TRANSACTION.get();
+        if (tx != null) {
+            tx.schedulePostFlush(owner, hook);
+            return;
+        }
+        hook.run();
+    }
+
     private static void flushTransaction(TransactionBuffer tx) {
         if (tx.flushing) return;
         tx.flushing = true;
@@ -243,7 +260,8 @@ public final class State<T> implements ReactiveSource {
             while (!tx.dirtyStates.isEmpty()
                     || !tx.dirtyDeriveds.isEmpty()
                     || !tx.coalescedCallbacks.isEmpty()
-                    || !tx.pendingListMutations.isEmpty()) {
+                    || !tx.pendingListMutations.isEmpty()
+                    || !tx.postFlushHooks.isEmpty()) {
                 if (++rounds > MAX_FLUSH_ROUNDS) {
                     throw new IllegalStateException("Reactive transaction exceeded maximum flush rounds (" + MAX_FLUSH_ROUNDS + "); check for cyclic state updates.");
                 }
@@ -285,6 +303,16 @@ public final class State<T> implements ReactiveSource {
                     }
                     for (var entry : listBatches.entrySet()) {
                         entry.getKey().deliverBatchUnchecked(entry.getValue());
+                    }
+                } else if (tx.dirtyStates.isEmpty()
+                        && tx.dirtyDeriveds.isEmpty()
+                        && tx.coalescedCallbacks.isEmpty()
+                        && tx.pendingListMutations.isEmpty()
+                        && !tx.postFlushHooks.isEmpty()) {
+                    List<Runnable> hooks = new ArrayList<>(tx.postFlushHooks.values());
+                    tx.postFlushHooks.clear();
+                    for (Runnable hook : hooks) {
+                        hook.run();
                     }
                 }
             }
