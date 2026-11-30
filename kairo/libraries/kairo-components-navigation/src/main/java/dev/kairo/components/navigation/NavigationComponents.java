@@ -393,12 +393,12 @@ public final class NavigationComponents {
                 Map<String, BindingSpec> titleBindings = new LinkedHashMap<>();
                 BindingSpec textBinding = child.bindings().get("text");
                 if (textBinding != null) {
-                    titleBindings.put("value", new BindingSpec("value", textBinding.expression(), false, textBinding.sourceLocation()));
+                    titleBindings.put("value", BindingSpec.oneWay("value", textBinding.expression()));
                 }
                 Map<String, BindingSpec> subBindings = new LinkedHashMap<>();
                 BindingSpec subBinding = child.bindings().get("subtitle");
                 if (subBinding != null) {
-                    subBindings.put("value", new BindingSpec("value", subBinding.expression(), false, subBinding.sourceLocation()));
+                    subBindings.put("value", BindingSpec.oneWay("value", subBinding.expression()));
                 }
                 List<NodeIR> titleContent = new ArrayList<>();
                 titleContent.add(new NodeIR("Text", child.logicalId() != null ? child.logicalId() + "_title" : null, null, List.of("topbar-title-text"), Map.of("value", text), titleBindings, Map.of(), null, List.of(), child.sourceLocation()));
