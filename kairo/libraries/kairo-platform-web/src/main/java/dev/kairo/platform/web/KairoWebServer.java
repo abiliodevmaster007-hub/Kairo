@@ -226,9 +226,7 @@ public final class KairoWebServer {
             }
 
             String key = exchange.getRequestHeaders().getFirst("Sec-WebSocket-Key");
-            String acceptKey = Base64.getEncoder().encodeToString(
-                    MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII))
-            );
+            String acceptKey = computeWebSocketAccept(key);
 
             exchange.getResponseHeaders().set("Upgrade", "websocket");
             exchange.getResponseHeaders().set("Connection", "Upgrade");
@@ -308,6 +306,16 @@ public final class KairoWebServer {
                 }
                 sessionManager.removeSession(session.sessionId());
             } catch (Throwable ignored) {}
+        }
+
+        private static String computeWebSocketAccept(String key) {
+            try {
+                MessageDigest md = MessageDigest.getInstance("SHA-1");
+                byte[] hash = md.digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII));
+                return Base64.getEncoder().encodeToString(hash);
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new RuntimeException(e);
+            }
         }
 
         private static synchronized void sendWebSocketMessage(OutputStream out, String message) throws IOException {
