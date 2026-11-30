@@ -1,34 +1,42 @@
 <Fragment id="profileFragment" target="dev.kairo.examples.login.ProfileFragment" class="fragment-page">
   <Scroll class="fragment-scroll">
-    <Column class="screen" gap="16" padding="16">
-      <Card elevation="2">
-        <Row align="center" gap="16">
-          <Image src="images/kairo_emblem.png" alt="Avatar de Utilizador" fit="contain"/>
-          <Column gap="4">
-            <Text id="profUserName" heading="true" value="{userName}"/>
+    <Column class="fragment-body">
+      <Card class="profile-card" elevation="1">
+        <Row class="profile-header" align="center">
+          <Box class="avatar-circle-lg">
+            <Text class="avatar-initials-lg" value="AD"/>
+          </Box>
+          <Column class="profile-info-col" gap="3">
+            <Text id="profUserName" class="profile-name" value="{userName}"/>
             <Text id="profUserRole" class="subtitle" value="{userRole}"/>
-            <DrawerBadge value="Sessão Ativa"/>
+            <Row align="center">
+              <DrawerBadge class="badge-verified" value="Sessão Verificada"/>
+            </Row>
           </Column>
         </Row>
 
         <Divider orientation="horizontal"/>
 
-        <Text heading="true" value="Preferências da Aplicação"/>
         <Switch id="profTelemetry"
-                label="Diagnóstico Local em Memória"
+                class="pref-switch"
+                label="Diagnóstico em Memória"
                 checked="{telemetryEnabled}"
                 onChange="onTelemetryChanged"/>
-        <Select id="profLang"
-                options="Português,English,Español"
-                value="{selectedLanguage}"
-                onChange="onLanguageChanged"/>
+
+        <Column class="field-group">
+          <Text class="field-label" value="Idioma da Interface"/>
+          <Select id="profLang"
+                  class="field-select"
+                  options="Português,English,Español"
+                  value="{selectedLanguage}"
+                  onChange="onLanguageChanged"/>
+        </Column>
 
         <Text id="profStatus" class="feedback" if="{settingsStatus != ''}" value="{settingsStatus}"/>
 
-        <Row gap="12">
-          <Button id="btnSaveSettings" onClick="openSettings">Guardar</Button>
-          <Button id="btnLogout" onClick="logout">Terminar Sessão</Button>
-        </Row>
+        <Column class="profile-actions">
+          <Button id="btnLogout" class="btn-danger-outline" onClick="logout">Terminar Sessão</Button>
+        </Column>
       </Card>
     </Column>
   </Scroll>

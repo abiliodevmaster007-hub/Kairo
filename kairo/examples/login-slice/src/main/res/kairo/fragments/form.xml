@@ -1,61 +1,78 @@
 <Fragment id="formFragment" target="dev.kairo.examples.login.AppFormFragment" class="fragment-page">
   <Scroll class="fragment-scroll">
-    <Column class="screen" gap="16" padding="16">
-      <Form id="registerForm" validateOn="submit">
-        <FormField name="fullName" label="Nome Completo" helperText="Nome oficial">
-          <Input id="formName"
-                 class="field"
-                 placeholder="Ex: Abílio Silva"
-                 value="{fullName}"
-                 onChange="onNameChanged"/>
-        </FormField>
+    <Column class="fragment-body">
+      <Card class="form-card" elevation="1">
+        <Form id="registerForm" class="form-container" validateOn="submit">
+          <FormField name="fullName" label="Nome Completo">
+            <Column class="field-group">
+              <Text class="field-label" value="Nome Completo"/>
+              <Input id="formName"
+                     class="field"
+                     placeholder="Ex: Abílio DevMaster"
+                     value="{fullName}"
+                     onChange="onNameChanged"/>
+            </Column>
+          </FormField>
 
-        <FormField name="email" label="Email de Contacto">
-          <Input id="formEmail"
-                 class="field"
-                 type="email"
-                 placeholder="contacto@kairo.dev"
-                 value="{email}"
-                 onChange="onEmailChanged"/>
-        </FormField>
+          <FormField name="email" label="Email de Contacto">
+            <Column class="field-group">
+              <Text class="field-label" value="Email de Contacto"/>
+              <Input id="formEmail"
+                     class="field"
+                     type="email"
+                     placeholder="abilio@kairo.dev"
+                     value="{email}"
+                     onChange="onEmailChanged"/>
+            </Column>
+          </FormField>
 
-        <FormField name="category" label="Área de Especialização">
-          <Select id="formCategory"
-                  options="Arquitetura,Backend,Frontend,Mobile,DevOps"
-                  value="{category}"
-                  onChange="onCategoryChanged"/>
-        </FormField>
+          <FormField name="category" label="Área de Especialização">
+            <Column class="field-group">
+              <Text class="field-label" value="Área de Especialização"/>
+              <Select id="formCategory"
+                      class="field-select"
+                      options="Arquitetura,Backend,Frontend,Mobile,DevOps"
+                      value="{category}"
+                      onChange="onCategoryChanged"/>
+            </Column>
+          </FormField>
 
-        <FormField name="bio" label="Biografia / Notas">
-          <TextArea id="formBio"
-                    rows="3"
-                    placeholder="Descreva a sua experiência..."
-                    value="{bio}"
-                    onChange="onBioChanged"/>
-        </FormField>
+          <FormField name="bio" label="Biografia / Notas">
+            <Column class="field-group">
+              <Text class="field-label" value="Biografia / Notas"/>
+              <TextArea id="formBio"
+                        class="field-textarea"
+                        rows="3"
+                        placeholder="Descreva a sua experiência..."
+                        value="{bio}"
+                        onChange="onBioChanged"/>
+            </Column>
+          </FormField>
 
-        <FormField name="notifications" label="Notificações">
-          <Switch id="formNotifications"
-                  label="Receber notificações no dispositivo"
-                  checked="{notificationsEnabled}"
-                  onChange="onNotificationsChanged"/>
-        </FormField>
+          <FormField name="notifications" label="Alertas por Notificação">
+            <Switch id="formNotifications"
+                    class="pref-switch"
+                    label="Alertas por Notificação"
+                    checked="{notificationsEnabled}"
+                    onChange="onNotificationsChanged"/>
+          </FormField>
 
-        <FormField name="terms" label="Termos e Condições">
-          <Checkbox id="formTerms"
-                    label="Aceito os termos de conformidade e privacidade"
-                    checked="{termsAccepted}"
-                    onChange="onTermsChanged"/>
-        </FormField>
+          <FormField name="terms" label="Termos e Condições">
+            <Checkbox id="formTerms"
+                      class="form-checkbox"
+                      label="Aceito os termos de conformidade"
+                      checked="{termsAccepted}"
+                      onChange="onTermsChanged"/>
+          </FormField>
 
-        <Row gap="12">
-          <Button id="btnSubmitForm" onClick="submitForm">Enviar Formulário</Button>
-          <Button id="btnResetForm" onClick="resetForm">Limpar</Button>
-        </Row>
-      </Form>
+          <Text id="formFeedback" class="feedback" if="{feedbackMessage != ''}" value="{feedbackMessage}"/>
 
-      <Divider orientation="horizontal"/>
-      <Text id="formFeedback" class="feedback" value="{feedbackMessage}"/>
+          <Column class="form-actions">
+            <Button id="btnSubmitForm" class="primary-btn" onClick="submitForm">Submeter Formulário</Button>
+            <Button id="btnResetForm" class="btn-secondary" onClick="resetForm">Limpar</Button>
+          </Column>
+        </Form>
+      </Card>
     </Column>
   </Scroll>
 </Fragment>

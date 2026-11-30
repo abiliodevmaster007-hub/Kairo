@@ -1,29 +1,27 @@
 <Fragment id="tasksFragment" target="dev.kairo.examples.login.TasksFragment" class="fragment-page">
   <Scroll class="fragment-scroll">
-    <Column class="screen" gap="12" padding="16">
-      <Row gap="8">
+    <Column class="fragment-body">
+      <Row class="tasks-input-row" align="center">
         <Input id="taskInput"
                class="field task-field"
-               placeholder="Escreva uma nova tarefa..."
+               placeholder="Nova tarefa com StableKey..."
                value="{taskInputText}"
                onChange="onTaskInputChanged"/>
-        <Button id="btnAddTask" onClick="addTask">Adicionar</Button>
+        <Button id="btnAddTask" class="btn-add-task" onClick="addTask">+ Adicionar</Button>
       </Row>
 
-      <Row gap="8">
-        <Text id="taskStatus" class="subtitle" value="{statusText}"/>
-        <Button id="clearTasksBtn" onClick="clearAll">Limpar</Button>
+      <Row class="tasks-meta-row" align="center">
+        <Text id="taskStatus" class="tasks-count-label" value="{statusText}"/>
+        <Button id="clearTasksBtn" class="btn-danger-ghost" onClick="clearAll">Limpar tudo</Button>
       </Row>
 
-      <Divider orientation="horizontal"/>
-
-      <List id="tasksList" items="{tasks}" key="id" emptyMessage="Nenhuma tarefa registada">
+      <List id="tasksList" class="tasks-list" items="{tasks}" key="id" emptyMessage="Nenhuma tarefa registada">
         <Item for="{tasks}" key="{item.id}">
-          <Card elevation="1">
-            <Row align="center" gap="12">
-              <Checkbox checked="{item.done}" onChange="toggleTask(item.id)"/>
-              <Text value="{item.title}"/>
-              <Button onClick="deleteTask(item.id)">Apagar</Button>
+          <Card class="task-card" elevation="1">
+            <Row class="task-row" align="center">
+              <Checkbox class="task-checkbox" checked="{item.done}" onChange="toggleTask(item.id)"/>
+              <Text class="task-title" value="{item.title}"/>
+              <Button class="btn-task-delete" onClick="deleteTask(item.id)">Apagar</Button>
             </Row>
           </Card>
         </Item>

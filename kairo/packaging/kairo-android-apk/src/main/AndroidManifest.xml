@@ -3,10 +3,12 @@
 
     <application
         android:allowBackup="false"
-        android:label="Kairo App">
+        android:label="Kairo App"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
             android:name="dev.kairo.platform.android.KairoMainActivity"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

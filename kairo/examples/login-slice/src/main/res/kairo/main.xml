@@ -2,15 +2,16 @@
   <Stack id="shellStack" class="shell-stack">
     <Column id="shellFrame" class="shell-frame">
       <TopBar id="appTopBar" class="topbar">
-        <TopBarLeading>
-          <TopBarAction id="btnToggleDrawer" text="{drawerToggleText}" onClick="toggleDrawer"/>
-          <TopBarLogo src="images/kairo_emblem.png"/>
+        <TopBarLeading class="topbar-leading">
+          <TopBarAction id="btnToggleDrawer" class="topbar-icon-btn" text="{drawerToggleText}" onClick="toggleDrawer"/>
+          <TopBarLogo class="topbar-logo" src="images/kairo_emblem.png"/>
         </TopBarLeading>
-        <TopBarCenter>
+        <TopBarCenter class="topbar-center">
           <TopBarTitle id="shellTopTitle" text="{currentTitle}" subtitle="{currentSubtitle}"/>
         </TopBarCenter>
-        <TopBarTrailing>
-          <TopBarAction id="btnNotifications" text="{notificationsLabel}" onClick="openNotifications"/>
+        <TopBarTrailing class="topbar-trailing">
+          <TopBarAction id="btnNotifications" class="topbar-pill-btn" text="{notificationsLabel}" onClick="openNotifications"/>
+          <TopBarAction id="btnTopProfile" class="topbar-avatar-btn" text="AD" onClick="openProfile"/>
         </TopBarTrailing>
       </TopBar>
 
@@ -19,31 +20,50 @@
       <Slot id="mainSlot" name="content" class="main-slot"/>
 
       <NavBar id="appNavBar" class="navbar">
-        <NavItem id="navDash" route="dashboard" text="Início"/>
-        <NavItem id="navTasks" route="tasks" text="Tarefas"/>
-        <NavItem id="navForm" route="form" text="Form"/>
-        <NavItem id="navProfile" route="profile" text="Perfil"/>
+        <NavItem id="navDash" class="nav-tab" route="dashboard" text="Início" selected="{currentRoute == 'dashboard'}"/>
+        <NavItem id="navTasks" class="nav-tab" route="tasks" text="Tarefas" selected="{currentRoute == 'tasks'}"/>
+        <NavItem id="navForm" class="nav-tab" route="form" text="Form" selected="{currentRoute == 'form'}"/>
+        <NavItem id="navProfile" class="nav-tab" route="profile" text="Perfil" selected="{currentRoute == 'profile'}"/>
       </NavBar>
     </Column>
 
+    <Box id="drawerBackdrop" class="drawer-backdrop" if="{drawerOpen}" onClick="closeDrawer"/>
+
     <Drawer id="appDrawer" class="drawer" if="{drawerOpen}" open="{drawerOpen}">
-      <DrawerHeader>
-        <Text id="drawerUser" class="drawer-title" value="Kairo Shell"/>
-        <DrawerBadge value="Pro"/>
+      <DrawerHeader class="drawer-header">
+        <Row class="drawer-header-row" align="center" gap="10">
+          <Box class="avatar-circle-md">
+            <Text class="avatar-initials" value="AD"/>
+          </Box>
+          <Column class="drawer-user-col" gap="2">
+            <Row align="center" gap="6">
+              <Text id="drawerUser" class="drawer-title" value="Abílio Master"/>
+              <DrawerBadge class="badge-pro" value="PRO"/>
+            </Row>
+            <Text class="drawer-email" value="abilio@kairo.dev"/>
+          </Column>
+          <Button id="drawerCloseBtn" class="drawer-close-btn" onClick="closeDrawer">✕</Button>
+        </Row>
       </DrawerHeader>
-      <DrawerSection title="Módulos">
-        <DrawerItem id="drawerItemDash" route="dashboard" text="Painel Geral" onClick="openRouteFromDrawer('dashboard')"/>
-        <DrawerItem id="drawerItemTasks" route="tasks" text="Tarefas e Listas" onClick="openRouteFromDrawer('tasks')"/>
-        <DrawerItem id="drawerItemForm" route="form" text="Formulário" onClick="openRouteFromDrawer('form')"/>
-        <DrawerItem id="drawerItemProfile" route="profile" text="Perfil" onClick="openRouteFromDrawer('profile')"/>
-      </DrawerSection>
+
       <DrawerDivider/>
-      <DrawerFooter>
-        <DrawerItem id="drawerCloseBtn" text="Fechar Menu" onClick="closeDrawer"/>
-        <DrawerItem id="drawerLogout" text="Terminar Sessão" onClick="logout"/>
+
+      <DrawerSection class="drawer-section" title="Módulos">
+        <Text class="drawer-section-label" value="MÓDULOS"/>
+        <DrawerItem id="drawerItemDash" class="drawer-item" route="dashboard" text="Painel Geral" selected="{currentRoute == 'dashboard'}" onClick="openRouteFromDrawer('dashboard')"/>
+        <DrawerItem id="drawerItemTasks" class="drawer-item" route="tasks" text="Tarefas e Listas" selected="{currentRoute == 'tasks'}" onClick="openRouteFromDrawer('tasks')"/>
+        <DrawerItem id="drawerItemForm" class="drawer-item" route="form" text="Formulário &amp; Validação" selected="{currentRoute == 'form'}" onClick="openRouteFromDrawer('form')"/>
+        <DrawerItem id="drawerItemProfile" class="drawer-item" route="profile" text="Perfil e Definições" selected="{currentRoute == 'profile'}" onClick="openRouteFromDrawer('profile')"/>
+      </DrawerSection>
+
+      <Box class="drawer-spacer"/>
+      <DrawerDivider/>
+
+      <DrawerFooter class="drawer-footer">
+        <DrawerItem id="drawerLogout" class="drawer-logout-btn" text="Terminar Sessão" onClick="logout"/>
       </DrawerFooter>
     </Drawer>
 
-    <FloatActionButton id="shellFab" text="+" onClick="onFabClick" position="bottom-end"/>
+    <FloatActionButton id="shellFab" class="shell-fab" text="+" onClick="onFabClick" position="bottom-end"/>
   </Stack>
 </Screen>

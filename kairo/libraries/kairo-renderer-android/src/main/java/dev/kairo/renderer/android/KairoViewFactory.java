@@ -51,6 +51,7 @@ public final class KairoViewFactory {
     private final Map<KairoId, List<SelectOption>> selectOptionsByNode = new LinkedHashMap<>();
     private final Map<KairoId, String> selectValueByNode = new LinkedHashMap<>();
     private final Map<KairoId, SpinnerThemeStyle> spinnerStylesByNode = new LinkedHashMap<>();
+    private final Map<KairoId, double[]> progressValuesByNode = new LinkedHashMap<>();
 
     public KairoViewFactory(Context context, KairoImeBridge imeBridge, ResourceManager resourceManager) {
         this.context = context;
@@ -60,17 +61,33 @@ public final class KairoViewFactory {
 
     public View createView(KairoId id, String componentType, Consumer<UIEvent> eventSink) {
         return switch (componentType) {
-            case "Screen", "Fragment", "Slot", "Column", "Row", "Box", "Stack", "Card", "Form", "FormField", "Routes" ->
+            case "Screen", "Fragment", "Slot", "Column", "Row", "Stack", "Form", "FormField", "Routes" ->
                     new KairoLayoutHostGroup(context);
+            case "Box", "Card" -> {
+                KairoLayoutHostGroup group = new KairoLayoutHostGroup(context);
+                group.setOnClickListener(v -> eventSink.accept(new CommonEvents.ClickEvent(id)));
+                yield group;
+            }
             case "Scroll", "List" -> {
                 KairoLayoutHostGroup.KairoScrollView scroll = new KairoLayoutHostGroup.KairoScrollView(context);
                 scroll.setScrollListener((x, y) -> eventSink.accept(new CommonEvents.ScrollEvent(id, x, y)));
                 yield scroll;
             }
             case "Text" -> new TextView(context);
+            case "DrawerBadge" -> {
+                TextView badge = new TextView(context);
+                badge.setGravity(android.view.Gravity.CENTER);
+                badge.setIncludeFontPadding(false);
+                yield badge;
+            }
             case "Button" -> {
                 Button btn = new Button(context);
                 btn.setTransformationMethod(null);
+                btn.setMinWidth(0);
+                btn.setMinimumWidth(0);
+                btn.setMinHeight(0);
+                btn.setMinimumHeight(0);
+                btn.setIncludeFontPadding(false);
                 btn.setOnClickListener(v -> eventSink.accept(new CommonEvents.ClickEvent(id)));
                 btn.setOnTouchListener((v, motion) -> {
                     int action = motion.getActionMasked();
@@ -139,9 +156,11 @@ public final class KairoViewFactory {
                 });
                 yield spinner;
             }
-            case "Image" -> {
+            case "Image", "TopBarLogo" -> {
                 ImageView iv = new ImageView(context);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setScaleType("TopBarLogo".equals(componentType)
+                        ? ImageView.ScaleType.FIT_CENTER
+                        : ImageView.ScaleType.CENTER_CROP);
                 yield iv;
             }
             case "Divider", "DrawerDivider" -> new View(context);
@@ -163,7 +182,9 @@ public final class KairoViewFactory {
                 applySelectedOption(id, sp, safeVal);
             } else if (view instanceof ProgressBar pb && "value".equals(property)) {
                 try {
-                    pb.setProgress((int) Math.round(Double.parseDouble(safeVal)));
+                    double[] state = progressValuesByNode.computeIfAbsent(id, ignored -> new double[] { 0.0, 1.0 });
+                    state[0] = Double.parseDouble(safeVal);
+                    applyProgressScaled(pb, state);
                 } catch (NumberFormatException ignored) {}
             } else if (view instanceof TextView tv) {
                 tv.setText(safeVal);
@@ -194,7 +215,7 @@ public final class KairoViewFactory {
             applySelectOptions(id, sp, safeVal);
         } else if ("src".equals(property) && view instanceof ImageView iv) {
             applyLocalImage(iv, safeVal);
-        } else if ("scaleType".equals(property) && view instanceof ImageView iv) {
+        } else if (("fit".equals(property) || "scaleType".equals(property)) && view instanceof ImageView iv) {
             if ("contain".equalsIgnoreCase(safeVal) || "fit".equalsIgnoreCase(safeVal)) {
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             } else {
@@ -202,7 +223,9 @@ public final class KairoViewFactory {
             }
         } else if ("max".equals(property) && view instanceof ProgressBar pb) {
             try {
-                pb.setMax(Math.max(1, (int) Math.round(Double.parseDouble(safeVal))));
+                double[] state = progressValuesByNode.computeIfAbsent(id, ignored -> new double[] { 0.0, 1.0 });
+                state[1] = Math.max(0.001, Double.parseDouble(safeVal));
+                applyProgressScaled(pb, state);
             } catch (NumberFormatException ignored) {}
         } else if ("indeterminate".equals(property) && view instanceof ProgressBar pb) {
             pb.setIndeterminate("true".equalsIgnoreCase(safeVal));
@@ -213,6 +236,14 @@ public final class KairoViewFactory {
         } else if ("visible".equals(property)) {
             view.setVisibility("false".equalsIgnoreCase(safeVal) ? View.GONE : View.VISIBLE);
         }
+    }
+
+    private static void applyProgressScaled(ProgressBar pb, double[] state) {
+        double max = Math.max(0.001, state[1]);
+        int scaledMax = Math.max(1, (int) Math.round(max * 1000.0));
+        int scaledProgress = Math.max(0, Math.min(scaledMax, (int) Math.round(state[0] * 1000.0)));
+        pb.setMax(scaledMax);
+        pb.setProgress(scaledProgress);
     }
 
     public void applyNodeVisualStyle(KairoId id, View view, KairoSceneEncoder.EncodedVisualNode encoded) {
@@ -236,6 +267,7 @@ public final class KairoViewFactory {
         selectOptionsByNode.remove(id);
         selectValueByNode.remove(id);
         spinnerStylesByNode.remove(id);
+        progressValuesByNode.remove(id);
     }
 
     private void applySelectOptions(KairoId id, Spinner spinner, String serialized) {

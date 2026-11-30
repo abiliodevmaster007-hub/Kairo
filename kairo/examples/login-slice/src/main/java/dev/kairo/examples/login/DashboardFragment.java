@@ -15,21 +15,21 @@ public final class DashboardFragment extends KairoScreen {
     int quickPingCount = 0;
 
     @UIState
-    String bannerText = "Acesso rápido a todas as áreas do framework Kairo";
+    String bannerText = "47 widgets sincronizados via IR sem reconciliações desnecessárias.";
 
     public String widgetSummary() {
-        return totalWidgets + " Componentes";
+        return totalWidgets + " Ativos";
     }
 
     public String pingButtonText() {
         return quickPingCount == 0
-                ? "Atualizar Estado do Fragment"
-                : "Atualizações do Fragment: " + quickPingCount;
+                ? "Sincronizar Estado"
+                : "Sincronizado (" + quickPingCount + "x)";
     }
 
     public void triggerPing() {
         quickPingCount++;
-        bannerText = "Fragment Dashboard atualizado (" + quickPingCount + "x) com Shell intacto";
+        bannerText = "Grafo atualizado (" + quickPingCount + "x) com Shell preservado.";
     }
 
     public void goToTasks() {

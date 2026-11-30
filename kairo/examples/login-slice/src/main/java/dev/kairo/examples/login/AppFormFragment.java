@@ -9,7 +9,7 @@ import dev.kairo.runtime.KairoScreen;
 public final class AppFormFragment extends KairoScreen {
 
     @UIState
-    String fullName = "Abílio Silva";
+    String fullName = "Abílio DevMaster";
 
     @UIState
     String email = "abilio@kairo.dev";
@@ -18,7 +18,7 @@ public final class AppFormFragment extends KairoScreen {
     String category = "Arquitetura";
 
     @UIState
-    String bio = "Engenheiro focado em sistemas reativos e performance.";
+    String bio = "Engenheiro focado em UI declarativa de alta performance para Android e JVM.";
 
     @UIState
     boolean notificationsEnabled = true;
@@ -27,7 +27,7 @@ public final class AppFormFragment extends KairoScreen {
     boolean termsAccepted = true;
 
     @UIState
-    String feedbackMessage = "Formulário pronto para submissão";
+    String feedbackMessage = "";
 
     public void onNameChanged(String value) {
         fullName = value == null ? "" : value;
@@ -63,7 +63,7 @@ public final class AppFormFragment extends KairoScreen {
 
     public void submitForm() {
         if (fullName.isBlank()) {
-            feedbackMessage = "Por favor preencha o nome completo.";
+            feedbackMessage = "Por favor indique o seu nome completo.";
             return;
         }
         if (!email.contains("@")) {
@@ -71,10 +71,10 @@ public final class AppFormFragment extends KairoScreen {
             return;
         }
         if (!termsAccepted) {
-            feedbackMessage = "É obrigatório aceitar os termos de utilização.";
+            feedbackMessage = "É necessário aceitar os termos de conformidade.";
             return;
         }
-        feedbackMessage = "Dados validados com sucesso para " + fullName + " (" + category + ")";
+        feedbackMessage = "Registo submetido com sucesso para " + fullName + " (" + category + ")!";
     }
 
     public void resetForm() {

@@ -14,7 +14,7 @@ public final class MainScreen extends KairoScreen {
     boolean drawerOpen = false;
 
     @UIState
-    int notificationsCount = 2;
+    int notificationsCount = 3;
 
     @UIState
     String shellStatus = "";
@@ -32,6 +32,11 @@ public final class MainScreen extends KairoScreen {
         if (route != null && !route.isBlank()) {
             navigate().to(route);
         }
+    }
+
+    public void openProfile() {
+        drawerOpen = false;
+        navigate().to("profile");
     }
 
     public void openNotifications() {
@@ -69,27 +74,27 @@ public final class MainScreen extends KairoScreen {
 
     public String currentTitle() {
         return switch (currentRoute()) {
-            case "tasks" -> "Tarefas e Listas";
-            case "form" -> "Formulário e Validação";
-            case "profile" -> "Perfil e Definições";
-            default -> "Painel Principal";
+            case "tasks" -> "Tarefas & List Diff";
+            case "form" -> "Formulário & Validação";
+            case "profile" -> "Perfil de Utilizador";
+            default -> "Painel Geral";
         };
     }
 
     public String currentSubtitle() {
         return switch (currentRoute()) {
-            case "tasks" -> "Fragment isolado com reconciliação de lista";
-            case "form" -> "Fragment isolado de formulário declarativo";
-            case "profile" -> "Fragment isolado de sessão e preferências";
-            default -> "Shell único + Fragments isolados no Slot";
+            case "tasks" -> "Reconciliação com StableKey";
+            case "form" -> "Campos tipados";
+            case "profile" -> "Sessão Ativa";
+            default -> "Visão Executiva";
         };
     }
 
     public String drawerToggleText() {
-        return drawerOpen ? "Fechar" : "Menu";
+        return drawerOpen ? "✕" : "☰";
     }
 
     public String notificationsLabel() {
-        return "Alertas (" + notificationsCount + ")";
+        return notificationsCount > 0 ? String.valueOf(notificationsCount) : "0";
     }
 }

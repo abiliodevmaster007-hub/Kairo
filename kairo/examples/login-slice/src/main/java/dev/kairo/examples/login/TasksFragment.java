@@ -35,16 +35,18 @@ public final class TasksFragment extends KairoScreen {
     String taskInputText = "";
 
     @UIState
-    String statusText = "2 tarefas registadas";
+    String statusText = "Itens (4) · 2 concluídas";
 
     @UIState
     List<TaskItem> tasks = new ArrayList<>();
 
-    private int nextTaskId = 3;
+    private int nextTaskId = 5;
 
     public TasksFragment() {
-        tasks.add(new TaskItem("1", "Validar arquitetura neutra", true));
-        tasks.add(new TaskItem("2", "Isolar fragments dentro do Slot", false));
+        tasks.add(new TaskItem("1", "Validar arquitetura neutra (Zero platform imports)", true));
+        tasks.add(new TaskItem("2", "Testar TopBar, Drawer, NavBar e FAB em runtime", true));
+        tasks.add(new TaskItem("3", "Verificar reconciliação de List com StableKey", false));
+        tasks.add(new TaskItem("4", "Empacotar APK Android via Kairo CLI", false));
     }
 
     public void onTaskInputChanged(String text) {
@@ -54,7 +56,7 @@ public final class TasksFragment extends KairoScreen {
     public void addTask() {
         if (!taskInputText.isBlank()) {
             String newId = String.valueOf(nextTaskId++);
-            tasks.add(new TaskItem(newId, taskInputText.trim(), false));
+            tasks.add(0, new TaskItem(newId, taskInputText.trim(), false));
             taskInputText = "";
             updateStatus();
         }
@@ -93,6 +95,6 @@ public final class TasksFragment extends KairoScreen {
                 doneCount++;
             }
         }
-        statusText = tasks.size() + " tarefa(s) • " + doneCount + " concluída(s)";
+        statusText = "Itens (" + tasks.size() + ") · " + doneCount + " concluída(s)";
     }
 }

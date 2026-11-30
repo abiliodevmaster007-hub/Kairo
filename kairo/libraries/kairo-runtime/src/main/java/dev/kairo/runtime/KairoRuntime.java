@@ -554,6 +554,20 @@ public final class KairoRuntime {
         }
     }
 
+    public void updateViewport(LayoutConstraints nextViewport) {
+        if (runtimeState == RuntimeState.DISPOSED || nextViewport == null) {
+            return;
+        }
+        if (Objects.equals(this.viewport, nextViewport)) {
+            return;
+        }
+        this.viewport = nextViewport;
+        this.navigationViewport = nextViewport;
+        if (runtimeState == RuntimeState.MOUNTED || runtimeState == RuntimeState.RECONCILING) {
+            recompute();
+        }
+    }
+
     public StyleResolutionResult styleTrace(KairoId id) {
         return styleTraces.get(id);
     }

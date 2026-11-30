@@ -1,9 +1,11 @@
 package dev.kairo.platform.android;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -40,6 +42,8 @@ public class KairoMainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        configureSystemBars();
 
         try {
             ComponentRegistry registry = new ComponentRegistry();
@@ -59,6 +63,17 @@ public class KairoMainActivity extends Activity {
 
             ViewGroup rootHost = renderer.rootContainerView();
             rootHost.setBackgroundColor(0xFF09090B);
+            rootHost.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                int actualW = right - left;
+                int actualH = bottom - top;
+                if (actualW > 0 && actualH > 0) {
+                    v.post(() -> {
+                        if (mountedHost != null) {
+                            mountedHost.runtime().updateViewport(LayoutConstraints.fixed(actualW, actualH));
+                        }
+                    });
+                }
+            });
 
             insetHost = new FrameLayout(this);
             insetHost.setFitsSystemWindows(true);
@@ -129,6 +144,22 @@ public class KairoMainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void configureSystemBars() {
+        if (Build.VERSION.SDK_INT < 21) {
+            return;
+        }
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        try {
+            Window.class.getMethod("setStatusBarColor", int.class).invoke(window, 0xFF09090B);
+            Window.class.getMethod("setNavigationBarColor", int.class).invoke(window, 0xFF101014);
+        } catch (Throwable ignored) {
+            // Optional API 21+ window tinting
+        }
+    }
+
     private static String resolveFirstAvailableText(ResourceManager resources, String[] candidates) {
         if (resources == null || candidates == null) {
             return null;
@@ -148,11 +179,33 @@ public class KairoMainActivity extends Activity {
 
     private static Map<String, String> buildScaledSpacingTokens(float density) {
         Map<String, String> tokens = new LinkedHashMap<>();
-        tokens.put("spacing.sm", pxToken(12, density));
-        tokens.put("spacing.md", pxToken(16, density));
-        tokens.put("spacing.lg", pxToken(24, density));
+        tokens.put("spacing.xxs", pxToken(4, density));
+        tokens.put("spacing.xs", pxToken(6, density));
+        tokens.put("spacing.sm", pxToken(10, density));
+        tokens.put("spacing.md", pxToken(14, density));
+        tokens.put("spacing.lg", pxToken(20, density));
+        tokens.put("radius.xs", pxToken(6, density));
         tokens.put("radius.sm", pxToken(10, density));
+        tokens.put("radius.md", pxToken(14, density));
+        tokens.put("radius.lg", pxToken(16, density));
         tokens.put("border.thin", Math.max(2, Math.round(density)) + "px");
+        tokens.put("drawer.width", pxToken(264, density));
+        tokens.put("fab.size", pxToken(46, density));
+        tokens.put("fab.offsetBottom", pxToken(72, density));
+        tokens.put("logo.size", pxToken(24, density));
+        tokens.put("avatar.sm", pxToken(30, density));
+        tokens.put("avatar.md", pxToken(38, density));
+        tokens.put("avatar.lg", pxToken(48, density));
+        tokens.put("progress.height", pxToken(5, density));
+        tokens.put("topbar.padV", pxToken(10, density));
+        tokens.put("navbar.padV", pxToken(8, density));
+        tokens.put("btn.padV", pxToken(10, density));
+        tokens.put("btn.padH", pxToken(14, density));
+        tokens.put("btn.smPadV", pxToken(6, density));
+        tokens.put("btn.smPadH", pxToken(10, density));
+        tokens.put("input.padV", pxToken(10, density));
+        tokens.put("input.padH", pxToken(12, density));
+        tokens.put("textarea.minH", pxToken(76, density));
         return tokens;
     }
 

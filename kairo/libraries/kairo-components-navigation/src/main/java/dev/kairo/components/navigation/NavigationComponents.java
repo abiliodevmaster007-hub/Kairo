@@ -128,6 +128,7 @@ public final class NavigationComponents {
                 .prop("text", String.class, "")
                 .prop("enabled", Boolean.class, "true")
                 .prop("visible", Boolean.class, "true")
+                .prop("selected", Boolean.class, "false")
                 .event("onClick", CommonEvents.ClickEvent.class)
                 .build());
 
@@ -263,6 +264,7 @@ public final class NavigationComponents {
                 .prop("onClick", String.class, "")
                 .prop("enabled", Boolean.class, "true")
                 .prop("visible", Boolean.class, "true")
+                .prop("selected", Boolean.class, "false")
                 .event("onClick", CommonEvents.ClickEvent.class)
                 .build());
 

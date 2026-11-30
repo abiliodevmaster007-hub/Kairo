@@ -76,11 +76,15 @@ public final class KairoStyleApplier {
             tv.setTypeface(encoded.bold() ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
             if (encoded.textAlign() != null) {
+                int verticalGravity = (view instanceof android.widget.Button) ? Gravity.CENTER_VERTICAL : Gravity.TOP;
                 switch (encoded.textAlign().toLowerCase(Locale.ROOT)) {
-                    case "center" -> tv.setGravity(Gravity.CENTER_HORIZONTAL);
-                    case "right", "end" -> tv.setGravity(Gravity.RIGHT);
-                    default -> tv.setGravity(Gravity.LEFT);
+                    case "center" -> tv.setGravity(
+                            view instanceof android.widget.Button ? Gravity.CENTER : Gravity.CENTER_HORIZONTAL);
+                    case "right", "end" -> tv.setGravity(verticalGravity | Gravity.RIGHT);
+                    default -> tv.setGravity(verticalGravity | Gravity.LEFT);
                 }
+            } else if (view instanceof android.widget.Button) {
+                tv.setGravity(Gravity.CENTER);
             }
 
             if (style != null) {

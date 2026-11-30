@@ -75,7 +75,7 @@ public final class KairoSceneEncoder {
         if (bgStr == null) {
             bgStr = safeStyle.get("background-color");
         }
-        int defaultBg = "Divider".equals(componentType)
+        int defaultBg = ("Divider".equals(componentType) || "DrawerDivider".equals(componentType))
                 ? 0xFF27272A
                 : (isInputControl ? 0xFF18181B : ("Button".equals(componentType) ? 0xFF27272A : 0x00000000));
         int bgArgb = KairoColorParser.parseArgb(bgStr, defaultBg);
