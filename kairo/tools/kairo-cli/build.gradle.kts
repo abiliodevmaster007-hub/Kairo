@@ -18,6 +18,8 @@ dependencies {
     implementation(project(":libraries:kairo-components-list"))
     implementation(project(":libraries:kairo-navigation"))
     implementation(project(":libraries:kairo-inspector"))
+    implementation(project(":libraries:kairo-platform-web"))
+    implementation(project(":libraries:kairo-resources"))
 }
 
 tasks.named<JavaExec>("run") {

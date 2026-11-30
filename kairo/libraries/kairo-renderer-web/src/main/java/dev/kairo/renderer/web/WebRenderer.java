@@ -1,0 +1,206 @@
+package dev.kairo.renderer.web;
+
+import dev.kairo.core.KairoId;
+import dev.kairo.events.UIEvent;
+import dev.kairo.layout.LayoutBounds;
+import dev.kairo.layout.LayoutEngine;
+import dev.kairo.renderer.api.RenderHandle;
+import dev.kairo.renderer.api.RenderPatch;
+import dev.kairo.renderer.api.Renderer;
+import dev.kairo.style.ComputedStyle;
+import dev.kairo.style.VisualState;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/**
+     * Web DOM Renderer implementing the Kairo Renderer contract.
+     * Collects and serializes RenderPatch batches to be broadcast via WebSocket to the TypeScript Web client.
+     */
+public final class WebRenderer implements Renderer {
+    public static final class WebNode implements RenderHandle {
+        private final KairoId id;
+        private final String componentType;
+        private final Map<String, String> props = new LinkedHashMap<>();
+        private final List<KairoId> childOrder = new ArrayList<>();
+        private ComputedStyle style = ComputedStyle.empty();
+        private LayoutBounds bounds = LayoutBounds.ZERO;
+        private Set<VisualState> visualStates = Set.of();
+
+        public WebNode(KairoId id, String componentType, Map<String, String> props, ComputedStyle style) {
+            this.id = id;
+            this.componentType = componentType;
+            if (props != null) this.props.putAll(props);
+            if (style != null) this.style = style;
+        }
+
+        @Override public KairoId id() { return id; }
+        @Override public String componentType() { return componentType; }
+        public Map<String, String> props() { return props; }
+        public List<KairoId> childOrder() { return childOrder; }
+        public ComputedStyle style() { return style; }
+        public LayoutBounds bounds() { return bounds; }
+        public Set<VisualState> visualStates() { return visualStates; }
+    }
+
+    private final Map<KairoId, WebNode> nodes = new LinkedHashMap<>();
+    private final List<RenderPatch> pendingPatches = new ArrayList<>();
+    private final List<RenderPatch> allAppliedPatches = new ArrayList<>();
+    private KairoId rootId;
+    private Consumer<UIEvent> eventSink = ignored -> {};
+    private Consumer<List<RenderPatch>> patchListener = ignored -> {};
+
+    @Override
+    public Capabilities capabilities() {
+        return new Capabilities(true, true, true, "web-dom");
+    }
+
+    @Override
+    public LayoutEngine.LeafMeasurer leafMeasurer() {
+        return (node, constraints) -> {
+            String type = node.componentType();
+            String text = node.props().getOrDefault("text", node.props().getOrDefault("value", ""));
+            double approxCharWidth = 8.5;
+            double approxLineHeight = 22.0;
+            if ("Button".equals(type) || "NavItem".equals(type) || "DrawerItem".equals(type)) {
+                double w = Math.max(80, text.length() * approxCharWidth + 28);
+                return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), w), 38);
+            }
+            if ("Input".equals(type) || "TextArea".equals(type)) {
+                return new LayoutEngine.MeasuredSize(constraints.maxWidth(), "TextArea".equals(type) ? 84 : 40);
+            }
+            if ("Text".equals(type) || "TopBarTitle".equals(type)) {
+                int lines = Math.max(1, text.length() / 32 + 1);
+                return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), Math.max(60, text.length() * approxCharWidth)), lines * approxLineHeight);
+            }
+            if ("Image".equals(type) || "TopBarLogo".equals(type)) {
+                return new LayoutEngine.MeasuredSize(32, 32);
+            }
+            if ("Divider".equals(type) || "DrawerDivider".equals(type)) {
+                return new LayoutEngine.MeasuredSize(constraints.maxWidth(), 1);
+            }
+            if ("Progress".equals(type)) {
+                return new LayoutEngine.MeasuredSize(constraints.maxWidth(), 6);
+            }
+            return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), 120), 40);
+        };
+    }
+
+    @Override
+    public RenderHandle mountRoot(KairoId rootId, String componentType, Consumer<UIEvent> eventSink) {
+        this.eventSink = eventSink != null ? eventSink : ignored -> {};
+        nodes.clear();
+        pendingPatches.clear();
+        allAppliedPatches.clear();
+        this.rootId = rootId;
+        WebNode root = new WebNode(rootId, componentType, Map.of(), ComputedStyle.empty());
+        nodes.put(rootId, root);
+        return root;
+    }
+
+    @Override
+    public void apply(List<RenderPatch> patchBatch) {
+        if (patchBatch == null || patchBatch.isEmpty()) {
+            return;
+        }
+        for (RenderPatch patch : patchBatch) {
+            if (patch instanceof RenderPatch.CreateNode create) {
+                nodes.put(create.id(), new WebNode(create.id(), create.componentType(), create.props(), create.style()));
+            } else if (patch instanceof RenderPatch.UpdateProp prop) {
+                WebNode node = nodes.get(prop.id());
+                if (node != null) {
+                    if (prop.value() == null) node.props.remove(prop.property());
+                    else node.props.put(prop.property(), prop.value());
+                }
+            } else if (patch instanceof RenderPatch.UpdateStyle stylePatch) {
+                WebNode node = nodes.get(stylePatch.id());
+                if (node != null) node.style = stylePatch.style();
+            } else if (patch instanceof RenderPatch.UpdateVisualStates vsPatch) {
+                WebNode node = nodes.get(vsPatch.id());
+                if (node != null) node.visualStates = Set.copyOf(vsPatch.states());
+            } else if (patch instanceof RenderPatch.UpdateBounds boundsPatch) {
+                WebNode node = nodes.get(boundsPatch.id());
+                if (node != null) node.bounds = boundsPatch.bounds();
+            } else if (patch instanceof RenderPatch.InsertChild insert) {
+                WebNode parent = nodes.get(insert.parentId());
+                if (parent != null) {
+                    parent.childOrder.remove(insert.childId());
+                    int idx = Math.max(0, Math.min(insert.index(), parent.childOrder.size()));
+                    parent.childOrder.add(idx, insert.childId());
+                }
+            } else if (patch instanceof RenderPatch.MoveChild move) {
+                WebNode parent = nodes.get(move.parentId());
+                if (parent != null) {
+                    parent.childOrder.remove(move.childId());
+                    int idx = Math.max(0, Math.min(move.toIndex(), parent.childOrder.size()));
+                    parent.childOrder.add(idx, move.childId());
+                }
+            } else if (patch instanceof RenderPatch.RemoveNode remove) {
+                removeSubtree(remove.id());
+            }
+        }
+        pendingPatches.addAll(patchBatch);
+        allAppliedPatches.addAll(patchBatch);
+        patchListener.accept(patchBatch);
+    }
+
+    private void removeSubtree(KairoId id) {
+        WebNode removed = nodes.remove(id);
+        if (removed != null) {
+            for (KairoId childId : List.copyOf(removed.childOrder)) {
+                removeSubtree(childId);
+            }
+            removed.childOrder.clear();
+        }
+        for (WebNode node : nodes.values()) {
+            node.childOrder.remove(id);
+        }
+    }
+
+    @Override
+    public void unmountRoot(KairoId rootId) {
+        nodes.clear();
+        pendingPatches.clear();
+        this.rootId = null;
+    }
+
+    @Override
+    public Set<KairoId> mountedIds() {
+        return Set.copyOf(nodes.keySet());
+    }
+
+    @Override
+    public RendererTreeSnapshot inspectTree() {
+        Map<KairoId, RendererNodeSnapshot> treeNodes = new LinkedHashMap<>(nodes.size());
+        for (WebNode node : nodes.values()) {
+            treeNodes.put(node.id(), new RendererNodeSnapshot(node.id(), node.componentType(), node.childOrder));
+        }
+        return new RendererTreeSnapshot(rootId, treeNodes);
+    }
+
+    public void setPatchListener(Consumer<List<RenderPatch>> listener) {
+        this.patchListener = listener != null ? listener : ignored -> {};
+    }
+
+    public List<RenderPatch> drainPendingPatches() {
+        List<RenderPatch> drained = List.copyOf(pendingPatches);
+        pendingPatches.clear();
+        return drained;
+    }
+
+    public void dispatchEvent(UIEvent event) {
+        eventSink.accept(event);
+    }
+
+    public KairoId rootId() {
+        return rootId;
+    }
+
+    public Map<KairoId, WebNode> nodes() {
+        return nodes;
+    }
+}

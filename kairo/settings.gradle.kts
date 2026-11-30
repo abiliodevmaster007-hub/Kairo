@@ -26,9 +26,12 @@ include(
     ":libraries:kairo-platform-android",
     ":libraries:kairo-inspector",
     ":libraries:kairo-testkit",
+    ":libraries:kairo-renderer-web",
+    ":libraries:kairo-platform-web",
     ":tools:kairo-cli",
     ":tests:architecture-tests",
     ":tests:runtime-tests",
+    ":tests:web-tests",
     ":examples:login-slice",
     ":examples:gallery"
 )

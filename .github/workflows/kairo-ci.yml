@@ -28,7 +28,7 @@ jobs:
 
       - name: Run Architecture Boundary Tests (ArchUnit)
         working-directory: kairo
-        run: gradle :tests:architecture-tests:test --no-daemon --no-build-cache --rerun-tasks
+        run: gradle :tests:architecture-tests:test :tests:web-tests:test --no-daemon --no-build-cache --rerun-tasks
 
       - name: Run Full Test Suite & JaCoCo Coverage
         working-directory: kairo
@@ -55,7 +55,7 @@ jobs:
             libraries/kairo-components-basic libraries/kairo-components-input libraries/kairo-components-form \
             libraries/kairo-components-list libraries/kairo-components-navigation libraries/kairo-navigation libraries/kairo-async \
             libraries/kairo-resources libraries/kairo-renderer-api libraries/kairo-runtime \
-            libraries/kairo-inspector libraries/kairo-testkit tools/kairo-cli examples/gallery; then
+            libraries/kairo-inspector libraries/kairo-testkit libraries/kairo-renderer-web libraries/kairo-platform-web tools/kairo-cli examples/gallery tests/web-tests; then
             echo "ERROR: Forbidden platform import detected in neutral module!"
             exit 1
           fi

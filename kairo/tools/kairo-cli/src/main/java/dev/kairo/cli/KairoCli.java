@@ -36,6 +36,7 @@ public final class KairoCli {
                 case "doctor" -> handleDoctor(workDir, out);
                 case "inspect" -> handleInspect(args, workDir, out, err);
                 case "apk" -> handleApk(args, workDir, out, err);
+                case "web" -> handleWeb(args, workDir, out, err);
                 case "build" -> new GradleRunner().execute(GradleRunner.Action.BUILD, workDir, out, err);
                 case "run" -> new GradleRunner().execute(GradleRunner.Action.RUN, workDir, out, err);
                 case "clean" -> new GradleRunner().execute(GradleRunner.Action.CLEAN, workDir, out, err);
@@ -124,13 +125,31 @@ public final class KairoCli {
         return raw != null ? Path.of(raw).toAbsolutePath().normalize() : fallback;
     }
 
+    private static int handleWeb(String[] args, Path workDir, PrintStream out, PrintStream err) {
+        String portStr = resolveOptionValue(args, "--port");
+        int port = portStr != null ? Integer.parseInt(portStr) : 3030;
+        try {
+            dev.kairo.resources.ResourceManager rm = new dev.kairo.resources.ResourceManager(new dev.kairo.resources.DiskResourceLoader(workDir));
+            dev.kairo.platform.web.KairoWebServer server = new dev.kairo.platform.web.KairoWebServer(port, rm);
+            server.start();
+            out.println("Kairo Web Server started at http://localhost:" + port + " (project dir: " + workDir + ")");
+            out.println("Press Ctrl+C to stop.");
+            Thread.currentThread().join();
+            return 0;
+        } catch (Throwable ex) {
+            err.println("Failed to start Kairo Web Server: " + ex.getMessage());
+            return 1;
+        }
+    }
+
     private static void printHelp(PrintStream out) {
         out.println("""
-                Kairo CLI v0.1 (Declarative Java UI for Android)
+                Kairo CLI v0.1 (Declarative Java UI for Android & Web)
                 Comandos:
                   kairo create <nome> [--dir <pasta>] [--package <pkg>]   Criar projeto Kairo v1 completo
                   kairo doctor [--dir <pasta>]                            Verificar Java 17+, Gradle, SDK e ArchGuard
                   kairo inspect [pasta]                                   Validar XML, IR semântico e dialeto .kcss
+                  kairo web [--dir <pasta>] [--port <porta>]              Arrancar servidor Kairo Web na JVM 17
                   kairo apk [--dir <pasta>] [--release]                   Empacotar APK Android headless (sem Android Studio)
                   kairo build [--dir <pasta>]                             Compilar APK via assembleDebug
                   kairo run [--dir <pasta>]                               Instalar no emulador/dispositivo
