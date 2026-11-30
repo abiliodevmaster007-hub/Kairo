@@ -35,6 +35,12 @@ public abstract class KairoView<S> {
     protected void onEnter(NavigationArgs args) {
     }
 
+    /**
+     * Navigation lifecycle hook invoked when this View or Fragment is swapped out or exited.
+     */
+    protected void onExit() {
+    }
+
     protected final NavigationController navigate() {
         if (navigationController == null) {
             throw new IllegalStateException(
@@ -58,6 +64,10 @@ public abstract class KairoView<S> {
         NavigationArgs safeArgs = args != null ? args : NavigationArgs.empty();
         this.navigationArgs = safeArgs;
         onEnter(safeArgs);
+    }
+
+    final void notifyOnExit() {
+        onExit();
     }
 
     public final S state() {

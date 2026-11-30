@@ -32,7 +32,7 @@ public final class UIModelIntrospector {
             "getClass", "hashCode", "equals", "toString", "wait", "notify", "notifyAll",
             "initialState", "createController", "state", "controller", "stateSource", "uiStateSource",
             "setState", "setStateValue", "ensureInitialized",
-            "navigate", "args", "onEnter",
+            "navigate", "args", "onEnter", "onExit",
             "exposedBindings", "twoWayStringStates", "actions"
     );
 
