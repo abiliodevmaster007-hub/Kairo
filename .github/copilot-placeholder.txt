@@ -1,0 +1,1 @@
+I found a likely web failure: mountRoutes throws an IllegalStateException either on route validation or if the initial route cannot start. I am hardening resource lookup and removing record reflection compatibility issues.
