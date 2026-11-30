@@ -76,7 +76,7 @@ public final class UIModelIntrospector {
             Map<String, ActionMetadata> actions,
             List<String> validationErrors) {
         Map<String, List<Method>> groupedMethods = new LinkedHashMap<>();
-        boolean isRecord = cls.isRecord();
+        boolean isRecord = isRecordClass(cls);
 
         Class<?> cursor = cls;
         while (cursor != null
@@ -262,6 +262,18 @@ public final class UIModelIntrospector {
                 throw re;
             }
             throw new IllegalStateException("Property accessor '" + m.getName() + "' failed", cause);
+        }
+    }
+
+    private static boolean isRecordClass(Class<?> type) {
+        if (type == null) {
+            return false;
+        }
+        try {
+            Method m = Class.class.getMethod("isRecord");
+            return (boolean) m.invoke(type);
+        } catch (Throwable t) {
+            return false;
         }
     }
 }
