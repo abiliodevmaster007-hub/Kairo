@@ -7,10 +7,11 @@ import dev.kairo.layout.LayoutBounds;
 import dev.kairo.platform.web.WebServerProtocol;
 import dev.kairo.platform.web.WebSessionManager;
 import dev.kairo.renderer.api.RenderPatch;
-import dev.kairo.resources.DiskResourceLoader;
 import dev.kairo.resources.ResourceManager;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -36,12 +37,25 @@ final class KairoWebIntegrationTest {
     }
 
     @Test
-    void verifiesWebSessionManagerLoadsLoginSliceRoutes() {
+    void verifiesWebSessionManagerLoadsLoginSliceRoutes() throws IOException {
         Path resDir = Path.of("").toAbsolutePath().endsWith("web-tests")
-                ? Path.of("../../examples/login-slice/src/main/res")
-                : Path.of("examples/login-slice/src/main/res");
+                ? Path.of("../../examples/login-slice/src/main/res/kairo")
+                : Path.of("examples/login-slice/src/main/res/kairo");
 
-        ResourceManager rm = new ResourceManager(new DiskResourceLoader(resDir));
+        var builder = ResourceManager.inMemoryBuilder();
+        if (Files.exists(resDir)) {
+            try (var walk = Files.walk(resDir)) {
+                walk.filter(Files::isRegularFile).forEach(p -> {
+                    try {
+                        String rel = resDir.relativize(p).toString().replace('\\', '/');
+                        byte[] bytes = Files.readAllBytes(p);
+                        builder.putBytes(rel, bytes, null);
+                        builder.putBytes("kairo/" + rel, bytes, null);
+                    } catch (IOException ignored) {}
+                });
+            }
+        }
+        ResourceManager rm = new ResourceManager(builder.build());
         WebSessionManager sessionManager = new WebSessionManager(rm);
 
         WebSessionManager.Session session = sessionManager.createSession("/", 1280, 800);
