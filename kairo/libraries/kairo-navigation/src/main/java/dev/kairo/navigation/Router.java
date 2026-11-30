@@ -35,7 +35,10 @@ public final class Router {
             String viewPath,
             String screenName,
             boolean history,
-            Transition transition
+            Transition transition,
+            String shellView,
+            String slotName,
+            String initialRoute
     ) {
         public RouteDefinition {
             name = normalizeOptional(name);
@@ -43,10 +46,23 @@ public final class Router {
             viewPath = normalizeOptional(viewPath);
             screenName = normalizeOptional(screenName);
             transition = transition == null ? Transition.none() : transition;
+            shellView = normalizeOptional(shellView);
+            slotName = normalizeOptional(slotName);
+            initialRoute = normalizeOptional(initialRoute);
+        }
+
+        public RouteDefinition(
+                String name,
+                String pattern,
+                String viewPath,
+                String screenName,
+                boolean history,
+                Transition transition) {
+            this(name, pattern, viewPath, screenName, history, transition, null, null, null);
         }
 
         public RouteDefinition(String pattern, String screenName) {
-            this(null, pattern, null, screenName, true, Transition.none());
+            this(null, pattern, null, screenName, true, Transition.none(), null, null, null);
         }
 
         public static RouteDefinition named(
@@ -54,7 +70,7 @@ public final class Router {
                 String viewPath,
                 boolean history,
                 Transition transition) {
-            return new RouteDefinition(name, null, viewPath, null, history, transition);
+            return new RouteDefinition(name, null, viewPath, null, history, transition, null, null, null);
         }
 
         public String targetIdentifier() {
@@ -74,17 +90,34 @@ public final class Router {
             String viewPath,
             NavigationArgs args,
             boolean history,
-            Transition transition
+            Transition transition,
+            String shellView,
+            String slotName
     ) {
         public BackStackEntry {
             params = params == null ? Collections.emptyMap() : Collections.unmodifiableMap(new LinkedHashMap<>(params));
             queryParams = queryParams == null ? Collections.emptyMap() : Collections.unmodifiableMap(new LinkedHashMap<>(queryParams));
             args = args == null ? NavigationArgs.empty() : args;
             transition = transition == null ? Transition.none() : transition;
+            shellView = normalizeOptional(shellView);
+            slotName = normalizeOptional(slotName);
+        }
+
+        public BackStackEntry(
+                String path,
+                String screenName,
+                Map<String, String> params,
+                Map<String, String> queryParams,
+                String routeName,
+                String viewPath,
+                NavigationArgs args,
+                boolean history,
+                Transition transition) {
+            this(path, screenName, params, queryParams, routeName, viewPath, args, history, transition, null, null);
         }
 
         public BackStackEntry(String path, String screenName, Map<String, String> params) {
-            this(path, screenName, params, Map.of(), null, null, NavigationArgs.empty().withFallbackParams(params, Map.of()), true, Transition.none());
+            this(path, screenName, params, Map.of(), null, null, NavigationArgs.empty().withFallbackParams(params, Map.of()), true, Transition.none(), null, null);
         }
 
         public BackStackEntry(
@@ -92,7 +125,7 @@ public final class Router {
                 String screenName,
                 Map<String, String> params,
                 Map<String, String> queryParams) {
-            this(path, screenName, params, queryParams, null, null, NavigationArgs.empty().withFallbackParams(params, queryParams), true, Transition.none());
+            this(path, screenName, params, queryParams, null, null, NavigationArgs.empty().withFallbackParams(params, queryParams), true, Transition.none(), null, null);
         }
     }
 
@@ -211,7 +244,17 @@ public final class Router {
             this.initialRouteTarget = explicitInitial;
         }
         List<RouteDefinition> registered = new ArrayList<>();
-        for (NodeIR child : routesNode.children()) {
+        registerRouteChildren(routesNode.children(), null, null, registered, diagnostics);
+        return Collections.unmodifiableList(registered);
+    }
+
+    private void registerRouteChildren(
+            List<NodeIR> children,
+            String inheritedShell,
+            String inheritedSlot,
+            List<RouteDefinition> registered,
+            Diagnostic.Bag diagnostics) {
+        for (NodeIR child : children) {
             if (!"Route".equals(child.componentType())) {
                 continue;
             }
@@ -219,6 +262,12 @@ public final class Router {
             String view = normalizeOptional(child.properties().get("view"));
             String pattern = normalizeOptional(child.properties().get("path"));
             String screen = normalizeOptional(child.properties().get("screen"));
+            String shell = firstNonBlank(child.properties().get("shell"), inheritedShell);
+            String slot = firstNonBlank(child.properties().get("slot"), inheritedSlot);
+            String childInitial = firstNonBlank(
+                    child.properties().get("initialRoute"),
+                    child.properties().get("initial")
+            );
             String historyRaw = child.properties().get("history");
             boolean history = historyRaw == null || !"false".equalsIgnoreCase(historyRaw.trim());
             Transition transition = Transition.fromName(child.properties().get("transition"));
@@ -238,14 +287,43 @@ public final class Router {
                 }
                 throw new IllegalArgumentException("<Route> requires 'view' or 'screen'");
             }
-            RouteDefinition def = new RouteDefinition(name, pattern, view, screen, history, transition);
+
+            boolean hasNestedRoutes = false;
+            for (NodeIR nested : child.children()) {
+                if ("Route".equals(nested.componentType())) {
+                    hasNestedRoutes = true;
+                    break;
+                }
+            }
+            if (hasNestedRoutes && childInitial == null) {
+                for (NodeIR nested : child.children()) {
+                    if ("Route".equals(nested.componentType())) {
+                        childInitial = firstNonBlank(
+                                nested.properties().get("name"),
+                                nested.properties().get("path")
+                        );
+                        if (childInitial != null) break;
+                    }
+                }
+            }
+
+            RouteDefinition def = new RouteDefinition(
+                    name, pattern, view, screen, history, transition,
+                    shell, slot != null ? slot : (shell != null ? "content" : null),
+                    hasNestedRoutes ? childInitial : null
+            );
             registerRoute(def);
             registered.add(def);
             if (isInitial) {
                 this.initialRouteTarget = def.targetIdentifier();
             }
+
+            if (hasNestedRoutes) {
+                String nextShell = view != null ? view : shell;
+                String nextSlot = slot != null ? slot : "content";
+                registerRouteChildren(child.children(), nextShell, nextSlot, registered, diagnostics);
+            }
         }
-        return Collections.unmodifiableList(registered);
     }
 
     public List<RouteDefinition> routes() {
@@ -604,6 +682,12 @@ public final class Router {
         // 1. Named route exact match
         for (RouteDefinition def : routes) {
             if (def.name() != null && def.name().equals(cleanTarget)) {
+                if (def.initialRoute() != null && !def.initialRoute().equals(cleanTarget)) {
+                    Optional<BackStackEntry> delegated = matchRoute(def.initialRoute(), explicitArgs, transitionOverride);
+                    if (delegated.isPresent()) {
+                        return delegated;
+                    }
+                }
                 NavigationArgs merged = (explicitArgs == null ? NavigationArgs.empty() : explicitArgs)
                         .withFallbackParams(Map.of(), queryParams);
                 Transition effTransition = transitionOverride != null ? transitionOverride : def.transition();
@@ -616,7 +700,9 @@ public final class Router {
                         def.viewPath(),
                         merged,
                         def.history(),
-                        effTransition
+                        effTransition,
+                        def.shellView(),
+                        def.slotName()
                 ));
             }
         }
@@ -662,7 +748,9 @@ public final class Router {
                         def.viewPath(),
                         merged,
                         def.history(),
-                        effTransition
+                        effTransition,
+                        def.shellView(),
+                        def.slotName()
                 ));
             }
         }
@@ -680,7 +768,9 @@ public final class Router {
                     wildcard.viewPath(),
                     merged,
                     wildcard.history(),
-                    effTransition
+                    effTransition,
+                    wildcard.shellView(),
+                    wildcard.slotName()
             ));
         }
 
@@ -709,7 +799,9 @@ public final class Router {
                         def.viewPath(),
                         merged,
                         def.history(),
-                        effTransition
+                        effTransition,
+                        def.shellView(),
+                        def.slotName()
                 ));
             }
         }
@@ -798,11 +890,14 @@ public final class Router {
         registry.register(ComponentDescriptor.builder("Route")
                 .role(SemanticRole.NAVIGATION)
                 .axis(LayoutAxisHint.LEAF)
-                .children(ChildrenPolicy.NONE)
+                .children(ChildrenPolicy.MULTIPLE)
                 .prop("name", String.class, "")
                 .prop("view", String.class, "")
                 .prop("path", String.class, "")
                 .prop("screen", String.class, "")
+                .prop("shell", String.class, "")
+                .prop("slot", String.class, "")
+                .prop("initialRoute", String.class, "")
                 .prop("history", Boolean.class, "true")
                 .prop("transition", String.class, "none")
                 .prop("initial", Boolean.class, "false")

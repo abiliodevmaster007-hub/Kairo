@@ -144,6 +144,10 @@ public final class ExpressionEvaluator {
             return model != null ? model : (parent != null ? parent.model() : null);
         }
 
+        public ModelMetadata metadata() {
+            return metadata != null ? metadata : (parent != null ? parent.metadata() : null);
+        }
+
         public boolean isNested() {
             return parent != null;
         }

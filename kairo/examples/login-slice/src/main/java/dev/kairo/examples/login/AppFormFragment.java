@@ -3,7 +3,10 @@ package dev.kairo.examples.login;
 import dev.kairo.annotations.UIState;
 import dev.kairo.runtime.KairoScreen;
 
-public final class AppFormScreen extends KairoScreen {
+/**
+ * Completely isolated Fragment controller for Form & declarative validation inputs.
+ */
+public final class AppFormFragment extends KairoScreen {
 
     @UIState
     String fullName = "Abílio Silva";
@@ -63,6 +66,10 @@ public final class AppFormScreen extends KairoScreen {
             feedbackMessage = "Por favor preencha o nome completo.";
             return;
         }
+        if (!email.contains("@")) {
+            feedbackMessage = "Por favor indique um email válido.";
+            return;
+        }
         if (!termsAccepted) {
             feedbackMessage = "É obrigatório aceitar os termos de utilização.";
             return;
@@ -70,7 +77,13 @@ public final class AppFormScreen extends KairoScreen {
         feedbackMessage = "Dados validados com sucesso para " + fullName + " (" + category + ")";
     }
 
-    public void goBack() {
-        navigate().back();
+    public void resetForm() {
+        fullName = "";
+        email = "";
+        category = "Arquitetura";
+        bio = "";
+        notificationsEnabled = true;
+        termsAccepted = false;
+        feedbackMessage = "Formulário reiniciado";
     }
 }

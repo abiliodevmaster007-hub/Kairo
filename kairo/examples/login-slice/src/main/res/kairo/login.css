@@ -29,20 +29,35 @@ Screen.login-page {
   background: token(color.surface);
 }
 
-Screen.dashboard-page {
+Screen.shell-page {
   background: token(color.surface);
 }
 
-Screen.tasks-page {
+Stack.shell-stack {
+  width: fill;
+  height: fill;
+  align: stretch;
+}
+
+Column.shell-frame {
+  width: fill;
+  height: fill;
+}
+
+Slot.main-slot {
+  width: fill;
+  grow: 1;
+}
+
+Fragment.fragment-page {
+  width: fill;
+  height: fill;
   background: token(color.surface);
 }
 
-Screen.form-page {
-  background: token(color.surface);
-}
-
-Screen.profile-page {
-  background: token(color.surface);
+Scroll.fragment-scroll {
+  width: fill;
+  height: fill;
 }
 
 Column.screen {
@@ -57,6 +72,10 @@ Card {
   border-radius: token(radius.md);
   padding: token(spacing.md);
   gap: token(spacing.sm);
+}
+
+Card.stat-card {
+  grow: 1;
 }
 
 Card.login-card {
@@ -79,6 +98,20 @@ Text.subtitle {
   font-size: 14px;
 }
 
+Text.shell-notice {
+  background: token(color.inputBg);
+  color: token(color.accent);
+  padding: token(spacing.xs) token(spacing.md);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+Text.drawer-title {
+  color: token(color.text);
+  font-size: 18px;
+  font-weight: 700;
+}
+
 Input.field, Input {
   background: token(color.inputBg);
   color: token(color.text);
@@ -87,6 +120,10 @@ Input.field, Input {
   border-radius: token(radius.sm);
   padding: token(spacing.sm) token(spacing.md);
   font-size: 15px;
+}
+
+Input.task-field {
+  grow: 1;
 }
 
 Input:focused, TextArea:focused {
@@ -136,9 +173,10 @@ Button:disabled {
   opacity: 0.45;
 }
 
-Divider {
+Divider, DrawerDivider {
   border-color: token(color.borderSubtle);
   border-width: token(border.thin);
+  height: 1px;
 }
 
 Progress {
@@ -146,26 +184,40 @@ Progress {
   border-radius: token(radius.xs);
 }
 
-/* Navigation components styles */
 Row.topbar {
+  width: fill;
   background: #101014;
   border-color: token(color.borderSubtle);
+  border-width: token(border.thin);
   padding: token(spacing.sm) token(spacing.md);
+  gap: token(spacing.sm);
+  align: center;
 }
 
 Row.navbar {
+  width: fill;
   background: #101014;
   border-color: token(color.borderSubtle);
+  border-width: token(border.thin);
   padding: token(spacing.xs) token(spacing.sm);
+  gap: token(spacing.xs);
+  align: center;
 }
 
 Column.drawer {
+  width: 260px;
+  height: fill;
+  align: start;
   background: #101014;
   border-color: token(color.borderSubtle);
+  border-width: token(border.thin);
   padding: token(spacing.md);
+  gap: token(spacing.sm);
 }
 
 Button.fab-pos-bottom-end {
+  align: end;
+  margin: token(spacing.md);
   background: token(color.primary);
   border-radius: 9999px;
   padding: token(spacing.md);

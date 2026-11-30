@@ -6,7 +6,7 @@
         android:label="Kairo App">
 
         <activity
-            android:name="dev.kairo.examples.login.android.KairoLoginActivity"
+            android:name="dev.kairo.platform.android.KairoMainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

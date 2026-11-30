@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 final class CompleteAppMultiScreenTest {
 
     @Test
-    void verifiesMultiScreenApplicationAllComponentsAndTransitions() throws Exception {
+    void verifiesShellSlotAndIsolatedFragmentsAcrossAllRoutesWithoutLayoutRepetition() throws Exception {
         ComponentRegistry registry = new ComponentRegistry();
         BasicComponents.registerAll(registry);
         InputComponents.registerAll(registry);
@@ -39,42 +39,40 @@ final class CompleteAppMultiScreenTest {
 
         String routesXml = Files.readString(resDir.resolve("routes.xml"), StandardCharsets.UTF_8);
         String loginXml = Files.readString(resDir.resolve("login.xml"), StandardCharsets.UTF_8);
-        String dashboardXml = Files.readString(resDir.resolve("dashboard.xml"), StandardCharsets.UTF_8);
-        String tasksXml = Files.readString(resDir.resolve("tasks.xml"), StandardCharsets.UTF_8);
-        String formXml = Files.readString(resDir.resolve("form.xml"), StandardCharsets.UTF_8);
-        String profileXml = Files.readString(resDir.resolve("profile.xml"), StandardCharsets.UTF_8);
+        String mainXml = Files.readString(resDir.resolve("main.xml"), StandardCharsets.UTF_8);
+        String dashboardXml = Files.readString(resDir.resolve("fragments/dashboard.xml"), StandardCharsets.UTF_8);
+        String tasksXml = Files.readString(resDir.resolve("fragments/tasks.xml"), StandardCharsets.UTF_8);
+        String formXml = Files.readString(resDir.resolve("fragments/form.xml"), StandardCharsets.UTF_8);
+        String profileXml = Files.readString(resDir.resolve("fragments/profile.xml"), StandardCharsets.UTF_8);
         String css = Files.readString(resDir.resolve("login.css"), StandardCharsets.UTF_8);
 
         KairoXmlParser parser = new KairoXmlParser();
         var routesDoc = parser.parseDocument("routes.xml", routesXml);
         assertThat(routesDoc.diagnostics().hasErrors()).isFalse();
 
-        var loginDoc = parser.parseDocument("login.xml", loginXml);
-        assertThat(loginDoc.diagnostics().hasErrors()).isFalse();
+        assertThat(parser.parseDocument("login.xml", loginXml).diagnostics().hasErrors()).isFalse();
+        assertThat(parser.parseDocument("main.xml", mainXml).diagnostics().hasErrors()).isFalse();
+        assertThat(parser.parseDocument("fragments/dashboard.xml", dashboardXml).diagnostics().hasErrors()).isFalse();
+        assertThat(parser.parseDocument("fragments/tasks.xml", tasksXml).diagnostics().hasErrors()).isFalse();
+        assertThat(parser.parseDocument("fragments/form.xml", formXml).diagnostics().hasErrors()).isFalse();
+        assertThat(parser.parseDocument("fragments/profile.xml", profileXml).diagnostics().hasErrors()).isFalse();
 
-        var dashDoc = parser.parseDocument("dashboard.xml", dashboardXml);
-        assertThat(dashDoc.diagnostics().hasErrors()).isFalse();
+        KairoCssParser.ParseResult cssResult = new KairoCssParser().parseWithDiagnostics("login.css", css);
+        assertThat(cssResult.diagnostics().hasErrors()).isFalse();
+        CssStylesheet sheet = cssResult.stylesheet();
 
-        var tasksDoc = parser.parseDocument("tasks.xml", tasksXml);
-        assertThat(tasksDoc.diagnostics().hasErrors()).isFalse();
-
-        var formDoc = parser.parseDocument("form.xml", formXml);
-        assertThat(formDoc.diagnostics().hasErrors()).isFalse();
-
-        var profileDoc = parser.parseDocument("profile.xml", profileXml);
-        assertThat(profileDoc.diagnostics().hasErrors()).isFalse();
-
-        CssStylesheet sheet = new KairoCssParser().parse(css);
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
 
         runtime.registerXmlView("login.xml", loginXml);
-        runtime.registerXmlView("dashboard.xml", dashboardXml);
-        runtime.registerXmlView("tasks.xml", tasksXml);
-        runtime.registerXmlView("form.xml", formXml);
-        runtime.registerXmlView("profile.xml", profileXml);
+        runtime.registerXmlView("main.xml", mainXml);
+        runtime.registerXmlView("fragments/dashboard.xml", dashboardXml);
+        runtime.registerXmlView("fragments/tasks.xml", tasksXml);
+        runtime.registerXmlView("fragments/form.xml", formXml);
+        runtime.registerXmlView("fragments/profile.xml", profileXml);
 
         runtime.mountRoutes(routesDoc, sheet, Fixtures.STANDARD_PHONE);
+        runtime.verifyRendererConsistency();
 
         // 1. Initial Screen: Login
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("login");
@@ -82,41 +80,81 @@ final class CompleteAppMultiScreenTest {
 
         EventTestDriver driver = new EventTestDriver(renderer);
 
-        // Type credentials and log in
+        // Log in -> replaces into Shell route ("main" -> initialRoute "dashboard")
         driver.typeText("email", "abilio@kairo.dev");
         driver.typeText("password", "master123");
         driver.click("submit");
+        runtime.verifyRendererConsistency();
 
-        // 2. Transitioned to Dashboard
+        // 2. Shell mounted once with Dashboard fragment inside <Slot name="content">
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("dashboard");
+        assertThat(runtime.navigation().currentEntry().shellView()).isEqualTo("main.xml");
+        assertThat(renderer.findByLogicalId("mainScreen")).isNotNull();
+        assertThat(renderer.findByLogicalId("mainSlot")).isNotNull();
+        assertThat(renderer.findByLogicalId("appTopBar")).isNotNull();
+        assertThat(renderer.findByLogicalId("appNavBar")).isNotNull();
+        assertThat(renderer.findByLogicalId("shellFab")).isNotNull();
+        assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Painel Principal");
         assertThat(renderer.findByLogicalId("widgetCountText").props.get("text")).isEqualTo("47 Componentes");
-        assertThat(renderer.findByLogicalId("dashBannerText").props.get("text")).contains("Kairo");
 
-        // Navigate to Tasks screen via button
-        driver.click("btnOpenTasks");
+        // Trigger isolated fragment state update + shell state update without recreating shell
+        var shellRootId = renderer.findByLogicalId("mainScreen").id;
+        driver.click("btnDashPing");
+        assertThat(renderer.findByLogicalId("dashBannerText").props.get("text")).contains("1x");
+        driver.click("btnNotifications");
+        assertThat(renderer.findByLogicalId("shellNotice").props.get("text")).contains("3 notificações");
+        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+
+        // 3. Swap to Tasks fragment via NavBar while preserving shell instance & shell state!
+        driver.click("navTasks");
+        runtime.verifyRendererConsistency();
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("tasks");
+        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+        assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Tarefas e Listas");
+        assertThat(renderer.findByLogicalId("shellNotice").props.get("text")).contains("3 notificações");
+        assertThat(renderer.findByLogicalId("dashboardFragment")).isNull();
+        assertThat(renderer.findByLogicalId("tasksFragment")).isNotNull();
 
-        // 3. Tasks Screen: Add item and verify
+        // Mutate isolated TasksFragment state
         driver.typeText("taskInput", "Testar reconciliacao");
         driver.click("btnAddTask");
+        assertThat(renderer.findByLogicalId("taskStatus").props.get("text")).contains("3 tarefa(s)");
 
-        // Navigate to Form screen
-        runtime.navigation().to("form");
+        // 4. Open Shell Drawer and navigate to Form fragment
+        driver.click("btnToggleDrawer");
+        assertThat(renderer.findByLogicalId("appDrawer")).isNotNull();
+        driver.click("drawerItemForm");
+        runtime.verifyRendererConsistency();
+
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("form");
+        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+        assertThat(renderer.findByLogicalId("appDrawer")).isNull();
+        assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Formulário e Validação");
+        assertThat(renderer.findByLogicalId("tasksFragment")).isNull();
+        assertThat(renderer.findByLogicalId("formFragment")).isNotNull();
 
-        // 4. Form Screen: Type in form and submit
         driver.typeText("formName", "Abílio DevMaster");
         driver.click("btnSubmitForm");
         assertThat(renderer.findByLogicalId("formFeedback").props.get("text")).contains("Abílio DevMaster");
 
-        // Navigate to Profile screen
-        runtime.navigation().to("profile");
+        // 5. Navigate to Profile fragment via NavBar & test Logout
+        driver.click("navProfile");
+        runtime.verifyRendererConsistency();
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("profile");
+        assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Perfil e Definições");
         assertThat(renderer.findByLogicalId("profUserName").props.get("text")).isEqualTo("Abílio DevMaster");
 
-        // 5. Logout returns to login
-        driver.click("btnLogout");
+        // Back returns to form fragment inside same shell
+        assertThat(runtime.navigation().back()).isTrue();
+        assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("form");
+        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+
+        // Logout via Drawer unmounts shell and returns to standalone Login
+        driver.click("btnToggleDrawer");
+        driver.click("drawerLogout");
+        runtime.verifyRendererConsistency();
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("login");
+        assertThat(renderer.findByLogicalId("mainScreen")).isNull();
         assertThat(renderer.findByLogicalId("heading").props.get("text")).isEqualTo("Entrar na conta");
 
         runtime.destroy();

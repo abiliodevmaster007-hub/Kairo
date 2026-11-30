@@ -85,6 +85,7 @@ public final class AndroidPlatformHost {
 
         AndroidRenderer renderer = new AndroidRenderer(context, assetsCap.resourceManager());
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        runtime.setResourceManager(assetsCap.resourceManager());
         return new MountedHost(renderer, runtime, assetsCap.resourceManager(), capabilities);
     }
 

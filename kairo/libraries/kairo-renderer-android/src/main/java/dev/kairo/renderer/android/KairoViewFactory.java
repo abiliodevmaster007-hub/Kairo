@@ -60,7 +60,7 @@ public final class KairoViewFactory {
 
     public View createView(KairoId id, String componentType, Consumer<UIEvent> eventSink) {
         return switch (componentType) {
-            case "Screen", "Column", "Row", "Box", "Stack", "Card", "Form", "FormField", "Routes" ->
+            case "Screen", "Fragment", "Slot", "Column", "Row", "Box", "Stack", "Card", "Form", "FormField", "Routes" ->
                     new KairoLayoutHostGroup(context);
             case "Scroll", "List" -> {
                 KairoLayoutHostGroup.KairoScrollView scroll = new KairoLayoutHostGroup.KairoScrollView(context);
@@ -144,7 +144,7 @@ public final class KairoViewFactory {
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 yield iv;
             }
-            case "Divider" -> new View(context);
+            case "Divider", "DrawerDivider" -> new View(context);
             case "Progress" -> new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             default -> new FrameLayout(context);
         };

@@ -4,10 +4,12 @@ import dev.kairo.annotations.UIState;
 import dev.kairo.runtime.KairoScreen;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
-public final class TasksScreen extends KairoScreen {
+/**
+ * Completely isolated Fragment controller for dynamic Tasks list management.
+ */
+public final class TasksFragment extends KairoScreen {
 
     public static final class TaskItem {
         private final String id;
@@ -38,9 +40,11 @@ public final class TasksScreen extends KairoScreen {
     @UIState
     List<TaskItem> tasks = new ArrayList<>();
 
-    public TasksScreen() {
+    private int nextTaskId = 3;
+
+    public TasksFragment() {
         tasks.add(new TaskItem("1", "Validar arquitetura neutra", true));
-        tasks.add(new TaskItem("2", "Testar componentes de navegação", false));
+        tasks.add(new TaskItem("2", "Isolar fragments dentro do Slot", false));
     }
 
     public void onTaskInputChanged(String text) {
@@ -49,34 +53,46 @@ public final class TasksScreen extends KairoScreen {
 
     public void addTask() {
         if (!taskInputText.isBlank()) {
-            String newId = String.valueOf(System.currentTimeMillis());
+            String newId = String.valueOf(nextTaskId++);
             tasks.add(new TaskItem(newId, taskInputText.trim(), false));
             taskInputText = "";
-            statusText = tasks.size() + " tarefas registadas";
+            updateStatus();
         }
     }
 
-    public void toggleTask() {
-        // Toggle the first pending task for test interaction
-        if (!tasks.isEmpty()) {
-            TaskItem first = tasks.get(0);
-            tasks.set(0, first.withDone(!first.done()));
+    public void toggleTask(String id) {
+        for (int i = 0; i < tasks.size(); i++) {
+            TaskItem item = tasks.get(i);
+            if (item.id().equals(id)) {
+                tasks.set(i, item.withDone(!item.done()));
+                updateStatus();
+                return;
+            }
         }
     }
 
-    public void deleteTask() {
-        if (!tasks.isEmpty()) {
-            tasks.remove(tasks.size() - 1);
-            statusText = tasks.size() + " tarefas registadas";
+    public void deleteTask(String id) {
+        for (int i = 0; i < tasks.size(); i++) {
+            if (tasks.get(i).id().equals(id)) {
+                tasks.remove(i);
+                updateStatus();
+                return;
+            }
         }
     }
 
     public void clearAll() {
         tasks.clear();
-        statusText = "0 tarefas registadas";
+        updateStatus();
     }
 
-    public void goBack() {
-        navigate().back();
+    private void updateStatus() {
+        int doneCount = 0;
+        for (int i = 0; i < tasks.size(); i++) {
+            if (tasks.get(i).done()) {
+                doneCount++;
+            }
+        }
+        statusText = tasks.size() + " tarefa(s) • " + doneCount + " concluída(s)";
     }
 }

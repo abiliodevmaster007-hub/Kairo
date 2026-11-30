@@ -1,4 +1,4 @@
-package dev.kairo.examples.login.android;
+package dev.kairo.platform.android;
 
 import android.app.Activity;
 import android.os.Bundle;
@@ -9,32 +9,31 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
-import dev.kairo.components.input.InputComponents;
 import dev.kairo.components.form.FormController;
+import dev.kairo.components.input.InputComponents;
 import dev.kairo.components.list.KairoListDiff;
 import dev.kairo.components.navigation.NavigationComponents;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
 import dev.kairo.layout.LayoutConstraints;
 import dev.kairo.navigation.Router;
-import dev.kairo.platform.android.AndroidPlatformHost;
 import dev.kairo.renderer.android.AndroidRenderer;
+import dev.kairo.resources.ResourceManager;
 import dev.kairo.runtime.KairoRuntime;
-import dev.kairo.xml.KairoXmlParser;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Thin Android Activity host for Kairo's declarative multi-screen app.
+ * Standardized Android Activity host for declarative Kairo applications.
+ * Loads routes, XML views/fragments, CSS stylesheets, and assets directly from
+ * {@code assets/kairo/} without requiring per-app Android Activity boilerplate.
  */
-public final class KairoLoginActivity extends Activity {
+public class KairoMainActivity extends Activity {
+    private AndroidPlatformHost platformHost;
     private AndroidPlatformHost.MountedHost mountedHost;
     private FrameLayout insetHost;
 
@@ -50,11 +49,13 @@ public final class KairoLoginActivity extends Activity {
             KairoListDiff.registerAll(registry);
             Router.registerAll(registry);
             NavigationComponents.registerAll(registry);
+            onConfigureRegistry(registry);
 
-            AndroidPlatformHost platformHost = new AndroidPlatformHost();
+            platformHost = new AndroidPlatformHost();
             mountedHost = platformHost.bootstrap(this, registry);
             AndroidRenderer renderer = mountedHost.renderer();
             KairoRuntime runtime = mountedHost.runtime();
+            ResourceManager resources = mountedHost.resourceManager();
 
             ViewGroup rootHost = renderer.rootContainerView();
             rootHost.setBackgroundColor(0xFF09090B);
@@ -63,21 +64,13 @@ public final class KairoLoginActivity extends Activity {
             insetHost.setFitsSystemWindows(true);
             insetHost.setBackgroundColor(0xFF09090B);
 
-            String routesXml = readAsset("kairo/routes.xml");
-            String loginXml = readAsset("kairo/login.xml");
-            String dashboardXml = readAsset("kairo/dashboard.xml");
-            String tasksXml = readAsset("kairo/tasks.xml");
-            String formXml = readAsset("kairo/form.xml");
-            String profileXml = readAsset("kairo/profile.xml");
-            String css = readAsset("kairo/login.css");
+            String routesXml = resolveFirstAvailableText(resources, routesAssetCandidates());
+            if (routesXml == null) {
+                throw new IllegalStateException("Missing declarative routes manifest in assets (expected kairo/routes.xml)");
+            }
 
-            runtime.registerXmlView("login.xml", loginXml);
-            runtime.registerXmlView("dashboard.xml", dashboardXml);
-            runtime.registerXmlView("tasks.xml", tasksXml);
-            runtime.registerXmlView("form.xml", formXml);
-            runtime.registerXmlView("profile.xml", profileXml);
-
-            CssStylesheet stylesheet = new KairoCssParser().parse(css);
+            String css = resolveFirstAvailableText(resources, stylesheetAssetCandidates());
+            CssStylesheet stylesheet = css != null ? new KairoCssParser().parse(css) : CssStylesheet.empty();
 
             DisplayMetrics metrics = getResources().getDisplayMetrics();
             int width = metrics != null && metrics.widthPixels > 0 ? metrics.widthPixels : 1080;
@@ -99,6 +92,58 @@ public final class KairoLoginActivity extends Activity {
         } catch (Throwable ex) {
             showStartupErrorScreen(ex);
         }
+    }
+
+    protected void onConfigureRegistry(ComponentRegistry registry) {
+        // Hook for apps with custom Java components
+    }
+
+    protected String[] routesAssetCandidates() {
+        return new String[] { "kairo/routes.xml", "routes.xml" };
+    }
+
+    protected String[] stylesheetAssetCandidates() {
+        return new String[] { "kairo/app.css", "app.css", "kairo/login.css", "login.css" };
+    }
+
+    protected final KairoRuntime kairoRuntime() {
+        return mountedHost != null ? mountedHost.runtime() : null;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (platformHost != null && mountedHost != null
+                && platformHost.onSystemBackPressed(mountedHost.runtime().navigation())) {
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mountedHost != null) {
+            mountedHost.destroy();
+            mountedHost = null;
+        }
+        super.onDestroy();
+    }
+
+    private static String resolveFirstAvailableText(ResourceManager resources, String[] candidates) {
+        if (resources == null || candidates == null) {
+            return null;
+        }
+        for (int i = 0; i < candidates.length; i++) {
+            String path = candidates[i];
+            if (path == null || path.isBlank()) {
+                continue;
+            }
+            Optional<String> found = resources.resolveText(path);
+            if (found.isPresent()) {
+                return found.get();
+            }
+        }
+        return null;
     }
 
     private static Map<String, String> buildScaledSpacingTokens(float density) {
@@ -127,28 +172,5 @@ public final class KairoLoginActivity extends Activity {
         scroll.setBackgroundColor(0xFF18181B);
         scroll.addView(tv);
         setContentView(scroll);
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (mountedHost != null) {
-            mountedHost.destroy();
-            mountedHost = null;
-        }
-        super.onDestroy();
-    }
-
-    private String readAsset(String path) {
-        try (InputStream in = getAssets().open(path);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            throw new IllegalStateException("Missing asset: " + path, ex);
-        }
     }
 }

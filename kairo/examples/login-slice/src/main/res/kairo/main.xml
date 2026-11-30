@@ -1,0 +1,49 @@
+<Screen id="mainScreen" target="dev.kairo.examples.login.MainScreen" class="shell-page">
+  <Stack id="shellStack" class="shell-stack">
+    <Column id="shellFrame" class="shell-frame">
+      <TopBar id="appTopBar" class="topbar">
+        <TopBarLeading>
+          <TopBarAction id="btnToggleDrawer" text="{drawerToggleText}" onClick="toggleDrawer"/>
+          <TopBarLogo src="images/kairo_emblem.png"/>
+        </TopBarLeading>
+        <TopBarCenter>
+          <TopBarTitle id="shellTopTitle" text="{currentTitle}" subtitle="{currentSubtitle}"/>
+        </TopBarCenter>
+        <TopBarTrailing>
+          <TopBarAction id="btnNotifications" text="{notificationsLabel}" onClick="openNotifications"/>
+        </TopBarTrailing>
+      </TopBar>
+
+      <Text id="shellNotice" class="shell-notice" if="{shellStatus != ''}">{shellStatus}</Text>
+
+      <Slot id="mainSlot" name="content" class="main-slot"/>
+
+      <NavBar id="appNavBar" class="navbar">
+        <NavItem id="navDash" route="dashboard" text="Início"/>
+        <NavItem id="navTasks" route="tasks" text="Tarefas"/>
+        <NavItem id="navForm" route="form" text="Form"/>
+        <NavItem id="navProfile" route="profile" text="Perfil"/>
+      </NavBar>
+    </Column>
+
+    <Drawer id="appDrawer" class="drawer" if="{drawerOpen}" open="{drawerOpen}">
+      <DrawerHeader>
+        <Text id="drawerUser" class="drawer-title" value="Kairo Shell"/>
+        <DrawerBadge value="Pro"/>
+      </DrawerHeader>
+      <DrawerSection title="Módulos">
+        <DrawerItem id="drawerItemDash" route="dashboard" text="Painel Geral" onClick="openRouteFromDrawer('dashboard')"/>
+        <DrawerItem id="drawerItemTasks" route="tasks" text="Tarefas e Listas" onClick="openRouteFromDrawer('tasks')"/>
+        <DrawerItem id="drawerItemForm" route="form" text="Formulário" onClick="openRouteFromDrawer('form')"/>
+        <DrawerItem id="drawerItemProfile" route="profile" text="Perfil" onClick="openRouteFromDrawer('profile')"/>
+      </DrawerSection>
+      <DrawerDivider/>
+      <DrawerFooter>
+        <DrawerItem id="drawerCloseBtn" text="Fechar Menu" onClick="closeDrawer"/>
+        <DrawerItem id="drawerLogout" text="Terminar Sessão" onClick="logout"/>
+      </DrawerFooter>
+    </Drawer>
+
+    <FloatActionButton id="shellFab" text="+" onClick="onFabClick" position="bottom-end"/>
+  </Stack>
+</Screen>

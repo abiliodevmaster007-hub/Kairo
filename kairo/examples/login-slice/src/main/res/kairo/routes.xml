@@ -1,7 +1,9 @@
 <Routes initial="login">
     <Route name="login" view="login.xml" history="false" transition="fade"/>
-    <Route name="dashboard" view="dashboard.xml" transition="fade"/>
-    <Route name="tasks" view="tasks.xml" transition="slide"/>
-    <Route name="form" view="form.xml" transition="slide"/>
-    <Route name="profile" view="profile.xml" transition="slide"/>
+    <Route name="main" view="main.xml" initialRoute="dashboard" transition="fade">
+        <Route name="dashboard" view="fragments/dashboard.xml" slot="content" transition="fade"/>
+        <Route name="tasks" view="fragments/tasks.xml" slot="content" transition="slide"/>
+        <Route name="form" view="fragments/form.xml" slot="content" transition="slide"/>
+        <Route name="profile" view="fragments/profile.xml" slot="content" transition="slide"/>
+    </Route>
 </Routes>

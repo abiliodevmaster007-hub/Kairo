@@ -6,6 +6,7 @@ import dev.kairo.components.api.ComponentDescriptor.LayoutAxisHint;
 import dev.kairo.components.api.ComponentDescriptor.SemanticRole;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.events.CommonEvents;
+import dev.kairo.ir.BindingSpec;
 import dev.kairo.ir.NodeIR;
 
 import java.util.ArrayList;
@@ -36,7 +37,8 @@ public final class NavigationComponents {
         registry.register(ComponentDescriptor.builder("Fragment")
                 .role(SemanticRole.CONTAINER)
                 .axis(LayoutAxisHint.VERTICAL)
-                .children(ChildrenPolicy.SINGLE)
+                .children(ChildrenPolicy.MULTIPLE)
+                .prop("target", String.class, "")
                 .build());
 
         registry.register(ComponentDescriptor.builder("Slot")
@@ -139,52 +141,7 @@ public final class NavigationComponents {
                         .prop("enabled", Boolean.class, "true")
                         .build(),
                 (invocation, namedSlots) -> {
-                    List<NodeIR> expandedChildren = new ArrayList<>();
-                    for (NodeIR child : invocation.children()) {
-                        if ("TopBarBack".equals(child.componentType())) {
-                            String icon = child.properties().getOrDefault("icon", "arrow-left.svg");
-                            String onClick = child.properties().getOrDefault("onClick", "navigate().back()");
-                            List<NodeIR> backContent = List.of(
-                                    new NodeIR("Image", null, null, List.of("topbar-back-icon"), Map.of("src", icon, "alt", "Back"), Map.of(), Map.of(), null, List.of(), child.sourceLocation())
-                            );
-                            Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
-                            btnProps.remove("icon");
-                            Map<String, String> btnEvents = new LinkedHashMap<>(child.eventHandlers());
-                            if (!btnEvents.containsKey("onClick")) {
-                                btnEvents.put("onClick", onClick);
-                            }
-                            expandedChildren.add(new NodeIR("Button", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), btnProps, child.bindings(), btnEvents, child.slotName(), backContent, child.sourceLocation()));
-                        } else if ("TopBarTitle".equals(child.componentType())) {
-                            String text = child.properties().getOrDefault("text", "");
-                            String subtitle = child.properties().get("subtitle");
-                            List<NodeIR> titleContent = new ArrayList<>();
-                            titleContent.add(new NodeIR("Text", null, null, List.of("topbar-title-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            if (subtitle != null && !subtitle.isBlank()) {
-                                titleContent.add(new NodeIR("Text", null, null, List.of("topbar-subtitle-text"), Map.of("value", subtitle), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            }
-                            expandedChildren.add(new NodeIR("Column", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), Map.of("gap", "2"), Map.of(), Map.of(), child.slotName(), titleContent, child.sourceLocation()));
-                        } else if ("TopBarAction".equals(child.componentType())) {
-                            String icon = child.properties().get("icon");
-                            String text = child.properties().get("text");
-                            String onClick = child.properties().get("onClick");
-                            List<NodeIR> actionContent = new ArrayList<>();
-                            if (icon != null && !icon.isBlank()) {
-                                actionContent.add(new NodeIR("Image", null, null, List.of("topbar-action-icon"), Map.of("src", icon, "alt", text != null ? text : "action"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            }
-                            if (text != null && !text.isBlank()) {
-                                actionContent.add(new NodeIR("Text", null, null, List.of("topbar-action-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            }
-                            Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
-                            if (text != null) btnProps.put("text", text);
-                            Map<String, String> btnEvents = new LinkedHashMap<>(child.eventHandlers());
-                            if (onClick != null && !onClick.isBlank() && !btnEvents.containsKey("onClick")) {
-                                btnEvents.put("onClick", onClick);
-                            }
-                            expandedChildren.add(new NodeIR("Button", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), btnProps, child.bindings(), btnEvents, child.slotName(), actionContent, child.sourceLocation()));
-                        } else {
-                            expandedChildren.add(child);
-                        }
-                    }
+                    List<NodeIR> expandedChildren = expandTopBarChildren(invocation.children());
                     return new NodeIR(
                             "Row",
                             invocation.logicalId(),
@@ -271,45 +228,16 @@ public final class NavigationComponents {
                         .prop("open", Boolean.class, "false")
                         .build(),
                 (invocation, namedSlots) -> {
-                    List<NodeIR> expandedChildren = new ArrayList<>();
-                    for (NodeIR child : invocation.children()) {
-                        if ("DrawerItem".equals(child.componentType())) {
-                            String route = child.properties().get("route");
-                            String text = child.properties().get("text");
-                            String icon = child.properties().get("icon");
-                            String onClickAction = route != null && !route.isBlank() ? "navigate('" + route + "')" : child.properties().get("onClick");
-                            
-                            List<NodeIR> itemContent = new ArrayList<>();
-                            if (icon != null && !icon.isBlank()) {
-                                itemContent.add(new NodeIR("Image", null, null, List.of("drawer-item-icon"), Map.of("src", icon, "alt", text != null ? text : "drawer-item"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            }
-                            if (text != null && !text.isBlank()) {
-                                itemContent.add(new NodeIR("Text", null, null, List.of("drawer-item-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            }
-                            itemContent.addAll(child.children());
-
-                            Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
-                            btnProps.remove("route");
-                            btnProps.remove("icon");
-                            btnProps.remove("text");
-                            if (text != null) btnProps.put("text", text);
-
-                            Map<String, String> btnEvents = new LinkedHashMap<>(child.eventHandlers());
-                            if (onClickAction != null && !onClickAction.isBlank() && !btnEvents.containsKey("onClick")) {
-                                btnEvents.put("onClick", onClickAction);
-                            }
-
-                            expandedChildren.add(new NodeIR("Button", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), btnProps, child.bindings(), btnEvents, child.slotName(), itemContent, child.sourceLocation()));
-                        } else {
-                            expandedChildren.add(child);
-                        }
-                    }
+                    List<NodeIR> expandedChildren = expandDrawerChildren(invocation.children());
+                    Map<String, String> colProps = new LinkedHashMap<>(invocation.properties());
+                    colProps.putIfAbsent("gap", "4");
+                    colProps.putIfAbsent("padding", "8");
                     return new NodeIR(
                             "Column",
                             invocation.logicalId(),
                             invocation.stableKeyExpr(),
                             invocation.styleClasses(),
-                            Map.of("gap", "4", "padding", "8"),
+                            colProps,
                             invocation.bindings(),
                             invocation.eventHandlers(),
                             invocation.slotName(),
@@ -437,5 +365,117 @@ public final class NavigationComponents {
                     );
                 }
         );
+    }
+
+    private static List<NodeIR> expandTopBarChildren(List<NodeIR> children) {
+        List<NodeIR> expandedChildren = new ArrayList<>();
+        for (NodeIR child : children) {
+            String type = child.componentType();
+            if ("TopBarBack".equals(type)) {
+                String icon = child.properties().getOrDefault("icon", "arrow-left.svg");
+                String onClick = child.properties().getOrDefault("onClick", "navigate().back()");
+                List<NodeIR> backContent = List.of(
+                        new NodeIR("Image", null, null, List.of("topbar-back-icon"), Map.of("src", icon, "alt", "Back"), Map.of(), Map.of(), null, List.of(), child.sourceLocation())
+                );
+                Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
+                btnProps.remove("icon");
+                btnProps.putIfAbsent("text", "Voltar");
+                Map<String, String> btnEvents = new LinkedHashMap<>(child.eventHandlers());
+                if (!btnEvents.containsKey("onClick")) {
+                    btnEvents.put("onClick", onClick);
+                }
+                expandedChildren.add(new NodeIR("Button", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), btnProps, child.bindings(), btnEvents, child.slotName(), backContent, child.sourceLocation()));
+            } else if ("TopBarTitle".equals(type)) {
+                String text = child.properties().getOrDefault("text", "");
+                String subtitle = child.properties().get("subtitle");
+                Map<String, BindingSpec> titleBindings = new LinkedHashMap<>();
+                BindingSpec textBinding = child.bindings().get("text");
+                if (textBinding != null) {
+                    titleBindings.put("value", new BindingSpec("value", textBinding.expression(), false, textBinding.sourceLocation()));
+                }
+                Map<String, BindingSpec> subBindings = new LinkedHashMap<>();
+                BindingSpec subBinding = child.bindings().get("subtitle");
+                if (subBinding != null) {
+                    subBindings.put("value", new BindingSpec("value", subBinding.expression(), false, subBinding.sourceLocation()));
+                }
+                List<NodeIR> titleContent = new ArrayList<>();
+                titleContent.add(new NodeIR("Text", child.logicalId() != null ? child.logicalId() + "_title" : null, null, List.of("topbar-title-text"), Map.of("value", text), titleBindings, Map.of(), null, List.of(), child.sourceLocation()));
+                if ((subtitle != null && !subtitle.isBlank()) || !subBindings.isEmpty()) {
+                    titleContent.add(new NodeIR("Text", child.logicalId() != null ? child.logicalId() + "_subtitle" : null, null, List.of("topbar-subtitle-text"), Map.of("value", subtitle != null ? subtitle : ""), subBindings, Map.of(), null, List.of(), child.sourceLocation()));
+                }
+                expandedChildren.add(new NodeIR("Column", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), Map.of("gap", "2"), Map.of(), Map.of(), child.slotName(), titleContent, child.sourceLocation()));
+            } else if ("TopBarAction".equals(type)) {
+                String icon = child.properties().get("icon");
+                String text = child.properties().get("text");
+                String onClick = child.properties().get("onClick");
+                List<NodeIR> actionContent = new ArrayList<>();
+                if (icon != null && !icon.isBlank()) {
+                    actionContent.add(new NodeIR("Image", null, null, List.of("topbar-action-icon"), Map.of("src", icon, "alt", text != null ? text : "action"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                }
+                if (text != null && !text.isBlank()) {
+                    actionContent.add(new NodeIR("Text", null, null, List.of("topbar-action-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                }
+                Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
+                if (text != null) btnProps.put("text", text);
+                Map<String, String> btnEvents = new LinkedHashMap<>(child.eventHandlers());
+                if (onClick != null && !onClick.isBlank() && !btnEvents.containsKey("onClick")) {
+                    btnEvents.put("onClick", onClick);
+                }
+                expandedChildren.add(new NodeIR("Button", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), btnProps, child.bindings(), btnEvents, child.slotName(), actionContent, child.sourceLocation()));
+            } else if ("TopBarLeading".equals(type)
+                    || "TopBarCenter".equals(type)
+                    || "TopBarTrailing".equals(type)
+                    || "TopBarActions".equals(type)) {
+                List<NodeIR> nested = expandTopBarChildren(child.children());
+                expandedChildren.add(new NodeIR("Row", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), child.properties(), child.bindings(), child.eventHandlers(), child.slotName(), nested, child.sourceLocation()));
+            } else {
+                expandedChildren.add(child);
+            }
+        }
+        return expandedChildren;
+    }
+
+    private static List<NodeIR> expandDrawerChildren(List<NodeIR> children) {
+        List<NodeIR> expandedChildren = new ArrayList<>();
+        for (NodeIR child : children) {
+            String type = child.componentType();
+            if ("DrawerItem".equals(type) || "DrawerSubItem".equals(type)) {
+                String route = child.properties().get("route");
+                String text = child.properties().get("text");
+                String icon = child.properties().get("icon");
+                String onClickAction = route != null && !route.isBlank() ? "navigate('" + route + "')" : child.properties().get("onClick");
+
+                List<NodeIR> itemContent = new ArrayList<>();
+                if (icon != null && !icon.isBlank()) {
+                    itemContent.add(new NodeIR("Image", null, null, List.of("drawer-item-icon"), Map.of("src", icon, "alt", text != null ? text : "drawer-item"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                }
+                if (text != null && !text.isBlank()) {
+                    itemContent.add(new NodeIR("Text", null, null, List.of("drawer-item-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                }
+                itemContent.addAll(child.children());
+
+                Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
+                btnProps.remove("route");
+                btnProps.remove("icon");
+                btnProps.remove("text");
+                if (text != null) btnProps.put("text", text);
+
+                Map<String, String> btnEvents = new LinkedHashMap<>(child.eventHandlers());
+                if (onClickAction != null && !onClickAction.isBlank() && !btnEvents.containsKey("onClick")) {
+                    btnEvents.put("onClick", onClickAction);
+                }
+
+                expandedChildren.add(new NodeIR("Button", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), btnProps, child.bindings(), btnEvents, child.slotName(), itemContent, child.sourceLocation()));
+            } else if ("DrawerHeader".equals(type)
+                    || "DrawerSection".equals(type)
+                    || "DrawerGroup".equals(type)
+                    || "DrawerFooter".equals(type)) {
+                List<NodeIR> nested = expandDrawerChildren(child.children());
+                expandedChildren.add(new NodeIR("Column", child.logicalId(), child.stableKeyExpr(), child.styleClasses(), child.properties(), child.bindings(), child.eventHandlers(), child.slotName(), nested, child.sourceLocation()));
+            } else {
+                expandedChildren.add(child);
+            }
+        }
+        return expandedChildren;
     }
 }

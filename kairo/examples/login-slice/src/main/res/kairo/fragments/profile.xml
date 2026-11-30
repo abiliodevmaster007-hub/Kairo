@@ -1,0 +1,35 @@
+<Fragment id="profileFragment" target="dev.kairo.examples.login.ProfileFragment" class="fragment-page">
+  <Scroll class="fragment-scroll">
+    <Column class="screen" gap="16" padding="16">
+      <Card elevation="2">
+        <Row align="center" gap="16">
+          <Image src="images/kairo_emblem.png" alt="Avatar de Utilizador" fit="contain"/>
+          <Column gap="4">
+            <Text id="profUserName" heading="true" value="{userName}"/>
+            <Text id="profUserRole" class="subtitle" value="{userRole}"/>
+            <DrawerBadge value="Sessão Ativa"/>
+          </Column>
+        </Row>
+
+        <Divider orientation="horizontal"/>
+
+        <Text heading="true" value="Preferências da Aplicação"/>
+        <Switch id="profTelemetry"
+                label="Diagnóstico Local em Memória"
+                checked="{telemetryEnabled}"
+                onChange="onTelemetryChanged"/>
+        <Select id="profLang"
+                options="Português,English,Español"
+                value="{selectedLanguage}"
+                onChange="onLanguageChanged"/>
+
+        <Text id="profStatus" class="feedback" if="{settingsStatus != ''}" value="{settingsStatus}"/>
+
+        <Row gap="12">
+          <Button id="btnSaveSettings" onClick="openSettings">Guardar</Button>
+          <Button id="btnLogout" onClick="logout">Terminar Sessão</Button>
+        </Row>
+      </Card>
+    </Column>
+  </Scroll>
+</Fragment>

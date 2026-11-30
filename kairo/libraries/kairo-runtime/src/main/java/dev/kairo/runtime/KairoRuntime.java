@@ -151,6 +151,15 @@ public final class KairoRuntime {
             int layoutNodesProcessed
     ) {}
 
+    private record SlotFragmentMount(
+            String routeName,
+            String viewPath,
+            IRDocument document,
+            CssStylesheet stylesheet,
+            Object model,
+            ModelMetadata modelMetadata
+    ) {}
+
     private static final int DEFAULT_IDENTITY_GRACE_FRAMES = 8;
     private static final int MAX_RECOMPUTE_PASSES = 32;
 
@@ -232,6 +241,9 @@ public final class KairoRuntime {
     private boolean mountingFromNavigation;
     private long navigationSequence = 0L;
     private Disposable navigationSubscription;
+    private String activeShellViewPath;
+    private final Map<String, SlotFragmentMount> activeSlotFragments = new LinkedHashMap<>();
+    private final List<Disposable> slotDisposables = new ArrayList<>();
 
     public KairoRuntime(ComponentRegistry registry, Renderer renderer) {
         this(registry, renderer, new NavigationController());
@@ -683,6 +695,9 @@ public final class KairoRuntime {
             nodeContexts.clear();
             bindingCache.clear();
             dirtySources.clear();
+            disposeSlotSubscriptions();
+            activeShellViewPath = null;
+            activeSlotFragments.clear();
             uiStateEntries.clear();
             uiStateTokenIndex.clear();
             pressedNodeIds.clear();
@@ -854,6 +869,112 @@ public final class KairoRuntime {
             return;
         }
 
+        String shellViewPath = entry.shellView();
+        if (shellViewPath == null || shellViewPath.isBlank()) {
+            Transition transition = event.transition() != null ? event.transition() : Transition.none();
+            renderer.prepareTransition(
+                    transition.type().name(),
+                    transition.direction().name(),
+                    transition.durationMillis(),
+                    event.back()
+            );
+
+            boolean prevFlag = this.mountingFromNavigation;
+            this.mountingFromNavigation = true;
+            try {
+                mountValidated(doc, effectiveSheet, targetModel, navigationViewport);
+            } finally {
+                this.mountingFromNavigation = prevFlag;
+            }
+            return;
+        }
+
+        Diagnostic.Bag fragmentDiag = validate(doc, targetModel);
+        if (fragmentDiag.hasErrors()) {
+            throw new IllegalStateException(formatDiagnostics("Kairo declarative validation failed:", fragmentDiag));
+        }
+
+        String normalizedShellPath = normalizeViewPath(shellViewPath);
+        String slotName = (entry.slotName() != null && !entry.slotName().isBlank())
+                ? entry.slotName()
+                : "content";
+        ModelMetadata targetMeta = UIModelIntrospector.introspect(targetModel);
+        CssStylesheet fragmentSheet = effectiveSheet;
+
+        if (Objects.equals(normalizedShellPath, activeShellViewPath)
+                && runtimeState == RuntimeState.MOUNTED
+                && lifecycleScope.isMounted()) {
+            if (this.stylesheet != null && fragmentSheet != null && this.stylesheet != fragmentSheet) {
+                fragmentSheet = mergeStylesheets(List.of(this.stylesheet, fragmentSheet));
+            }
+            SlotFragmentMount nextMount = new SlotFragmentMount(
+                    entry.routeName(),
+                    normalizeViewPath(viewPath),
+                    doc,
+                    fragmentSheet,
+                    targetModel,
+                    targetMeta
+            );
+            Transition transition = event.transition() != null ? event.transition() : Transition.none();
+            renderer.prepareTransition(
+                    transition.type().name(),
+                    transition.direction().name(),
+                    transition.durationMillis(),
+                    event.back()
+            );
+            SlotFragmentMount previousMount = activeSlotFragments.put(slotName, nextMount);
+            if (previousMount != null && previousMount.model() instanceof KairoView<?> prevKv && prevKv != targetModel) {
+                prevKv.notifyOnExit();
+            }
+            bindingCache.clear();
+            refreshSlotSubscriptions();
+            if (this.model instanceof KairoView<?> shellKv) {
+                shellKv.attachNavigationContext(navigation, entry.args());
+            }
+            recompute();
+            return;
+        }
+
+        ViewSource shellSource = resolveViewSource(shellViewPath);
+        if (shellSource == null) {
+            if (navigationHostActive) {
+                throw new IllegalStateException(
+                        "Cannot resolve shell XML view '" + shellViewPath + "' for navigation target '" + entry.path() + "'"
+                );
+            }
+            return;
+        }
+
+        IRDocument shellDoc = xmlParser.parseDocument(shellViewPath, shellSource.xml());
+        CssStylesheet shellSheet = resolveEffectiveStylesheet(shellDoc, shellSource, shellViewPath);
+        Object shellModel = instantiateTargetModel(shellDoc, shellViewPath);
+        if (shellModel instanceof KairoView<?> shellKv) {
+            shellKv.attachNavigationContext(navigation, entry.args());
+            shellKv.ensureInitialized();
+            shellKv.notifyOnEnter(entry.args());
+        }
+
+        if (mySequence != navigationSequence || runtimeState == RuntimeState.DISPOSED) {
+            return;
+        }
+
+        Diagnostic.Bag shellDiag = validate(shellDoc, shellModel);
+        if (shellDiag.hasErrors()) {
+            throw new IllegalStateException(formatDiagnostics("Kairo declarative validation failed:", shellDiag));
+        }
+
+        if (shellSheet != null && fragmentSheet != null && shellSheet != fragmentSheet) {
+            fragmentSheet = mergeStylesheets(List.of(shellSheet, fragmentSheet));
+        }
+        SlotFragmentMount nextMount = new SlotFragmentMount(
+                entry.routeName(),
+                normalizeViewPath(viewPath),
+                doc,
+                fragmentSheet,
+                targetModel,
+                targetMeta
+        );
+
         Transition transition = event.transition() != null ? event.transition() : Transition.none();
         renderer.prepareTransition(
                 transition.type().name(),
@@ -865,7 +986,16 @@ public final class KairoRuntime {
         boolean prevFlag = this.mountingFromNavigation;
         this.mountingFromNavigation = true;
         try {
-            mountValidated(doc, effectiveSheet, targetModel, navigationViewport);
+            if (runtimeState != RuntimeState.UNMOUNTED
+                    || lifecycleScope.isMounted()
+                    || currentTree != null
+                    || mountedRootId != null) {
+                unmount();
+            }
+            this.activeShellViewPath = normalizedShellPath;
+            this.activeSlotFragments.clear();
+            this.activeSlotFragments.put(slotName, nextMount);
+            mount(shellDoc, shellSheet, shellModel, navigationViewport);
         } finally {
             this.mountingFromNavigation = prevFlag;
         }
@@ -1226,9 +1356,19 @@ public final class KairoRuntime {
     }
 
     private void invokeActionBinding(ActionBinding binding, Object eventPayload) {
-        if (binding == null || binding.actionExpr() == null || binding.actionExpr().isBlank() || model == null) {
+        if (binding == null || binding.actionExpr() == null || binding.actionExpr().isBlank()) {
             return;
         }
+        Object actionModel = (binding.scope() != null && binding.scope().model() != null)
+                ? binding.scope().model()
+                : this.model;
+        if (actionModel == null) {
+            return;
+        }
+        ModelMetadata actionMeta = (binding.scope() != null && binding.scope().metadata() != null)
+                ? binding.scope().metadata()
+                : (actionModel == this.model ? this.modelMetadata : UIModelIntrospector.introspect(actionModel));
+
         ExprNode ast = ExpressionEvaluator.parseCached(binding.actionExpr());
         if (ast instanceof ExprNode.CallExpr chained
                 && chained.target() instanceof ExprNode.CallExpr rootCall
@@ -1254,19 +1394,19 @@ public final class KairoRuntime {
             return;
         }
 
-        if (model instanceof ScreenModel sm) {
+        if (actionModel instanceof ScreenModel sm) {
             Runnable legacyAction = sm.actions().get(actionName);
             if (legacyAction != null) {
                 legacyAction.run();
                 return;
             }
         }
-        if (modelMetadata != null) {
-            ModelMetadata.ResolvedAction resolved = modelMetadata.resolveAction(actionName);
+        if (actionMeta != null) {
+            ModelMetadata.ResolvedAction resolved = actionMeta.resolveAction(actionName);
             if (resolved != null) {
-                Object targetObj = resolved.onStateTarget() && model instanceof KairoView<?> kv
+                Object targetObj = resolved.onStateTarget() && actionModel instanceof KairoView<?> kv
                         ? kv.state()
-                        : model;
+                        : actionModel;
                 resolved.metadata().invoke(targetObj, explicitArgs, eventPayload);
                 return;
             }
@@ -1323,6 +1463,7 @@ public final class KairoRuntime {
     }
 
     private void subscribeModelDependencies() {
+        disposeSlotSubscriptions();
         uiStateEntries.clear();
         uiStateTokenIndex.clear();
         if (model == null) return;
@@ -1330,57 +1471,126 @@ public final class KairoRuntime {
 
         lifecycleScope.ownForMount(runtimeUiStatePulse.subscribeAny(this::onUiStateSyncPulse));
 
-        if (model instanceof KairoView<?> kv) {
+        subscribeTargetModel(model, modelMetadata, seen, null);
+        for (SlotFragmentMount slotMount : activeSlotFragments.values()) {
+            subscribeTargetModel(slotMount.model(), slotMount.modelMetadata(), seen, slotDisposables);
+        }
+    }
+
+    private void refreshSlotSubscriptions() {
+        disposeSlotSubscriptions();
+        Set<Object> activeOwners = Collections.newSetFromMap(new IdentityHashMap<>());
+        collectModelOwners(this.model, activeOwners);
+        for (SlotFragmentMount mount : activeSlotFragments.values()) {
+            collectModelOwners(mount.model(), activeOwners);
+        }
+        uiStateEntries.removeIf(entry -> !activeOwners.contains(entry.owner));
+        uiStateTokenIndex.keySet().removeIf(owner -> !activeOwners.contains(owner));
+
+        Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (SlotFragmentMount slotMount : activeSlotFragments.values()) {
+            subscribeTargetModel(slotMount.model(), slotMount.modelMetadata(), seen, slotDisposables);
+        }
+    }
+
+    private static void collectModelOwners(Object targetObj, Set<Object> owners) {
+        if (targetObj == null) {
+            return;
+        }
+        owners.add(targetObj);
+        if (targetObj instanceof KairoView<?> kv && kv.state() != null) {
+            owners.add(kv.state());
+        }
+    }
+
+    private void disposeSlotSubscriptions() {
+        for (int i = 0; i < slotDisposables.size(); i++) {
+            try {
+                slotDisposables.get(i).dispose();
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup of replaced fragment subscriptions
+            }
+        }
+        slotDisposables.clear();
+    }
+
+    private void ownSubscription(Disposable disposable, List<Disposable> targetSlotDisposables) {
+        if (disposable == null) {
+            return;
+        }
+        if (targetSlotDisposables != null) {
+            targetSlotDisposables.add(disposable);
+        } else {
+            lifecycleScope.ownForMount(disposable);
+        }
+    }
+
+    private void subscribeTargetModel(
+            Object targetObj,
+            ModelMetadata targetMeta,
+            Set<Object> seen,
+            List<Disposable> targetSlotDisposables) {
+        if (targetObj == null) {
+            return;
+        }
+        if (targetObj instanceof KairoView<?> kv) {
             ReactiveSource stateSrc = kv.stateSource();
             if (seen.add(stateSrc)) {
-                lifecycleScope.ownForMount(stateSrc.subscribeAny(() -> {
-                    syncControllerRegistration(kv, seen);
+                ownSubscription(stateSrc.subscribeAny(() -> {
+                    syncControllerRegistration(kv, seen, targetSlotDisposables);
                     onSourceMutated(stateSrc);
-                }));
+                }), targetSlotDisposables);
             }
             ReactiveSource uiStateSrc = kv.uiStateSource();
             if (seen.add(uiStateSrc)) {
-                lifecycleScope.ownForMount(uiStateSrc.subscribeAny(this::onUiStateSyncPulse));
+                ownSubscription(uiStateSrc.subscribeAny(this::onUiStateSyncPulse), targetSlotDisposables);
             }
-            syncControllerRegistration(kv, seen);
+            syncControllerRegistration(kv, seen, targetSlotDisposables);
         }
 
-        if (model instanceof ScreenModel sm) {
+        if (targetObj instanceof ScreenModel sm) {
             for (Supplier<Object> supplier : sm.exposedBindings().values()) {
                 Object obj = supplier.get();
                 if (!seen.add(obj)) continue;
                 if (obj instanceof ReactiveSource reactive) {
-                    lifecycleScope.ownForMount(reactive.subscribeAny(() -> onSourceMutated(reactive)));
+                    ownSubscription(reactive.subscribeAny(() -> onSourceMutated(reactive)), targetSlotDisposables);
                 }
             }
             for (State<String> twoWay : sm.twoWayStringStates().values()) {
                 if (seen.add(twoWay)) {
-                    lifecycleScope.ownForMount(twoWay.subscribeAny(() -> onSourceMutated(twoWay)));
+                    ownSubscription(twoWay.subscribeAny(() -> onSourceMutated(twoWay)), targetSlotDisposables);
                 }
             }
         }
 
-        if (modelMetadata != null) {
-            registerObjectReactiveAndUiState(model, modelMetadata, seen);
+        if (targetMeta != null) {
+            registerObjectReactiveAndUiState(targetObj, targetMeta, seen, targetSlotDisposables);
         }
     }
 
-    private void syncControllerRegistration(KairoView<?> kv, Set<Object> seen) {
+    private void syncControllerRegistration(
+            KairoView<?> kv,
+            Set<Object> seen,
+            List<Disposable> targetSlotDisposables) {
         Object stateObj = kv.state();
         if (stateObj == null) {
             return;
         }
         ModelMetadata stateMeta = UIModelIntrospector.introspect(stateObj);
-        registerObjectReactiveAndUiState(stateObj, stateMeta, seen);
+        registerObjectReactiveAndUiState(stateObj, stateMeta, seen, targetSlotDisposables);
     }
 
-    private void registerObjectReactiveAndUiState(Object owner, ModelMetadata meta, Set<Object> seen) {
+    private void registerObjectReactiveAndUiState(
+            Object owner,
+            ModelMetadata meta,
+            Set<Object> seen,
+            List<Disposable> targetSlotDisposables) {
         if (owner == null || meta == null) return;
         for (PropertyMetadata prop : meta.properties().values()) {
             if (prop.reactive()) {
                 ReactiveSource rs = prop.readReactiveSource(owner);
                 if (rs != null && seen.add(rs)) {
-                    lifecycleScope.ownForMount(rs.subscribeAny(() -> onSourceMutated(rs)));
+                    ownSubscription(rs.subscribeAny(() -> onSourceMutated(rs)), targetSlotDisposables);
                 }
             }
             if (prop.uiState()) {
@@ -1488,6 +1698,8 @@ public final class KairoRuntime {
                     "root",
                     ComputedStyle.empty(),
                     List.of(),
+                    stylesheet,
+                    componentDefinitions,
                     targetGeneration,
                     nextNodeIndex,
                     nextParentByNode,
@@ -1655,6 +1867,8 @@ public final class KairoRuntime {
             String pathKey,
             ComputedStyle parentStyle,
             List<StyleEngine.StyleContext> ancestors,
+            CssStylesheet activeStylesheet,
+            Map<String, ComponentDefinition> activeComponentDefs,
             long targetGeneration,
             Map<KairoId, VirtualNode> targetNodeIndex,
             Map<KairoId, KairoId> targetParentByNode,
@@ -1668,7 +1882,7 @@ public final class KairoRuntime {
         }
 
         // Phase 8: Declarative <component name="..."> instantiation with isolated props, events, and slots
-        ComponentDefinition compDef = componentDefinitions.get(ir.componentType());
+        ComponentDefinition compDef = activeComponentDefs != null ? activeComponentDefs.get(ir.componentType()) : null;
         if (compDef != null && compDef.templateRoot() != null) {
             return buildDeclarativeComponent(
                     ir,
@@ -1680,6 +1894,8 @@ public final class KairoRuntime {
                     pathKey,
                     parentStyle,
                     ancestors,
+                    activeStylesheet,
+                    activeComponentDefs,
                     targetGeneration,
                     targetNodeIndex,
                     targetParentByNode,
@@ -1770,7 +1986,7 @@ public final class KairoRuntime {
         long styleStart = System.nanoTime();
         StyleEngine.StyleContext styleCtx = StyleEngine.StyleContext.from(ir, states, ancestors);
         StyleResolutionResult styleResult = styleEngine.resolveWithTrace(
-                stylesheet,
+                activeStylesheet,
                 styleCtx,
                 parentStyle,
                 themeRegistry,
@@ -1787,42 +2003,28 @@ public final class KairoRuntime {
         childAncestors.add(styleCtx);
 
         List<VirtualNode> children = new ArrayList<>();
-        for (int i = 0; i < ir.children().size(); i++) {
-            NodeIR childIR = ir.children().get(i);
-            if ("Item".equals(childIR.componentType())
-                    || childIR.bindings().containsKey("for")
-                    || childIR.properties().containsKey("for")) {
-                expandForDirective(
-                        childIR,
-                        scope,
-                        eventRedirects,
-                        idNamespace,
-                        id,
-                        pathKey + "/item-" + i,
-                        style,
-                        childAncestors,
-                        targetGeneration,
-                        targetNodeIndex,
-                        targetParentByNode,
-                        targetStyleTraces,
-                        targetNodeContexts,
-                        createdIdKeys,
-                        dirtySnapshot,
-                        styleNanosAcc,
-                        children
-                );
-                continue;
-            }
-            String childKeyHint = childIR.stableKeyExpr() != null ? childIR.stableKeyExpr() : String.valueOf(i);
-            VirtualNode childNode = buildNode(
-                    childIR,
-                    scope,
-                    eventRedirects,
-                    idNamespace,
+        SlotFragmentMount slotMount = "Slot".equals(ir.componentType())
+                ? activeSlotFragments.get(props.getOrDefault("name", "default"))
+                : null;
+        if (slotMount != null && slotMount.document() != null && slotMount.document().root() != null) {
+            String slotName = props.getOrDefault("name", "default");
+            String routeKey = slotMount.routeName() != null ? slotMount.routeName() : slotMount.viewPath();
+            String fragmentNamespace = idNamespace + "slot:" + slotName + ":" + routeKey + "::";
+            String fragmentPathKey = pathKey + "/slot:" + slotName + ":" + routeKey;
+            ExpressionEvaluator.EvaluationScope fragmentScope =
+                    ExpressionEvaluator.EvaluationScope.forModel(slotMount.model(), this::lookupUiStateToken);
+            CssStylesheet fragmentSheet = slotMount.stylesheet() != null ? slotMount.stylesheet() : activeStylesheet;
+            VirtualNode fragmentNode = buildNode(
+                    slotMount.document().root(),
+                    fragmentScope,
+                    Map.of(),
+                    fragmentNamespace,
                     id,
-                    pathKey + "/" + childKeyHint + ":" + childIR.componentType(),
+                    fragmentPathKey,
                     style,
                     childAncestors,
+                    fragmentSheet,
+                    slotMount.document().componentDefinitions(),
                     targetGeneration,
                     targetNodeIndex,
                     targetParentByNode,
@@ -1832,8 +2034,62 @@ public final class KairoRuntime {
                     dirtySnapshot,
                     styleNanosAcc
             );
-            if (childNode != null) {
-                children.add(childNode);
+            if (fragmentNode != null) {
+                children.add(fragmentNode);
+            }
+        } else {
+            for (int i = 0; i < ir.children().size(); i++) {
+                NodeIR childIR = ir.children().get(i);
+                if ("Item".equals(childIR.componentType())
+                        || childIR.bindings().containsKey("for")
+                        || childIR.properties().containsKey("for")) {
+                    expandForDirective(
+                            childIR,
+                            scope,
+                            eventRedirects,
+                            idNamespace,
+                            id,
+                            pathKey + "/item-" + i,
+                            style,
+                            childAncestors,
+                            activeStylesheet,
+                            activeComponentDefs,
+                            targetGeneration,
+                            targetNodeIndex,
+                            targetParentByNode,
+                            targetStyleTraces,
+                            targetNodeContexts,
+                            createdIdKeys,
+                            dirtySnapshot,
+                            styleNanosAcc,
+                            children
+                    );
+                    continue;
+                }
+                String childKeyHint = childIR.stableKeyExpr() != null ? childIR.stableKeyExpr() : String.valueOf(i);
+                VirtualNode childNode = buildNode(
+                        childIR,
+                        scope,
+                        eventRedirects,
+                        idNamespace,
+                        id,
+                        pathKey + "/" + childKeyHint + ":" + childIR.componentType(),
+                        style,
+                        childAncestors,
+                        activeStylesheet,
+                        activeComponentDefs,
+                        targetGeneration,
+                        targetNodeIndex,
+                        targetParentByNode,
+                        targetStyleTraces,
+                        targetNodeContexts,
+                        createdIdKeys,
+                        dirtySnapshot,
+                        styleNanosAcc
+                );
+                if (childNode != null) {
+                    children.add(childNode);
+                }
             }
         }
 
@@ -1857,6 +2113,8 @@ public final class KairoRuntime {
             String pathKey,
             ComputedStyle parentStyle,
             List<StyleEngine.StyleContext> ancestors,
+            CssStylesheet activeStylesheet,
+            Map<String, ComponentDefinition> activeComponentDefs,
             long targetGeneration,
             Map<KairoId, VirtualNode> targetNodeIndex,
             Map<KairoId, KairoId> targetParentByNode,
@@ -1932,6 +2190,8 @@ public final class KairoRuntime {
                 pathKey,
                 parentStyle,
                 ancestors,
+                activeStylesheet,
+                activeComponentDefs,
                 targetGeneration,
                 targetNodeIndex,
                 targetParentByNode,
@@ -1952,6 +2212,8 @@ public final class KairoRuntime {
             String pathKey,
             ComputedStyle parentStyle,
             List<StyleEngine.StyleContext> ancestors,
+            CssStylesheet activeStylesheet,
+            Map<String, ComponentDefinition> activeComponentDefs,
             long targetGeneration,
             Map<KairoId, VirtualNode> targetNodeIndex,
             Map<KairoId, KairoId> targetParentByNode,
@@ -2014,6 +2276,8 @@ public final class KairoRuntime {
                             pathKey + "/k:" + resolvedKey + "/" + c,
                             parentStyle,
                             ancestors,
+                            activeStylesheet,
+                            activeComponentDefs,
                             targetGeneration,
                             targetNodeIndex,
                             targetParentByNode,
@@ -2054,6 +2318,8 @@ public final class KairoRuntime {
                         pathKey + "/k:" + resolvedKey,
                         parentStyle,
                         ancestors,
+                        activeStylesheet,
+                        activeComponentDefs,
                         targetGeneration,
                         targetNodeIndex,
                         targetParentByNode,

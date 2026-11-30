@@ -1,0 +1,31 @@
+<Fragment id="dashboardFragment" target="dev.kairo.examples.login.DashboardFragment" class="fragment-page">
+  <Scroll class="fragment-scroll">
+    <Column class="screen" gap="16" padding="16">
+      <Row gap="12">
+        <Card id="cardStats1" class="stat-card" elevation="2">
+          <Text heading="true" value="Total de Widgets"/>
+          <Text id="widgetCountText" value="{widgetSummary}"/>
+          <Progress value="1.0" max="1.0" indeterminate="false"/>
+        </Card>
+        <Card id="cardStats2" class="stat-card" elevation="2">
+          <Text heading="true" value="Estado da Plataforma"/>
+          <Text value="Android + SceneGraph C++"/>
+          <Progress value="0.95" max="1.0" indeterminate="false"/>
+        </Card>
+      </Row>
+
+      <Divider orientation="horizontal"/>
+
+      <Card id="dashBannerCard" elevation="1">
+        <Text id="dashBannerText" value="{bannerText}"/>
+        <Button id="btnDashPing" onClick="triggerPing">{pingButtonText}</Button>
+      </Card>
+
+      <Row gap="12">
+        <Button id="btnOpenTasks" onClick="goToTasks">Ir para Tarefas</Button>
+        <Button id="btnOpenForm" onClick="goToForm">Preencher Formulário</Button>
+        <Button id="btnOpenProfile" onClick="goToProfile">Perfil</Button>
+      </Row>
+    </Column>
+  </Scroll>
+</Fragment>

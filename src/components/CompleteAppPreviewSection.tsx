@@ -38,7 +38,7 @@ interface Task {
 export function CompleteAppPreviewSection() {
   const [currentRoute, setCurrentRoute] = useState<RouteName>('login');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [activeCodeTab, setActiveCodeTab] = useState<'routes' | 'dashboard' | 'tasks' | 'form' | 'profile' | 'css' | 'activity'>('routes');
+  const [activeCodeTab, setActiveCodeTab] = useState<'routes' | 'shell' | 'dashboard' | 'tasks' | 'form' | 'profile' | 'css' | 'activity'>('routes');
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('abilio@kairo.dev');
@@ -141,202 +141,204 @@ export function CompleteAppPreviewSection() {
       file: 'examples/login-slice/src/main/res/kairo/routes.xml',
       code: `<Routes initial="login">
     <Route name="login" view="login.xml" history="false" transition="fade"/>
-    <Route name="dashboard" view="dashboard.xml" transition="fade"/>
-    <Route name="tasks" view="tasks.xml" transition="slide"/>
-    <Route name="form" view="form.xml" transition="slide"/>
-    <Route name="profile" view="profile.xml" transition="slide"/>
+    <Route name="main" view="main.xml" initialRoute="dashboard" transition="fade">
+        <Route name="dashboard" view="fragments/dashboard.xml" slot="content" transition="fade"/>
+        <Route name="tasks" view="fragments/tasks.xml" slot="content" transition="slide"/>
+        <Route name="form" view="fragments/form.xml" slot="content" transition="slide"/>
+        <Route name="profile" view="fragments/profile.xml" slot="content" transition="slide"/>
+    </Route>
 </Routes>`,
     },
-    dashboard: {
-      label: 'dashboard.xml',
-      file: 'examples/login-slice/src/main/res/kairo/dashboard.xml',
-      code: `<Screen id="dashboard" target="dev.kairo.examples.login.DashboardScreen">
-  <TopBar>
-    <TopBarLeading><TopBarLogo src="images/kairo_emblem.png"/></TopBarLeading>
-    <TopBarCenter><TopBarTitle text="Painel Principal" subtitle="Sistema de Testes Integrado"/></TopBarCenter>
-    <TopBarTrailing><TopBarAction icon="bell.svg" onClick="openNotifications"/></TopBarTrailing>
-  </TopBar>
+    shell: {
+      label: 'main.xml (Shell)',
+      file: 'examples/login-slice/src/main/res/kairo/main.xml',
+      code: `<Screen id="mainScreen" target="dev.kairo.examples.login.MainScreen" class="shell-page">
+  <Stack id="shellStack" class="shell-stack">
+    <Column id="shellFrame" class="shell-frame">
+      <TopBar id="appTopBar" class="topbar">
+        <TopBarLeading>
+          <TopBarAction id="btnToggleDrawer" text="{drawerToggleText}" onClick="toggleDrawer"/>
+          <TopBarLogo src="images/kairo_emblem.png"/>
+        </TopBarLeading>
+        <TopBarCenter>
+          <TopBarTitle id="shellTopTitle" text="{currentTitle}" subtitle="{currentSubtitle}"/>
+        </TopBarCenter>
+        <TopBarTrailing>
+          <TopBarAction id="btnNotifications" text="{notificationsLabel}" onClick="openNotifications"/>
+        </TopBarTrailing>
+      </TopBar>
 
-  <Drawer open="false">
-    <DrawerHeader>
-      <Text value="Utilizador Kairo"/>
-      <DrawerBadge value="Pro"/>
-    </DrawerHeader>
-    <DrawerSection title="Módulos">
-      <DrawerItem route="dashboard" icon="home.svg" text="Painel Geral"/>
-      <DrawerItem route="tasks" icon="tasks.svg" text="Tarefas e Listas"/>
-      <DrawerItem route="form" icon="form.svg" text="Formulário e Validação"/>
-      <DrawerItem route="profile" icon="user.svg" text="Perfil de Utilizador"/>
-    </DrawerSection>
-    <DrawerDivider/>
-    <DrawerFooter><DrawerItem icon="logout.svg" text="Terminar Sessão" onClick="logout"/></DrawerFooter>
-  </Drawer>
+      <Slot id="mainSlot" name="content" class="main-slot"/>
 
-  <Slot name="content">
-    <Scroll>
-      <Column gap="16" padding="16">
-        <Row gap="12">
-          <Card id="cardStats1"><Text heading="true" value="Total de Widgets"/><Text value="47 Componentes"/></Card>
-          <Card id="cardStats2"><Text heading="true" value="Plataforma"/><Text value="Android + C++ SceneGraph"/></Card>
-        </Row>
-        <Button onClick="goToTasks">Ir para Tarefas</Button>
-      </Column>
-    </Scroll>
-  </Slot>
+      <NavBar id="appNavBar" class="navbar">
+        <NavItem id="navDash" route="dashboard" text="Início"/>
+        <NavItem id="navTasks" route="tasks" text="Tarefas"/>
+        <NavItem id="navForm" route="form" text="Form"/>
+        <NavItem id="navProfile" route="profile" text="Perfil"/>
+      </NavBar>
+    </Column>
 
-  <NavBar>
-    <NavItem route="dashboard" icon="home.svg" text="Início"/>
-    <NavItem route="tasks" icon="tasks.svg" text="Tarefas"/>
-    <NavItem route="form" icon="form.svg" text="Form"/>
-    <NavItem route="profile" icon="user.svg" text="Perfil"/>
-  </NavBar>
+    <Drawer id="appDrawer" class="drawer" if="{drawerOpen}" open="{drawerOpen}">
+      <DrawerHeader><Text value="Kairo Shell"/><DrawerBadge value="Pro"/></DrawerHeader>
+      <DrawerSection title="Módulos">
+        <DrawerItem route="dashboard" text="Painel Geral" onClick="openRouteFromDrawer('dashboard')"/>
+        <DrawerItem route="tasks" text="Tarefas e Listas" onClick="openRouteFromDrawer('tasks')"/>
+        <DrawerItem route="form" text="Formulário" onClick="openRouteFromDrawer('form')"/>
+        <DrawerItem route="profile" text="Perfil" onClick="openRouteFromDrawer('profile')"/>
+      </DrawerSection>
+      <DrawerDivider/>
+      <DrawerFooter><DrawerItem text="Terminar Sessão" onClick="logout"/></DrawerFooter>
+    </Drawer>
 
-  <FloatActionButton icon="plus.svg" text="Novo" onClick="openNewAction" position="bottom-end"/>
+    <FloatActionButton id="shellFab" text="+" onClick="onFabClick" position="bottom-end"/>
+  </Stack>
 </Screen>`,
     },
+    dashboard: {
+      label: 'fragments/dashboard.xml',
+      file: 'examples/login-slice/src/main/res/kairo/fragments/dashboard.xml',
+      code: `<Fragment id="dashboardFragment" target="dev.kairo.examples.login.DashboardFragment" class="fragment-page">
+  <Scroll class="fragment-scroll">
+    <Column class="screen" gap="16" padding="16">
+      <Row gap="12">
+        <Card id="cardStats1" class="stat-card" elevation="2">
+          <Text heading="true" value="Total de Widgets"/>
+          <Text id="widgetCountText" value="{widgetSummary}"/>
+          <Progress value="1.0" max="1.0" indeterminate="false"/>
+        </Card>
+        <Card id="cardStats2" class="stat-card" elevation="2">
+          <Text heading="true" value="Estado da Plataforma"/>
+          <Text value="Android + SceneGraph C++"/>
+          <Progress value="0.95" max="1.0" indeterminate="false"/>
+        </Card>
+      </Row>
+      <Card id="dashBannerCard" elevation="1">
+        <Text id="dashBannerText" value="{bannerText}"/>
+        <Button id="btnDashPing" onClick="triggerPing">{pingButtonText}</Button>
+      </Card>
+      <Row gap="12">
+        <Button id="btnOpenTasks" onClick="goToTasks">Ir para Tarefas</Button>
+        <Button id="btnOpenForm" onClick="goToForm">Preencher Formulário</Button>
+      </Row>
+    </Column>
+  </Scroll>
+</Fragment>`,
+    },
     tasks: {
-      label: 'tasks.xml',
-      file: 'examples/login-slice/src/main/res/kairo/tasks.xml',
-      code: `<Screen id="tasks" target="dev.kairo.examples.login.TasksScreen">
-  <TopBar>
-    <TopBarLeading><TopBarBack onClick="goBack"/></TopBarLeading>
-    <TopBarCenter><TopBarTitle text="Tarefas e Listas" subtitle="Reconciliação O(N)"/></TopBarCenter>
-    <TopBarTrailing><TopBarAction icon="trash.svg" onClick="clearAll"/></TopBarTrailing>
-  </TopBar>
-
-  <Slot name="content">
-    <Column gap="12" padding="16">
+      label: 'fragments/tasks.xml',
+      file: 'examples/login-slice/src/main/res/kairo/fragments/tasks.xml',
+      code: `<Fragment id="tasksFragment" target="dev.kairo.examples.login.TasksFragment" class="fragment-page">
+  <Scroll class="fragment-scroll">
+    <Column class="screen" gap="12" padding="16">
       <Row gap="8">
-        <Input id="taskInput" placeholder="Nova tarefa..." value="{taskInputText}" onChange="onTaskInputChanged"/>
+        <Input id="taskInput" class="field task-field" placeholder="Escreva uma nova tarefa..."
+               value="{taskInputText}" onChange="onTaskInputChanged"/>
         <Button id="btnAddTask" onClick="addTask">Adicionar</Button>
       </Row>
-      <List id="tasksList" items="{tasks}" key="id">
+      <Text id="taskStatus" class="subtitle" value="{statusText}"/>
+      <List id="tasksList" items="{tasks}" key="id" emptyMessage="Nenhuma tarefa registada">
         <Item for="{tasks}" key="{item.id}">
-          <Card>
+          <Card elevation="1">
             <Row align="center" gap="12">
-              <Checkbox checked="{item.done}" onChange="toggleTask"/>
+              <Checkbox checked="{item.done}" onChange="toggleTask(item.id)"/>
               <Text value="{item.title}"/>
-              <Button onClick="deleteTask">Apagar</Button>
+              <Button onClick="deleteTask(item.id)">Apagar</Button>
             </Row>
           </Card>
         </Item>
       </List>
     </Column>
-  </Slot>
-
-  <NavBar>...</NavBar>
-  <FloatActionButton icon="plus.svg" text="Adicionar" onClick="addTask" position="bottom-end"/>
-</Screen>`,
+  </Scroll>
+</Fragment>`,
     },
     form: {
-      label: 'form.xml',
-      file: 'examples/login-slice/src/main/res/kairo/form.xml',
-      code: `<Screen id="form" target="dev.kairo.examples.login.AppFormScreen">
-  <TopBar>
-    <TopBarLeading><TopBarBack onClick="goBack"/></TopBarLeading>
-    <TopBarCenter><TopBarTitle text="Formulário e Validação" subtitle="Form & FormField"/></TopBarCenter>
-  </TopBar>
-
-  <Slot name="content">
-    <Scroll>
-      <Column gap="16" padding="16">
-        <Form id="registerForm" validateOn="submit">
-          <FormField name="fullName" label="Nome Completo">
-            <Input id="formName" value="{fullName}" onChange="onNameChanged"/>
-          </FormField>
-          <FormField name="category" label="Área de Especialização">
-            <Select id="formCategory" options="Arquitetura,Backend,Frontend,Mobile" value="{category}"/>
-          </FormField>
-          <FormField name="bio" label="Biografia">
-            <TextArea id="formBio" rows="3" value="{bio}"/>
-          </FormField>
-          <FormField name="notifications" label="Notificações">
-            <Switch id="formNotifications" checked="{notificationsEnabled}"/>
-          </FormField>
-          <FormField name="terms" label="Termos">
-            <Checkbox id="formTerms" checked="{termsAccepted}"/>
-          </FormField>
-          <Button onClick="submitForm">Enviar Formulário</Button>
-        </Form>
-      </Column>
-    </Scroll>
-  </Slot>
-</Screen>`,
+      label: 'fragments/form.xml',
+      file: 'examples/login-slice/src/main/res/kairo/fragments/form.xml',
+      code: `<Fragment id="formFragment" target="dev.kairo.examples.login.AppFormFragment" class="fragment-page">
+  <Scroll class="fragment-scroll">
+    <Column class="screen" gap="16" padding="16">
+      <Form id="registerForm" validateOn="submit">
+        <FormField name="fullName" label="Nome Completo">
+          <Input id="formName" class="field" value="{fullName}" onChange="onNameChanged"/>
+        </FormField>
+        <FormField name="category" label="Área de Especialização">
+          <Select id="formCategory" options="Arquitetura,Backend,Frontend,Mobile"
+                  value="{category}" onChange="onCategoryChanged"/>
+        </FormField>
+        <FormField name="bio" label="Biografia">
+          <TextArea id="formBio" rows="3" value="{bio}" onChange="onBioChanged"/>
+        </FormField>
+        <FormField name="notifications" label="Notificações">
+          <Switch id="formNotifications" checked="{notificationsEnabled}" onChange="onNotificationsChanged"/>
+        </FormField>
+        <FormField name="terms" label="Termos">
+          <Checkbox id="formTerms" checked="{termsAccepted}" onChange="onTermsChanged"/>
+        </FormField>
+        <Button id="btnSubmitForm" onClick="submitForm">Enviar Formulário</Button>
+      </Form>
+      <Text id="formFeedback" class="feedback" value="{feedbackMessage}"/>
+    </Column>
+  </Scroll>
+</Fragment>`,
     },
     profile: {
-      label: 'profile.xml',
-      file: 'examples/login-slice/src/main/res/kairo/profile.xml',
-      code: `<Screen id="profile" target="dev.kairo.examples.login.ProfileScreen">
-  <TopBar>
-    <TopBarLeading><TopBarBack onClick="goBack"/></TopBarLeading>
-    <TopBarCenter><TopBarTitle text="Perfil e Definições" subtitle="Dados de Sessão"/></TopBarCenter>
-  </TopBar>
-
-  <Slot name="content">
-    <Scroll>
-      <Column gap="16" padding="16">
-        <Card elevation="2">
-          <Row align="center" gap="16">
-            <Image src="images/kairo_emblem.png" alt="Avatar"/>
-            <Column gap="4">
-              <Text heading="true" value="Abílio DevMaster"/>
-              <Text value="Engenheiro de Software"/>
-              <DrawerBadge value="Sessão Ativa"/>
-            </Column>
-          </Row>
-          <Divider orientation="horizontal"/>
-          <Switch label="Diagnóstico Local" checked="true"/>
-          <Select options="Português,English,Español" value="Português"/>
-          <Button onClick="logout">Terminar Sessão</Button>
-        </Card>
-      </Column>
-    </Scroll>
-  </Slot>
-</Screen>`,
+      label: 'fragments/profile.xml',
+      file: 'examples/login-slice/src/main/res/kairo/fragments/profile.xml',
+      code: `<Fragment id="profileFragment" target="dev.kairo.examples.login.ProfileFragment" class="fragment-page">
+  <Scroll class="fragment-scroll">
+    <Column class="screen" gap="16" padding="16">
+      <Card elevation="2">
+        <Row align="center" gap="16">
+          <Image src="images/kairo_emblem.png" alt="Avatar" fit="contain"/>
+          <Column gap="4">
+            <Text id="profUserName" heading="true" value="{userName}"/>
+            <Text id="profUserRole" class="subtitle" value="{userRole}"/>
+            <DrawerBadge value="Sessão Ativa"/>
+          </Column>
+        </Row>
+        <Divider orientation="horizontal"/>
+        <Switch id="profTelemetry" label="Diagnóstico Local" checked="{telemetryEnabled}" onChange="onTelemetryChanged"/>
+        <Select id="profLang" options="Português,English,Español" value="{selectedLanguage}" onChange="onLanguageChanged"/>
+        <Button id="btnLogout" onClick="logout">Terminar Sessão</Button>
+      </Card>
+    </Column>
+  </Scroll>
+</Fragment>`,
     },
     css: {
       label: 'login.css',
       file: 'examples/login-slice/src/main/res/kairo/login.css',
-      code: `Theme {
-  color.primary: #6366F1;
-  color.primaryPressed: #4338CA;
-  color.accent: #10B981;
-  color.surface: #09090B;
-  color.cardBg: #121217;
-  color.inputBg: #18181F;
-  color.text: #F4F4F5;
-  color.muted: #A1A1AA;
-  spacing.sm: 12px;
-  spacing.md: 16px;
-  radius.sm: 10px;
-}
-
-Screen { background: token(color.surface); color: token(color.text); }
-Card { background: token(color.cardBg); border-radius: token(radius.sm); padding: token(spacing.md); }
-Input { background: token(color.inputBg); color: token(color.text); border-radius: token(radius.sm); }
-Button { background: token(color.primary); color: #FFF; border-radius: token(radius.sm); }`,
+      code: `Screen.shell-page { background: token(color.surface); }
+Stack.shell-stack { width: fill; height: fill; align: stretch; }
+Column.shell-frame { width: fill; height: fill; }
+Slot.main-slot { width: fill; grow: 1; }
+Fragment.fragment-page { width: fill; height: fill; background: token(color.surface); }
+Scroll.fragment-scroll { width: fill; height: fill; }
+Row.topbar { width: fill; background: #101014; padding: token(spacing.sm) token(spacing.md); }
+Row.navbar { width: fill; background: #101014; padding: token(spacing.xs) token(spacing.sm); }
+Column.drawer { width: 260px; height: fill; align: start; background: #101014; padding: token(spacing.md); }`,
     },
     activity: {
-      label: 'KairoLoginActivity.java',
-      file: 'examples/login-slice/src/main/java/dev/kairo/examples/login/android/KairoLoginActivity.java',
-      code: `ComponentRegistry registry = new ComponentRegistry();
-BasicComponents.registerAll(registry);
-InputComponents.registerAll(registry);
-FormController.registerAll(registry);
-KairoListDiff.registerAll(registry);
-Router.registerAll(registry);
-NavigationComponents.registerAll(registry);
+      label: 'KairoMainActivity.java',
+      file: 'kairo/libraries/kairo-platform-android/src/main/java/dev/kairo/platform/android/KairoMainActivity.java',
+      code: `public class KairoMainActivity extends Activity {
+  @Override
+  protected void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+    ComponentRegistry registry = new ComponentRegistry();
+    BasicComponents.registerAll(registry);
+    InputComponents.registerAll(registry);
+    FormController.registerAll(registry);
+    KairoListDiff.registerAll(registry);
+    Router.registerAll(registry);
+    NavigationComponents.registerAll(registry);
 
-AndroidPlatformHost platformHost = new AndroidPlatformHost();
-mountedHost = platformHost.bootstrap(this, registry);
-
-runtime.registerXmlView("login.xml", readAsset("kairo/login.xml"));
-runtime.registerXmlView("dashboard.xml", readAsset("kairo/dashboard.xml"));
-runtime.registerXmlView("tasks.xml", readAsset("kairo/tasks.xml"));
-runtime.registerXmlView("form.xml", readAsset("kairo/form.xml"));
-runtime.registerXmlView("profile.xml", readAsset("kairo/profile.xml"));
-
-runtime.mountRoutes(readAsset("kairo/routes.xml"), stylesheet, viewport);`,
+    mountedHost = new AndroidPlatformHost().bootstrap(this, registry);
+    String routesXml = resolveFirstAvailableText(resources, routesAssetCandidates());
+    CssStylesheet css = new KairoCssParser().parse(resolveFirstAvailableText(resources, stylesheetAssetCandidates()));
+    mountedHost.runtime().mountRoutes(routesXml, css, viewport);
+  }
+}`,
     },
   };
 
