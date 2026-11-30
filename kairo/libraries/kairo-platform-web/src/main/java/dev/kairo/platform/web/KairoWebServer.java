@@ -36,7 +36,7 @@ public final class KairoWebServer {
 
     public void start() throws IOException {
         httpServer = HttpServer.create(new InetSocketAddress(port), 0);
-        httpServer.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        httpServer.setExecutor(Executors.newCachedThreadPool());
 
         httpServer.createContext("/", new StaticHtmlHandler());
         httpServer.createContext("/assets/", new AssetHandler(resourceManager));
@@ -322,7 +322,7 @@ public final class KairoWebServer {
             } else {
                 out.write(127);
                 for (int i = 7; i >= 0; i--) {
-                    out.write((int) ((data.length >> (8 * i)) & 0xFF));
+                    out.write((data.length >> (8 * i)) & 0xFF);
                 }
             }
             out.write(data);

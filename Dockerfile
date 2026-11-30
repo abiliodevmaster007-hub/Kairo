@@ -1,6 +1,7 @@
 FROM eclipse-temurin:17-jdk-jammy AS build
 WORKDIR /app
 COPY kairo/ .
+RUN chmod +x gradlew
 RUN ./gradlew :tools:kairo-cli:installDist --no-daemon
 
 FROM eclipse-temurin:17-jre-jammy

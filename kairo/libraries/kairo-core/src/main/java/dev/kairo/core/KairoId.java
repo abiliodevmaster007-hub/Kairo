@@ -23,6 +23,18 @@ public record KairoId(long value, String logicalId) {
         return new KairoId(SEQUENCE.getAndIncrement(), null);
     }
 
+    public static KairoId of(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return new KairoId(1, null);
+        }
+        try {
+            long val = Long.parseLong(raw.trim());
+            return new KairoId(val, null);
+        } catch (NumberFormatException e) {
+            return new KairoId(1, raw.trim());
+        }
+    }
+
     public boolean hasLogicalId() {
         return logicalId != null && !logicalId.isBlank();
     }
