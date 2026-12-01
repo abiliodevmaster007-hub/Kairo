@@ -377,7 +377,7 @@ public final class Router {
 
     public boolean start(String routeOrPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveRouteWithGuards(routeOrPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             stack.clear();
@@ -395,7 +395,7 @@ public final class Router {
 
     public boolean to(String routeOrPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveRouteWithGuards(routeOrPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             if (entry.history()) {
@@ -411,7 +411,7 @@ public final class Router {
 
     public boolean toView(String xmlViewPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveViewWithGuards(xmlViewPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             if (entry.history()) {
@@ -431,7 +431,7 @@ public final class Router {
 
     public boolean replace(String routeOrPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveRouteWithGuards(routeOrPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             BackStackEntry previous = current.peek();
@@ -452,7 +452,7 @@ public final class Router {
 
     public boolean replaceView(String xmlViewPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveViewWithGuards(xmlViewPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             BackStackEntry previous = current.peek();
@@ -500,7 +500,7 @@ public final class Router {
 
     public boolean clearAndTo(String routeOrPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveRouteWithGuards(routeOrPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             stack.clear();
@@ -518,7 +518,7 @@ public final class Router {
 
     public boolean clearAndToView(String xmlViewPath, NavigationArgs args, Transition transitionOverride) {
         Optional<BackStackEntry> resolved = resolveViewWithGuards(xmlViewPath, args, transitionOverride, 0);
-        if (resolved.isEmpty()) return false;
+        if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
             stack.clear();
@@ -631,7 +631,7 @@ public final class Router {
             return Optional.empty();
         }
         Optional<BackStackEntry> match = matchRoute(target, args, transitionOverride);
-        if (match.isEmpty()) return Optional.empty();
+        if (!match.isPresent()) return Optional.empty();
         return applyGuards(match.get(), args, transitionOverride, hop);
     }
 
@@ -645,7 +645,7 @@ public final class Router {
             return Optional.empty();
         }
         Optional<BackStackEntry> match = matchDirectView(xmlViewPath, args, transitionOverride);
-        if (match.isEmpty()) return Optional.empty();
+        if (!match.isPresent()) return Optional.empty();
         return applyGuards(match.get(), args, transitionOverride, hop);
     }
 

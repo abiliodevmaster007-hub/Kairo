@@ -27,11 +27,27 @@ public record KairoId(long value, String logicalId) {
         if (raw == null || raw.isBlank()) {
             return new KairoId(1, null);
         }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("KairoId#") && trimmed.endsWith(")")) {
+            int openParen = trimmed.lastIndexOf('(');
+            if (openParen > 8) {
+                String logical = trimmed.substring(8, openParen);
+                String numPart = trimmed.substring(openParen + 1, trimmed.length() - 1);
+                try {
+                    return new KairoId(Long.parseLong(numPart), logical);
+                } catch (NumberFormatException ignored) {}
+            }
+        } else if (trimmed.startsWith("KairoId(") && trimmed.endsWith(")")) {
+            String numPart = trimmed.substring(8, trimmed.length() - 1);
+            try {
+                return new KairoId(Long.parseLong(numPart), null);
+            } catch (NumberFormatException ignored) {}
+        }
         try {
-            long val = Long.parseLong(raw.trim());
+            long val = Long.parseLong(trimmed);
             return new KairoId(val, null);
         } catch (NumberFormatException e) {
-            return new KairoId(1, raw.trim());
+            return new KairoId(1, trimmed);
         }
     }
 

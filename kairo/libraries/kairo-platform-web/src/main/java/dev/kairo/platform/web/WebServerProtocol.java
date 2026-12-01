@@ -42,25 +42,69 @@ public final class WebServerProtocol {
 
     private static String encodePatch(RenderPatch patch) {
         if (patch instanceof RenderPatch.CreateNode c) {
-            return "{\"op\":\"create\",\"id\":\"" + c.id() + "\",\"componentType\":\"" + c.componentType() + "\"}";
+            return "{\"op\":\"create\",\"id\":\"" + escapeJson(c.id().toString())
+                    + "\",\"componentType\":\"" + escapeJson(c.componentType())
+                    + "\",\"props\":" + encodeStringMap(c.props())
+                    + ",\"style\":" + encodeStyle(c.style()) + "}";
         } else if (patch instanceof RenderPatch.UpdateProp p) {
-            String val = p.value() != null ? escapeJson(p.value()) : "";
-            return "{\"op\":\"updateProp\",\"id\":\"" + p.id() + "\",\"property\":\"" + p.property() + "\",\"value\":\"" + val + "\"}";
+            String valJson = p.value() != null ? "\"" + escapeJson(p.value()) + "\"" : "null";
+            return "{\"op\":\"updateProp\",\"id\":\"" + escapeJson(p.id().toString())
+                    + "\",\"property\":\"" + escapeJson(p.property())
+                    + "\",\"value\":" + valJson + "}";
         } else if (patch instanceof RenderPatch.UpdateStyle s) {
-            return "{\"op\":\"updateStyle\",\"id\":\"" + s.id() + "\"}";
+            return "{\"op\":\"updateStyle\",\"id\":\"" + escapeJson(s.id().toString())
+                    + "\",\"style\":" + encodeStyle(s.style()) + "}";
         } else if (patch instanceof RenderPatch.UpdateBounds b) {
             LayoutBounds lb = b.bounds();
-            return "{\"op\":\"updateBounds\",\"id\":\"" + b.id() + "\",\"x\":" + lb.x() + ",\"y\":" + lb.y() + ",\"width\":" + lb.width() + ",\"height\":" + lb.height() + "}";
+            return "{\"op\":\"updateBounds\",\"id\":\"" + escapeJson(b.id().toString())
+                    + "\",\"x\":" + lb.x() + ",\"y\":" + lb.y()
+                    + ",\"width\":" + lb.width() + ",\"height\":" + lb.height() + "}";
         } else if (patch instanceof RenderPatch.UpdateVisualStates vs) {
-            return "{\"op\":\"updateVisualStates\",\"id\":\"" + vs.id() + "\"}";
+            StringBuilder statesJson = new StringBuilder("[");
+            boolean first = true;
+            if (vs.states() != null) {
+                for (VisualState st : vs.states()) {
+                    if (!first) statesJson.append(',');
+                    first = false;
+                    statesJson.append('"').append(escapeJson(st.name())).append('"');
+                }
+            }
+            statesJson.append(']');
+            return "{\"op\":\"updateVisualStates\",\"id\":\"" + escapeJson(vs.id().toString())
+                    + "\",\"states\":" + statesJson + "}";
         } else if (patch instanceof RenderPatch.InsertChild ins) {
-            return "{\"op\":\"insertChild\",\"parentId\":\"" + ins.parentId() + "\",\"childId\":\"" + ins.childId() + "\",\"index\":" + ins.index() + "}";
+            return "{\"op\":\"insertChild\",\"parentId\":\"" + escapeJson(ins.parentId().toString())
+                    + "\",\"childId\":\"" + escapeJson(ins.childId().toString())
+                    + "\",\"index\":" + ins.index() + "}";
         } else if (patch instanceof RenderPatch.MoveChild mov) {
-            return "{\"op\":\"moveChild\",\"parentId\":\"" + mov.parentId() + "\",\"childId\":\"" + mov.childId() + "\",\"fromIndex\":" + mov.fromIndex() + ",\"toIndex\":" + mov.toIndex() + "}";
+            return "{\"op\":\"moveChild\",\"parentId\":\"" + escapeJson(mov.parentId().toString())
+                    + "\",\"childId\":\"" + escapeJson(mov.childId().toString())
+                    + "\",\"fromIndex\":" + mov.fromIndex() + ",\"toIndex\":" + mov.toIndex() + "}";
         } else if (patch instanceof RenderPatch.RemoveNode rem) {
-            return "{\"op\":\"removeNode\",\"id\":\"" + rem.id() + "\"}";
+            return "{\"op\":\"removeNode\",\"id\":\"" + escapeJson(rem.id().toString()) + "\"}";
         }
         return "{\"op\":\"unknown\"}";
+    }
+
+    private static String encodeStyle(ComputedStyle style) {
+        return style == null ? "{}" : encodeStringMap(style.asMap());
+    }
+
+    private static String encodeStringMap(Map<String, String> map) {
+        if (map == null || map.isEmpty()) {
+            return "{}";
+        }
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<String, String> entry : map.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) continue;
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(escapeJson(entry.getKey())).append("\":\"")
+              .append(escapeJson(entry.getValue())).append('"');
+        }
+        sb.append('}');
+        return sb.toString();
     }
 
     public static UIEvent parseUiEvent(String json) {
@@ -102,12 +146,28 @@ public final class WebServerProtocol {
         if (start >= json.length()) return null;
         char quote = json.charAt(start);
         if (quote == '"') {
-            int end = start + 1;
-            while (end < json.length()) {
-                if (json.charAt(end) == '"' && json.charAt(end - 1) != '\\') break;
-                end++;
+            StringBuilder out = new StringBuilder();
+            int i = start + 1;
+            while (i < json.length()) {
+                char c = json.charAt(i);
+                if (c == '\\' && i + 1 < json.length()) {
+                    char next = json.charAt(i + 1);
+                    switch (next) {
+                        case '"' -> out.append('"');
+                        case '\\' -> out.append('\\');
+                        case 'n' -> out.append('\n');
+                        case 'r' -> out.append('\r');
+                        case 't' -> out.append('\t');
+                        default -> out.append(next);
+                    }
+                    i += 2;
+                    continue;
+                }
+                if (c == '"') break;
+                out.append(c);
+                i++;
             }
-            return json.substring(start + 1, end);
+            return out.toString();
         } else {
             int end = start;
             while (end < json.length() && json.charAt(end) != ',' && json.charAt(end) != '}' && json.charAt(end) != ']') end++;
@@ -116,6 +176,11 @@ public final class WebServerProtocol {
     }
 
     private static String escapeJson(String raw) {
-        return raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
+        if (raw == null) return "";
+        return raw.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
     }
 }
