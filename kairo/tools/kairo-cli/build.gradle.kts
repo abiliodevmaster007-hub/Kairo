@@ -4,6 +4,7 @@ plugins {
 
 application {
     mainClass.set("dev.kairo.cli.KairoCli")
+    applicationName = "kairo"
 }
 
 dependencies {
@@ -20,6 +21,7 @@ dependencies {
     implementation(project(":libraries:kairo-inspector"))
     implementation(project(":libraries:kairo-platform-web"))
     implementation(project(":libraries:kairo-resources"))
+    runtimeOnly(project(":examples:login-slice"))
 }
 
 tasks.named<JavaExec>("run") {

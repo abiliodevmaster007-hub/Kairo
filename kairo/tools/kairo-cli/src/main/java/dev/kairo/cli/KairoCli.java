@@ -128,6 +128,11 @@ public final class KairoCli {
     private static int handleWeb(String[] args, Path workDir, PrintStream out, PrintStream err) {
         String portStr = resolveOptionValue(args, "--port");
         int port = portStr != null ? Integer.parseInt(portStr) : 3030;
+        out.println("[KairoCLI] Starting Kairo Web Server...");
+        out.println("[KairoCLI]   port=" + port + ", workDir=" + workDir + " (exists=" + java.nio.file.Files.isDirectory(workDir) + ")");
+        out.println("[KairoCLI]   routes.xml exists: direct="
+                + java.nio.file.Files.isRegularFile(workDir.resolve("routes.xml"))
+                + ", nested=" + java.nio.file.Files.isRegularFile(workDir.resolve("kairo/routes.xml")));
         try {
             dev.kairo.resources.ResourceManager.Loader diskLoader = normalizedPath -> {
                 try {
@@ -141,7 +146,10 @@ public final class KairoCli {
                         byte[] bytes = java.nio.file.Files.readAllBytes(prefixed);
                         return java.util.Optional.of(new dev.kairo.resources.ResourceManager.LocalResource(normalizedPath, bytes, null));
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception ex) {
+                    err.println("[KairoCLI] [WARN] Disk resource read failed for '" + normalizedPath + "': " + ex.getMessage());
+                    ex.printStackTrace(err);
+                }
                 return java.util.Optional.empty();
             };
             dev.kairo.resources.ResourceManager rm = new dev.kairo.resources.ResourceManager(diskLoader);
@@ -153,6 +161,7 @@ public final class KairoCli {
             return 0;
         } catch (Throwable ex) {
             err.println("Failed to start Kairo Web Server: " + ex.getMessage());
+            ex.printStackTrace(err);
             return 1;
         }
     }

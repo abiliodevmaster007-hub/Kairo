@@ -1,4 +1,4 @@
-<Screen id="login" class="login-page">
+<Screen id="login" target="dev.kairo.examples.login.LoginView" class="login-page">
   <Column id="root" class="screen">
     <Text id="heading" class="title">Entrar na conta</Text>
     <Text id="subHeading" class="subtitle">Acesso direto ao painel em Java.</Text>

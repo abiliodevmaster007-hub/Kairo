@@ -86,7 +86,9 @@ public final class WebServerProtocol {
                 case "focus", "commonevents$focusevent", "focusevent" -> new CommonEvents.FocusEvent(targetId, true);
                 default -> new CommonEvents.ClickEvent(targetId);
             };
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            System.err.println("[KairoWeb] [WARN] Failed to parse UIEvent payload: " + ex.getMessage());
+            ex.printStackTrace(System.err);
             return null;
         }
     }

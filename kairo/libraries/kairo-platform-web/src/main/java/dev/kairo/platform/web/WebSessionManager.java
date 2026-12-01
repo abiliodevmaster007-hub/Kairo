@@ -14,8 +14,8 @@ import dev.kairo.renderer.web.WebRenderer;
 import dev.kairo.resources.ResourceManager;
 import dev.kairo.runtime.KairoRuntime;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,7 +50,9 @@ public final class WebSessionManager {
         public void destroy() {
             try {
                 runtime.destroy();
-            } catch (Throwable ignored) {}
+            } catch (Throwable ex) {
+                logError("Failed to destroy runtime for session " + sessionId, ex);
+            }
         }
     }
 
@@ -72,6 +74,7 @@ public final class WebSessionManager {
     public synchronized Session createSession(String initialPath, int width, int height) {
         String sessionId = UUID.randomUUID().toString();
         String reconnectToken = UUID.randomUUID().toString();
+        logInfo("Creating session " + sessionId + " (path=" + initialPath + ", viewport=" + width + "x" + height + ")");
 
         WebRenderer renderer = new WebRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
@@ -79,6 +82,9 @@ public final class WebSessionManager {
 
         String routesXml = resolveFirstAvailableText(resourceManager, new String[] { "kairo/routes.xml", "routes.xml" });
         String css = resolveFirstAvailableText(resourceManager, new String[] { "kairo/app.css", "app.css", "kairo/login.css", "login.css" });
+        logInfo("Session " + sessionId + " resources: routesXml="
+                + (routesXml != null ? routesXml.length() + " chars" : "MISSING")
+                + ", css=" + (css != null ? css.length() + " chars" : "none"));
         CssStylesheet stylesheet = css != null ? new KairoCssParser().parse(css) : CssStylesheet.empty();
 
         int w = width > 0 ? width : 1280;
@@ -86,14 +92,25 @@ public final class WebSessionManager {
         LayoutConstraints viewport = LayoutConstraints.fixed(w, h);
 
         if (routesXml != null) {
-            runtime.mountRoutes(routesXml, stylesheet, viewport);
-            if (initialPath != null && !initialPath.isBlank() && !"/".equals(initialPath)) {
-                runtime.navigation().to(initialPath);
+            try {
+                runtime.mountRoutes(routesXml, stylesheet, viewport);
+                logInfo("Session " + sessionId + " mounted initial route: "
+                        + (runtime.navigation().currentEntry() != null ? runtime.navigation().currentEntry().routeName() : "<none>"));
+                if (initialPath != null && !initialPath.isBlank() && !"/".equals(initialPath)) {
+                    boolean navigated = runtime.navigation().to(initialPath);
+                    logInfo("Session " + sessionId + " initial navigation to '" + initialPath + "' -> " + navigated);
+                }
+            } catch (Throwable ex) {
+                logError("Session " + sessionId + " failed to mount routes", ex);
+                throw ex;
             }
+        } else {
+            logWarn("Session " + sessionId + " started without routes.xml (checked kairo/routes.xml, routes.xml)");
         }
 
         Session session = new Session(sessionId, reconnectToken, runtime, renderer, resourceManager);
         sessions.put(sessionId, session);
+        logInfo("Session " + sessionId + " ready (activeSessions=" + sessions.size() + ")");
         return session;
     }
 
@@ -105,6 +122,7 @@ public final class WebSessionManager {
         Session s = sessions.remove(sessionId);
         if (s != null) {
             s.destroy();
+            logInfo("Session " + sessionId + " removed (activeSessions=" + sessions.size() + ")");
         }
     }
 
@@ -113,8 +131,24 @@ public final class WebSessionManager {
         for (String path : candidates) {
             if (path == null || path.isBlank()) continue;
             Optional<String> found = rm.resolveText(path);
-            if (found.isPresent()) return found.get();
+            if (found.isPresent()) {
+                logInfo("Resolved resource: " + path);
+                return found.get();
+            }
         }
         return null;
+    }
+
+    private static void logInfo(String message) {
+        System.out.println(Instant.now() + " [KairoWeb] [INFO] " + message);
+    }
+
+    private static void logWarn(String message) {
+        System.err.println(Instant.now() + " [KairoWeb] [WARN] " + message);
+    }
+
+    private static void logError(String message, Throwable ex) {
+        System.err.println(Instant.now() + " [KairoWeb] [ERROR] " + message + ": " + ex.getMessage());
+        ex.printStackTrace(System.err);
     }
 }

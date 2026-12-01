@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -43,10 +44,12 @@ public final class KairoWebServer {
         httpServer.createContext("/ws", new WebSocketHandler(sessionManager));
 
         httpServer.start();
+        logInfo("HTTP/WebSocket server listening on port " + port);
     }
 
     public void stop() {
         if (httpServer != null) {
+            logInfo("Stopping HTTP/WebSocket server on port " + port);
             httpServer.stop(0);
         }
     }
@@ -172,6 +175,7 @@ public final class KairoWebServer {
                     </body>
                     </html>
                     """;
+            logInfo("HTTP " + exchange.getRequestMethod() + " " + exchange.getRequestURI() + " -> 200 (index.html)");
             byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
             exchange.sendResponseHeaders(200, bytes.length);
@@ -193,18 +197,20 @@ public final class KairoWebServer {
             String uri = exchange.getRequestURI().getPath();
             String path = uri.startsWith("/assets/") ? uri.substring(8) : uri;
             Optional<ResourceManager.LocalResource> res = rm.resolve(path);
-            if (res.isEmpty()) {
+            if (!res.isPresent()) {
                 res = rm.resolve("kairo/" + path);
             }
             if (res.isPresent()) {
                 byte[] data = res.get().copyBytes();
                 String mime = path.endsWith(".svg") ? "image/svg+xml" : (path.endsWith(".png") ? "image/png" : "text/plain");
+                logInfo("HTTP GET " + uri + " -> 200 (" + data.length + " bytes, " + mime + ")");
                 exchange.getResponseHeaders().set("Content-Type", mime);
                 exchange.sendResponseHeaders(200, data.length);
                 try (OutputStream os = exchange.getResponseBody()) {
                     os.write(data);
                 }
             } else {
+                logWarn("HTTP GET " + uri + " -> 404 (asset not found)");
                 exchange.sendResponseHeaders(404, -1);
             }
         }
@@ -221,11 +227,17 @@ public final class KairoWebServer {
         public void handle(HttpExchange exchange) throws IOException {
             String upgrade = exchange.getRequestHeaders().getFirst("Upgrade");
             if (upgrade == null || !upgrade.equalsIgnoreCase("websocket")) {
+                logWarn("WS handshake rejected -> 400 (Upgrade=" + upgrade + ", uri=" + exchange.getRequestURI() + ")");
                 exchange.sendResponseHeaders(400, -1);
                 return;
             }
 
             String key = exchange.getRequestHeaders().getFirst("Sec-WebSocket-Key");
+            if (key == null || key.isBlank()) {
+                logWarn("WS handshake rejected -> 400 (missing Sec-WebSocket-Key)");
+                exchange.sendResponseHeaders(400, -1);
+                return;
+            }
             String acceptKey = computeWebSocketAccept(key);
 
             exchange.getResponseHeaders().set("Upgrade", "websocket");
@@ -233,35 +245,46 @@ public final class KairoWebServer {
             exchange.getResponseHeaders().set("Sec-WebSocket-Accept", acceptKey);
             exchange.sendResponseHeaders(101, 0);
 
+            WebSessionManager.Session session = null;
             try (InputStream in = exchange.getRequestBody(); OutputStream out = exchange.getResponseBody()) {
                 String query = exchange.getRequestURI().getQuery();
                 String path = "/";
                 if (query != null && query.contains("path=")) {
                     path = java.net.URLDecoder.decode(query.split("path=")[1].split("&")[0], StandardCharsets.UTF_8);
                 }
+                logInfo("WS upgraded -> 101 (path=" + path + ")");
 
-                WebSessionManager.Session session = sessionManager.createSession(path, 1280, 800);
-                session.renderer().setPatchListener(patches -> {
+                session = sessionManager.createSession(path, 1280, 800);
+                final WebSessionManager.Session activeSession = session;
+                activeSession.renderer().setPatchListener(patches -> {
                     try {
-                        String json = WebServerProtocol.encodePatchBatch(session.sessionId(), session.nextSeq(), patches);
+                        String json = WebServerProtocol.encodePatchBatch(activeSession.sessionId(), activeSession.nextSeq(), patches);
                         sendWebSocketMessage(out, json);
-                    } catch (IOException ignored) {}
+                    } catch (IOException ex) {
+                        logError("WS failed sending patch batch for session " + activeSession.sessionId(), ex);
+                    }
                 });
 
                 // Send initial welcome & pending patches
-                String welcome = WebServerProtocol.encodeWelcome(session.sessionId(), session.reconnectToken(), "web-dom");
+                String welcome = WebServerProtocol.encodeWelcome(activeSession.sessionId(), activeSession.reconnectToken(), "web-dom");
                 sendWebSocketMessage(out, welcome);
-                List<RenderPatch> initialPatches = session.renderer().drainPendingPatches();
+                List<RenderPatch> initialPatches = activeSession.renderer().drainPendingPatches();
+                logInfo("WS session " + activeSession.sessionId() + " initial patches=" + initialPatches.size());
                 if (!initialPatches.isEmpty()) {
-                    sendWebSocketMessage(out, WebServerProtocol.encodePatchBatch(session.sessionId(), session.nextSeq(), initialPatches));
+                    sendWebSocketMessage(out, WebServerProtocol.encodePatchBatch(activeSession.sessionId(), activeSession.nextSeq(), initialPatches));
                 }
 
-                byte[] buffer = new byte[1024];
                 while (true) {
                     int b1 = in.read();
                     if (b1 == -1) break;
                     int b2 = in.read();
                     if (b2 == -1) break;
+
+                    int opcode = b1 & 0x0F;
+                    if (opcode == 8) {
+                        logInfo("WS close frame received for session " + activeSession.sessionId());
+                        break;
+                    }
 
                     boolean masked = (b2 & 0x80) != 0;
                     long payloadLength = b2 & 0x7F;
@@ -270,6 +293,10 @@ public final class KairoWebServer {
                     } else if (payloadLength == 127) {
                         payloadLength = 0;
                         for (int i = 0; i < 8; i++) payloadLength = (payloadLength << 8) | (in.read() & 0xFF);
+                    }
+                    if (payloadLength < 0 || payloadLength > 10_485_760L) {
+                        logWarn("WS rejected oversized frame (" + payloadLength + " bytes) on session " + activeSession.sessionId());
+                        break;
                     }
 
                     byte[] masks = new byte[4];
@@ -291,21 +318,40 @@ public final class KairoWebServer {
                         }
                     }
 
+                    if (opcode == 9 || opcode == 10) {
+                        continue;
+                    }
+
                     String text = new String(payload, StandardCharsets.UTF_8);
                     UIEvent event = WebServerProtocol.parseUiEvent(text);
                     if (event != null) {
-                        session.renderer().dispatchEvent(event);
+                        activeSession.renderer().dispatchEvent(event);
                     } else if (text.contains("viewportResize")) {
-                        // Handle viewport resize
                         try {
                             int w = Integer.parseInt(WebServerProtocol.extractJsonField(text, "width"));
                             int h = Integer.parseInt(WebServerProtocol.extractJsonField(text, "height"));
-                            session.runtime().updateViewport(LayoutConstraints.fixed(w, h));
-                        } catch (Throwable ignored) {}
+                            activeSession.runtime().updateViewport(LayoutConstraints.fixed(w, h));
+                            logInfo("WS session " + activeSession.sessionId() + " viewport resized to " + w + "x" + h);
+                        } catch (Throwable ex) {
+                            logError("WS viewportResize parse error on session " + activeSession.sessionId(), ex);
+                        }
+                    } else if (text.contains("historyPop")) {
+                        String nextPath = WebServerProtocol.extractJsonField(text, "path");
+                        if (nextPath != null && !nextPath.isBlank()) {
+                            boolean ok = activeSession.runtime().navigation().to(nextPath);
+                            logInfo("WS session " + activeSession.sessionId() + " historyPop -> " + nextPath + " (" + ok + ")");
+                        }
+                    } else if (!text.contains("\"hello\"")) {
+                        logWarn("WS session " + activeSession.sessionId() + " unhandled message: " + text);
                     }
                 }
-                sessionManager.removeSession(session.sessionId());
-            } catch (Throwable ignored) {}
+            } catch (Throwable ex) {
+                logError("WS connection error" + (session != null ? " (session=" + session.sessionId() + ")" : ""), ex);
+            } finally {
+                if (session != null) {
+                    sessionManager.removeSession(session.sessionId());
+                }
+            }
         }
 
         private static String computeWebSocketAccept(String key) {
@@ -336,5 +382,18 @@ public final class KairoWebServer {
             out.write(data);
             out.flush();
         }
+    }
+
+    private static void logInfo(String message) {
+        System.out.println(Instant.now() + " [KairoWeb] [INFO] " + message);
+    }
+
+    private static void logWarn(String message) {
+        System.err.println(Instant.now() + " [KairoWeb] [WARN] " + message);
+    }
+
+    private static void logError(String message, Throwable ex) {
+        System.err.println(Instant.now() + " [KairoWeb] [ERROR] " + message + ": " + ex.getMessage());
+        ex.printStackTrace(System.err);
     }
 }

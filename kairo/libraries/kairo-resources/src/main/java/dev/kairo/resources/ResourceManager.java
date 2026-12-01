@@ -125,7 +125,7 @@ public final class ResourceManager {
         }
 
         Optional<LocalResource> loaded = loader.load(normalized);
-        if (loaded.isEmpty()) {
+        if (!loaded.isPresent()) {
             return Optional.empty();
         }
         LocalResource res = loaded.get();
