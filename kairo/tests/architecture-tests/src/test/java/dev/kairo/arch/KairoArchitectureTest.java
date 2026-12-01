@@ -7,11 +7,14 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.stream.Stream;
 
@@ -156,7 +159,12 @@ final class KairoArchitectureTest {
                 .orShould().callMethod(Files.class, "readString", Path.class)
                 .orShould().callMethod(Files.class, "readString", Path.class, Charset.class)
                 .orShould().callMethod(Files.class, "writeString", Path.class, CharSequence.class, OpenOption[].class)
-                .because("Java 11-16 runtime library additions are unsafe across Android ART/desugaring")
+                .orShould().callMethod(Class.class, "isRecord")
+                .orShould().callMethod(Class.class, "getRecordComponents")
+                .orShould().callMethod(Method.class, "getParameterCount")
+                .orShould().callMethod(Constructor.class, "getParameterCount")
+                .orShould().callMethod(Optional.class, "isEmpty")
+                .because("Java 11-16 runtime library additions and Class.isRecord()/getParameterCount() are unsafe across Android ART API < 34")
                 .check(ALL_CLASSES);
     }
 }

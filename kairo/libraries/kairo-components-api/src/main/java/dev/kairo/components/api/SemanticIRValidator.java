@@ -44,7 +44,7 @@ public final class SemanticIRValidator {
         }
 
         Optional<ComponentDescriptor> descriptorOpt = registry.find(tag);
-        if (descriptorOpt.isEmpty()) {
+        if (!descriptorOpt.isPresent()) {
             if (!document.componentImports().containsKey(tag)
                     && !document.componentDefinitions().containsKey(tag)) {
                 bag.error(

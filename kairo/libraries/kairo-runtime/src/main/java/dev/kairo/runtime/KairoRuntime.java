@@ -2521,7 +2521,7 @@ public final class KairoRuntime {
             throw new IllegalStateException("Custom component expansion exceeded max depth (16) for <" + ir.componentType() + ">");
         }
         var expanderOpt = registry.findExpander(ir.componentType());
-        if (expanderOpt.isEmpty()) {
+        if (!expanderOpt.isPresent()) {
             return ir;
         }
         Map<String, String> mergedProps = new LinkedHashMap<>();

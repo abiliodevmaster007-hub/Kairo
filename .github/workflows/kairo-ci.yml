@@ -63,7 +63,7 @@ jobs:
       - name: Static Guard — No Android-Incompatible JDK APIs in Runtime Modules
         working-directory: kairo
         run: |
-          if grep -rnE --include="*.java" --exclude-dir=build "(^import javax\.xml\.stream|\.toList\(\)|Collectors\.toUnmodifiable|Predicate\.not|Optional\.(or|ifPresentOrElse|stream)|Character\.toString\(|\.(strip|repeat|lines|formatted|indent|transform)\(|Objects\.requireNonNullElse|Objects\.checkIndex|\.toString\(StandardCharsets|readAllBytes\(|readNBytes\(|transferTo\(|Files\.(readString|writeString)\(|Path\.of\()" \
+          if grep -rnE --include="*.java" --exclude-dir=build "(^import javax\.xml\.stream|\.toList\(\)|Collectors\.toUnmodifiable|Predicate\.not|Optional\.(or|ifPresentOrElse|stream)|Character\.toString\(|\.(strip|repeat|lines|formatted|indent|transform)\(|Objects\.requireNonNullElse|Objects\.checkIndex|\.toString\(StandardCharsets|readAllBytes\(|readNBytes\(|transferTo\(|Files\.(readString|writeString)\(|Path\.of\(|\.isRecord\(|getRecordComponents\(|getParameterCount\()" \
             libraries/*/src/main examples/login-slice/src/main; then
             echo "ERROR: Android-incompatible JDK API detected in runtime module!"
             exit 1

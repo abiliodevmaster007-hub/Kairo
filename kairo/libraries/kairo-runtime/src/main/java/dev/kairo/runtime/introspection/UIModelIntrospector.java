@@ -172,7 +172,7 @@ public final class UIModelIntrospector {
                 safeMakeAccessible(m);
                 actions.put(methodName, new ActionMetadata(methodName, m, ActionMetadata.Issue.NONE));
 
-                if (m.getParameterCount() == 0 && m.getReturnType() != void.class && !m.isAnnotationPresent(UIAction.class)) {
+                if (m.getParameterTypes().length == 0 && m.getReturnType() != void.class && !m.isAnnotationPresent(UIAction.class)) {
                     registerPropertyMethod(m, isRecord, properties);
                 }
             }
@@ -269,11 +269,12 @@ public final class UIModelIntrospector {
         if (type == null) {
             return false;
         }
-        try {
-            Method m = Class.class.getMethod("isRecord");
-            return (boolean) m.invoke(type);
-        } catch (Throwable t) {
+        Class<?> sup = type.getSuperclass();
+        if (sup == null) {
             return false;
         }
+        String superName = sup.getName();
+        return "java.lang.Record".equals(superName)
+                || "com.android.tools.r8.RecordTag".equals(superName);
     }
 }

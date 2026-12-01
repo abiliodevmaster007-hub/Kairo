@@ -4,11 +4,7 @@ import dev.kairo.core.Diagnostic;
 
 import java.io.IOException;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.Optional;
 
 /**
  * Kairo CLI orchestrating project scaffolding (create), toolchain/architecture verification (doctor),
@@ -133,29 +129,22 @@ public final class KairoCli {
         String portStr = resolveOptionValue(args, "--port");
         int port = portStr != null ? Integer.parseInt(portStr) : 3030;
         try {
-            Path resourceRoot = workDir.toRealPath();
-            if (!Files.isDirectory(resourceRoot)) {
-                throw new IOException("Web resource directory does not exist: " + workDir);
-            }
-            dev.kairo.resources.ResourceManager.Loader loader = normalizedPath -> {
-                Path resourcePath = resourceRoot.resolve(normalizedPath).normalize();
-                if (!resourcePath.startsWith(resourceRoot)) {
-                    return Optional.empty();
-                }
+            dev.kairo.resources.ResourceManager.Loader diskLoader = normalizedPath -> {
                 try {
-                    Path realPath = resourcePath.toRealPath();
-                    if (!realPath.startsWith(resourceRoot) || !Files.isRegularFile(realPath)) {
-                        return Optional.empty();
+                    java.nio.file.Path target = workDir.resolve(normalizedPath).normalize();
+                    if (java.nio.file.Files.exists(target) && java.nio.file.Files.isRegularFile(target)) {
+                        byte[] bytes = java.nio.file.Files.readAllBytes(target);
+                        return java.util.Optional.of(new dev.kairo.resources.ResourceManager.LocalResource(normalizedPath, bytes, null));
                     }
-                    return Optional.of(new dev.kairo.resources.ResourceManager.LocalResource(
-                            normalizedPath, Files.readAllBytes(realPath), null));
-                } catch (NoSuchFileException ex) {
-                    return Optional.empty();
-                } catch (IOException ex) {
-                    throw new UncheckedIOException("Failed to read web resource: " + normalizedPath, ex);
-                }
+                    java.nio.file.Path prefixed = workDir.resolve("kairo/" + normalizedPath).normalize();
+                    if (java.nio.file.Files.exists(prefixed) && java.nio.file.Files.isRegularFile(prefixed)) {
+                        byte[] bytes = java.nio.file.Files.readAllBytes(prefixed);
+                        return java.util.Optional.of(new dev.kairo.resources.ResourceManager.LocalResource(normalizedPath, bytes, null));
+                    }
+                } catch (Exception ignored) {}
+                return java.util.Optional.empty();
             };
-            dev.kairo.resources.ResourceManager rm = new dev.kairo.resources.ResourceManager(loader);
+            dev.kairo.resources.ResourceManager rm = new dev.kairo.resources.ResourceManager(diskLoader);
             dev.kairo.platform.web.KairoWebServer server = new dev.kairo.platform.web.KairoWebServer(port, rm);
             server.start();
             out.println("Kairo Web Server started at http://localhost:" + port + " (project dir: " + workDir + ")");
