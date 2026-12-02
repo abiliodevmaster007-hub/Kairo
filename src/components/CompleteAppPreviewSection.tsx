@@ -503,14 +503,23 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                   <div className="flex-1 flex flex-col p-5 overflow-y-auto justify-between">
                     <div className="space-y-4 pt-4">
                       {/* Logo & Header */}
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center">
-                          <KairoMark className="w-6 h-6 text-indigo-400" />
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center">
+                            <KairoMark className="w-6 h-6 text-indigo-400" />
+                          </div>
+                          <div>
+                            <h3 className="text-xl font-bold text-zinc-100">{appT.suiteTitle}</h3>
+                            <p className="text-xs text-zinc-400">{appT.suiteSub}</p>
+                          </div>
                         </div>
-                        <div>
-                          <h3 className="text-xl font-bold text-zinc-100">Kairo Suite</h3>
-                          <p className="text-xs text-zinc-400">Ambiente de Teste Multi-Ecrãs</p>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAppLang((prev) => (prev === 'pt' ? 'en' : 'pt'))}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-indigo-300 transition-colors cursor-pointer"
+                        >
+                          🌐 {appLang.toUpperCase()}
+                        </button>
                       </div>
 
                       <div className="h-px bg-zinc-800 my-2" />
@@ -518,7 +527,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                       {/* Card Content */}
                       <div className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-4 space-y-3.5">
                         <div className="space-y-1">
-                          <label className="text-xs font-medium text-zinc-300">Email Corporativo</label>
+                          <label className="text-xs font-medium text-zinc-300">{appT.emailLabel}</label>
                           <input
                             type="email"
                             value={loginEmail}
@@ -529,7 +538,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                         </div>
 
                         <div className="space-y-1">
-                          <label className="text-xs font-medium text-zinc-300">Palavra-passe</label>
+                          <label className="text-xs font-medium text-zinc-300">{appT.passLabel}</label>
                           <input
                             type="password"
                             value={loginPassword}
@@ -548,7 +557,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               onChange={(e) => setRememberMe(e.target.checked)}
                               className="w-4 h-4 rounded text-indigo-600 accent-indigo-600"
                             />
-                            <span>Lembrar sessão</span>
+                            <span>{appT.remember}</span>
                           </label>
 
                           <button
@@ -557,13 +566,13 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                             className="flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200"
                           >
                             {appDarkMode ? <Moon className="w-3.5 h-3.5 text-indigo-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
-                            <span>{appDarkMode ? 'Escuro' : 'Claro'}</span>
+                            <span>{appDarkMode ? (appLang === 'pt' ? 'Escuro' : 'Dark') : (appLang === 'pt' ? 'Claro' : 'Light')}</span>
                           </button>
                         </div>
 
                         {/* Select environment */}
                         <div className="space-y-1 pt-1">
-                          <label className="text-[11px] font-medium text-zinc-400">Ambiente de Execução</label>
+                          <label className="text-[11px] font-medium text-zinc-400">{appT.envLabel}</label>
                           <select
                             value={loginEnv}
                             onChange={(e) => setLoginEnv(e.target.value)}
@@ -578,7 +587,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                         {/* Progress */}
                         <div className="space-y-1 pt-1">
                           <div className="flex justify-between text-[10px] text-zinc-400">
-                            <span>Sincronização do Grafo</span>
+                            <span>{appT.syncLabel}</span>
                             <span>100%</span>
                           </div>
                           <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
@@ -597,10 +606,10 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           className="w-full h-10 mt-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                         >
                           {isAuthenticating ? (
-                            <span>A autenticar na JVM...</span>
+                            <span>{appT.loggingIn}</span>
                           ) : (
                             <>
-                              <span>Entrar no Sistema</span>
+                              <span>{appT.loginBtn}</span>
                               <ChevronRight className="w-4 h-4" />
                             </>
                           )}
