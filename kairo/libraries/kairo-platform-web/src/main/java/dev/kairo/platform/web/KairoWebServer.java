@@ -416,7 +416,7 @@ public final class KairoWebServer {
 
                     function normalizeUnit(v) {
                         const s = String(v).trim();
-                        if (/^-?\d+(\.\d+)?$/.test(s)) return s + 'px';
+                        if (/^-?[0-9]+([.][0-9]+)?$/.test(s)) return s + 'px';
                         return s;
                     }
                 </script>

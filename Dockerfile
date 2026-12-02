@@ -11,7 +11,7 @@ RUN chmod +x ./gradlew && \
     else \
       echo "[docker-build] gradle-wrapper.jar not found; using system Gradle: $(gradle --version | head -n 3)"; \
     fi && \
-    ./gradlew --no-daemon --console=plain --stacktrace :tools:kairo-cli:installDist && \
+    ./gradlew --no-daemon --console=plain :tools:kairo-cli:installDist && \
     ls -la ./tools/kairo-cli/build/install/kairo/bin/
 
 FROM eclipse-temurin:17-jre-jammy AS runtime
