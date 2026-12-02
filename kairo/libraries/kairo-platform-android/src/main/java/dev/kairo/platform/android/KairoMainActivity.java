@@ -38,6 +38,8 @@ public class KairoMainActivity extends Activity {
     private AndroidPlatformHost platformHost;
     private AndroidPlatformHost.MountedHost mountedHost;
     private FrameLayout insetHost;
+    private int lastViewportW = -1;
+    private int lastViewportH = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,7 +68,9 @@ public class KairoMainActivity extends Activity {
             rootHost.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
                 int actualW = right - left;
                 int actualH = bottom - top;
-                if (actualW > 0 && actualH > 0) {
+                if (actualW > 0 && actualH > 0 && (actualW != lastViewportW || actualH != lastViewportH)) {
+                    lastViewportW = actualW;
+                    lastViewportH = actualH;
                     v.post(() -> {
                         if (mountedHost != null) {
                             mountedHost.runtime().updateViewport(LayoutConstraints.fixed(actualW, actualH));
@@ -96,6 +100,8 @@ public class KairoMainActivity extends Activity {
 
             runtime.updateTheme(buildScaledSpacingTokens(density));
 
+            lastViewportW = width;
+            lastViewportH = height;
             LayoutConstraints viewport = LayoutConstraints.fixed(width, height);
             runtime.mountRoutes(routesXml, stylesheet, viewport);
 
@@ -192,7 +198,9 @@ public class KairoMainActivity extends Activity {
         tokens.put("drawer.width", pxToken(264, density));
         tokens.put("fab.size", pxToken(46, density));
         tokens.put("fab.offsetBottom", pxToken(72, density));
-        tokens.put("logo.size", pxToken(24, density));
+        tokens.put("logo.size", pxToken(28, density));
+        tokens.put("login.maxW", pxToken(420, density));
+        tokens.put("login.topOffset", pxToken(48, density));
         tokens.put("avatar.sm", pxToken(30, density));
         tokens.put("avatar.md", pxToken(38, density));
         tokens.put("avatar.lg", pxToken(48, density));

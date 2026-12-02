@@ -2504,6 +2504,14 @@ public final class KairoRuntime {
             } else if (hasValue && !hasText) {
                 props.put("text", props.get("value"));
             }
+        } else if ("Input".equals(ir.componentType()) || "TextArea".equals(ir.componentType())) {
+            boolean hasPlaceholder = ir.properties().containsKey("placeholder") || ir.bindings().containsKey("placeholder");
+            boolean hasHint = ir.properties().containsKey("hint") || ir.bindings().containsKey("hint");
+            if (hasHint && !hasPlaceholder) {
+                props.put("placeholder", props.get("hint"));
+            } else if (hasPlaceholder && !hasHint) {
+                props.put("hint", props.get("placeholder"));
+            }
         }
         boolean hasDisabled = ir.properties().containsKey("disabled") || ir.bindings().containsKey("disabled");
         boolean hasEnabled = ir.properties().containsKey("enabled") || ir.bindings().containsKey("enabled");

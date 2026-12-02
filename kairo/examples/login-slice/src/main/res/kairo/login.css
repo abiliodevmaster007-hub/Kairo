@@ -37,7 +37,9 @@ Theme {
   drawer.width: 264px;
   fab.size: 46px;
   fab.offsetBottom: 72px;
-  logo.size: 24px;
+  logo.size: 28px;
+  login.maxW: 420px;
+  login.topOffset: 48px;
   avatar.sm: 30px;
   avatar.md: 38px;
   avatar.lg: 48px;
@@ -61,9 +63,13 @@ Screen {
 Screen.login-page {
   background: token(color.surface);
   padding: token(spacing.lg);
+  align: center;
 }
 
 Screen.login-page Column.screen {
+  width: fill;
+  max-width: token(login.maxW);
+  margin: token(login.topOffset) 0 0 0;
   background: token(color.cardBg);
   border-color: token(color.borderSubtle);
   border-width: token(border.thin);
@@ -129,6 +135,10 @@ Row.topbar-center {
   grow: 1;
   min-width: 0px;
   align: center;
+}
+
+Row.topbar-center Column {
+  width: fill;
 }
 
 Row.topbar-trailing {
@@ -407,13 +417,14 @@ Button.shell-fab, Button.fab-pos-bottom-end {
   height: token(fab.size);
   margin: 0 token(spacing.md) token(fab.offsetBottom) 0;
   background: token(color.primary);
-  border-color: token(color.primaryText);
+  border-color: token(color.primaryHover);
   border-width: token(border.thin);
   border-radius: 9999px;
   color: #FFFFFF;
   padding: 0px;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 700;
+  text-align: center;
   elevation: 6;
 }
 
@@ -750,6 +761,7 @@ Button, Button.primary-btn {
   padding: token(btn.padV) token(btn.padH);
   font-size: 14px;
   font-weight: 600;
+  text-align: center;
 }
 
 Button.primary-btn:pressed {

@@ -24,6 +24,10 @@ public class KairoLayoutHostGroup extends ViewGroup {
 
     public void setChildBounds(View child, LayoutBounds bounds) {
         if (child == null || bounds == null) return;
+        LayoutBounds previous = boundsMap.get(child);
+        if (bounds.equals(previous)) {
+            return;
+        }
         boundsMap.put(child, bounds);
         requestLayout();
         invalidate();

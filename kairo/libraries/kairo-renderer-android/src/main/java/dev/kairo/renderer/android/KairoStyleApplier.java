@@ -5,15 +5,18 @@ import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import dev.kairo.style.ComputedStyle;
 
+import java.lang.reflect.Method;
 import java.util.Locale;
 
 /**
@@ -21,6 +24,33 @@ import java.util.Locale;
  * opacity, visibility, clipping, and typography without leaking Android types upstream.
  */
 public final class KairoStyleApplier {
+    private static final int TEXT_ALIGNMENT_GRAVITY = 1;
+    private static final int TEXT_ALIGNMENT_CENTER = 4;
+    private static final Method SET_TEXT_ALIGNMENT_METHOD;
+    private static final Method SET_CLIP_TO_OUTLINE_METHOD;
+
+    static {
+        Method textAlignMethod = null;
+        if (Build.VERSION.SDK_INT >= 17) {
+            try {
+                textAlignMethod = View.class.getMethod("setTextAlignment", int.class);
+            } catch (Throwable ignored) {
+                textAlignMethod = null;
+            }
+        }
+        SET_TEXT_ALIGNMENT_METHOD = textAlignMethod;
+
+        Method clipOutlineMethod = null;
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                clipOutlineMethod = View.class.getMethod("setClipToOutline", boolean.class);
+            } catch (Throwable ignored) {
+                clipOutlineMethod = null;
+            }
+        }
+        SET_CLIP_TO_OUTLINE_METHOD = clipOutlineMethod;
+    }
+
     private KairoStyleApplier() {}
 
     public static void apply(View view, ComputedStyle style, KairoSceneEncoder.EncodedVisualNode encoded) {
@@ -54,6 +84,12 @@ public final class KairoStyleApplier {
             view.setBackground(null);
         }
 
+        if (encoded.cornerRadiusPx() > 0.0f && (view instanceof ImageView || encoded.clipChildren())) {
+            setClipToOutlineCompat(view, true);
+        } else {
+            setClipToOutlineCompat(view, false);
+        }
+
         if (style != null && !(view instanceof ViewGroup)) {
             ComputedStyle.EdgeInsets pad = style.getInsets("padding");
             view.setPadding(
@@ -70,7 +106,7 @@ public final class KairoStyleApplier {
             }
             tv.setTextColor(encoded.textArgb());
             if (view instanceof EditText et) {
-                int hintArgb = (0x8C << 24) | (encoded.textArgb() & 0x00FFFFFF);
+                int hintArgb = (0x9E << 24) | (encoded.textArgb() & 0x00FFFFFF);
                 et.setHintTextColor(hintArgb);
             }
             tv.setTypeface(encoded.bold() ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -78,13 +114,24 @@ public final class KairoStyleApplier {
             if (encoded.textAlign() != null) {
                 int verticalGravity = (view instanceof android.widget.Button) ? Gravity.CENTER_VERTICAL : Gravity.TOP;
                 switch (encoded.textAlign().toLowerCase(Locale.ROOT)) {
-                    case "center" -> tv.setGravity(
-                            view instanceof android.widget.Button ? Gravity.CENTER : Gravity.CENTER_HORIZONTAL);
-                    case "right", "end" -> tv.setGravity(verticalGravity | Gravity.RIGHT);
-                    default -> tv.setGravity(verticalGravity | Gravity.LEFT);
+                    case "center" -> {
+                        setTextAlignmentCompat(tv, TEXT_ALIGNMENT_CENTER);
+                        tv.setGravity(view instanceof android.widget.Button ? Gravity.CENTER : Gravity.CENTER_HORIZONTAL);
+                    }
+                    case "right", "end" -> {
+                        setTextAlignmentCompat(tv, TEXT_ALIGNMENT_GRAVITY);
+                        tv.setGravity(verticalGravity | Gravity.RIGHT);
+                    }
+                    default -> {
+                        setTextAlignmentCompat(tv, TEXT_ALIGNMENT_GRAVITY);
+                        tv.setGravity(verticalGravity | Gravity.LEFT);
+                    }
                 }
             } else if (view instanceof android.widget.Button) {
+                setTextAlignmentCompat(tv, TEXT_ALIGNMENT_CENTER);
                 tv.setGravity(Gravity.CENTER);
+            } else {
+                setTextAlignmentCompat(tv, TEXT_ALIGNMENT_GRAVITY);
             }
 
             if (style != null) {
@@ -94,6 +141,22 @@ public final class KairoStyleApplier {
                     tv.setEllipsize(TextUtils.TruncateAt.END);
                 }
             }
+        }
+    }
+
+    private static void setTextAlignmentCompat(View view, int alignment) {
+        if (SET_TEXT_ALIGNMENT_METHOD != null) {
+            try {
+                SET_TEXT_ALIGNMENT_METHOD.invoke(view, alignment);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void setClipToOutlineCompat(View view, boolean clip) {
+        if (SET_CLIP_TO_OUTLINE_METHOD != null) {
+            try {
+                SET_CLIP_TO_OUTLINE_METHOD.invoke(view, clip);
+            } catch (Throwable ignored) {}
         }
     }
 

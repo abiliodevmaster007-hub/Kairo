@@ -77,6 +77,8 @@ final class CompleteAppMultiScreenTest {
         // 1. Initial Screen: Login
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("login");
         assertThat(renderer.findByLogicalId("heading").props.get("text")).isEqualTo("Entrar na conta");
+        assertThat(renderer.findByLogicalId("email").props).containsEntry("hint", "Email").containsEntry("placeholder", "Email");
+        assertThat(renderer.findByLogicalId("password").props).containsEntry("hint", "Palavra-passe").containsEntry("placeholder", "Palavra-passe");
 
         EventTestDriver driver = new EventTestDriver(renderer);
 
@@ -93,7 +95,10 @@ final class CompleteAppMultiScreenTest {
         assertThat(renderer.findByLogicalId("mainSlot")).isNotNull();
         assertThat(renderer.findByLogicalId("appTopBar")).isNotNull();
         assertThat(renderer.findByLogicalId("appNavBar")).isNotNull();
+        assertThat(renderer.findByLogicalId("navDash").childOrder).isEmpty();
+        assertThat(renderer.findByLogicalId("btnNotifications").childOrder).isEmpty();
         assertThat(renderer.findByLogicalId("shellFab")).isNotNull();
+        assertThat(renderer.findByLogicalId("shellFab").childOrder).isEmpty();
         assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Painel Geral");
         assertThat(renderer.findByLogicalId("widgetCountText").props.get("text")).isEqualTo("47 Ativos");
 
@@ -123,6 +128,7 @@ final class CompleteAppMultiScreenTest {
         // 4. Open Shell Drawer and navigate to Form fragment
         driver.click("btnToggleDrawer");
         assertThat(renderer.findByLogicalId("appDrawer")).isNotNull();
+        assertThat(renderer.findByLogicalId("drawerItemDash").childOrder).isEmpty();
         driver.click("drawerItemForm");
         runtime.verifyRendererConsistency();
 

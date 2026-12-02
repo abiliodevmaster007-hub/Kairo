@@ -66,12 +66,18 @@ public final class NavigationComponents {
                             String icon = child.properties().get("icon");
                             String onClickAction = route != null && !route.isBlank() ? "navigate('" + route + "')" : "";
                             
+                            boolean hasIcon = icon != null && !icon.isBlank();
                             List<NodeIR> itemContent = new ArrayList<>();
-                            if (icon != null && !icon.isBlank()) {
+                            if (hasIcon) {
                                 itemContent.add(new NodeIR("Image", null, null, List.of("nav-item-icon"), Map.of("src", icon, "alt", text != null ? text : "nav"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                            }
-                            if (text != null && !text.isBlank()) {
-                                itemContent.add(new NodeIR("Text", null, null, List.of("nav-item-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                                if ((text != null && !text.isBlank()) || child.bindings().containsKey("text")) {
+                                    Map<String, BindingSpec> txtBindings = new LinkedHashMap<>();
+                                    BindingSpec tb = child.bindings().get("text");
+                                    if (tb != null) {
+                                        txtBindings.put("value", BindingSpec.oneWay("value", tb.expression()));
+                                    }
+                                    itemContent.add(new NodeIR("Text", null, null, List.of("nav-item-text"), Map.of("value", text != null ? text : ""), txtBindings, Map.of(), null, List.of(), child.sourceLocation()));
+                                }
                             }
 
                             Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
@@ -337,12 +343,18 @@ public final class NavigationComponents {
                     combinedClasses.add("fab-pos-" + position);
                     combinedClasses.add("fab-size-" + size);
 
+                    boolean hasIcon = icon != null && !icon.isBlank();
                     List<NodeIR> fabContent = new ArrayList<>();
-                    if (icon != null && !icon.isBlank()) {
+                    if (hasIcon) {
                         fabContent.add(new NodeIR("Image", null, null, List.of("fab-icon"), Map.of("src", icon, "alt", text != null ? text : "fab"), Map.of(), Map.of(), null, List.of(), invocation.sourceLocation()));
-                    }
-                    if (text != null && !text.isBlank()) {
-                        fabContent.add(new NodeIR("Text", null, null, List.of("fab-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), invocation.sourceLocation()));
+                        if ((text != null && !text.isBlank()) || invocation.bindings().containsKey("text")) {
+                            Map<String, BindingSpec> txtBindings = new LinkedHashMap<>();
+                            BindingSpec tb = invocation.bindings().get("text");
+                            if (tb != null) {
+                                txtBindings.put("value", BindingSpec.oneWay("value", tb.expression()));
+                            }
+                            fabContent.add(new NodeIR("Text", null, null, List.of("fab-text"), Map.of("value", text != null ? text : ""), txtBindings, Map.of(), null, List.of(), invocation.sourceLocation()));
+                        }
                     }
 
                     Map<String, String> btnProps = new LinkedHashMap<>(invocation.properties());
@@ -410,12 +422,18 @@ public final class NavigationComponents {
                 String icon = child.properties().get("icon");
                 String text = child.properties().get("text");
                 String onClick = child.properties().get("onClick");
+                boolean hasIcon = icon != null && !icon.isBlank();
                 List<NodeIR> actionContent = new ArrayList<>();
-                if (icon != null && !icon.isBlank()) {
+                if (hasIcon) {
                     actionContent.add(new NodeIR("Image", null, null, List.of("topbar-action-icon"), Map.of("src", icon, "alt", text != null ? text : "action"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
-                }
-                if (text != null && !text.isBlank()) {
-                    actionContent.add(new NodeIR("Text", null, null, List.of("topbar-action-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                    if ((text != null && !text.isBlank()) || child.bindings().containsKey("text")) {
+                        Map<String, BindingSpec> txtBindings = new LinkedHashMap<>();
+                        BindingSpec tb = child.bindings().get("text");
+                        if (tb != null) {
+                            txtBindings.put("value", BindingSpec.oneWay("value", tb.expression()));
+                        }
+                        actionContent.add(new NodeIR("Text", null, null, List.of("topbar-action-text"), Map.of("value", text != null ? text : ""), txtBindings, Map.of(), null, List.of(), child.sourceLocation()));
+                    }
                 }
                 Map<String, String> btnProps = new LinkedHashMap<>(child.properties());
                 if (text != null) btnProps.put("text", text);
@@ -447,12 +465,19 @@ public final class NavigationComponents {
                 String icon = child.properties().get("icon");
                 String onClickAction = route != null && !route.isBlank() ? "navigate('" + route + "')" : child.properties().get("onClick");
 
+                boolean hasIcon = icon != null && !icon.isBlank();
+                boolean hasExplicitChildren = !child.children().isEmpty();
                 List<NodeIR> itemContent = new ArrayList<>();
-                if (icon != null && !icon.isBlank()) {
+                if (hasIcon) {
                     itemContent.add(new NodeIR("Image", null, null, List.of("drawer-item-icon"), Map.of("src", icon, "alt", text != null ? text : "drawer-item"), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
                 }
-                if (text != null && !text.isBlank()) {
-                    itemContent.add(new NodeIR("Text", null, null, List.of("drawer-item-text"), Map.of("value", text), Map.of(), Map.of(), null, List.of(), child.sourceLocation()));
+                if ((hasIcon || hasExplicitChildren) && ((text != null && !text.isBlank()) || child.bindings().containsKey("text"))) {
+                    Map<String, BindingSpec> txtBindings = new LinkedHashMap<>();
+                    BindingSpec tb = child.bindings().get("text");
+                    if (tb != null) {
+                        txtBindings.put("value", BindingSpec.oneWay("value", tb.expression()));
+                    }
+                    itemContent.add(new NodeIR("Text", null, null, List.of("drawer-item-text"), Map.of("value", text != null ? text : ""), txtBindings, Map.of(), null, List.of(), child.sourceLocation()));
                 }
                 itemContent.addAll(child.children());
 

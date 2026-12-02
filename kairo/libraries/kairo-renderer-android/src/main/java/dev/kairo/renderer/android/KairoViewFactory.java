@@ -25,6 +25,8 @@ import dev.kairo.events.UIEvent;
 import dev.kairo.resources.ResourceManager;
 import dev.kairo.state.TwoWayLoopGuard;
 
+import android.os.Build;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +46,21 @@ public final class KairoViewFactory {
         float fontSizeSp = 15.0f;
     }
 
+    private static final Method SET_STATE_LIST_ANIMATOR_METHOD;
+
+    static {
+        Method stateListMethod = null;
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                Class<?> slaClass = Class.forName("android.animation.StateListAnimator");
+                stateListMethod = View.class.getMethod("setStateListAnimator", slaClass);
+            } catch (Throwable ignored) {
+                stateListMethod = null;
+            }
+        }
+        SET_STATE_LIST_ANIMATOR_METHOD = stateListMethod;
+    }
+
     private final Context context;
     private final KairoImeBridge imeBridge;
     private final ResourceManager resourceManager;
@@ -52,6 +69,9 @@ public final class KairoViewFactory {
     private final Map<KairoId, String> selectValueByNode = new LinkedHashMap<>();
     private final Map<KairoId, SpinnerThemeStyle> spinnerStylesByNode = new LinkedHashMap<>();
     private final Map<KairoId, double[]> progressValuesByNode = new LinkedHashMap<>();
+    private final Map<KairoId, String> hintByNode = new LinkedHashMap<>();
+    private final Map<KairoId, String> placeholderByNode = new LinkedHashMap<>();
+    private final Map<String, Bitmap> bitmapCache = new LinkedHashMap<>();
 
     public KairoViewFactory(Context context, KairoImeBridge imeBridge, ResourceManager resourceManager) {
         this.context = context;
@@ -82,12 +102,7 @@ public final class KairoViewFactory {
             }
             case "Button" -> {
                 Button btn = new Button(context);
-                btn.setTransformationMethod(null);
-                btn.setMinWidth(0);
-                btn.setMinimumWidth(0);
-                btn.setMinHeight(0);
-                btn.setMinimumHeight(0);
-                btn.setIncludeFontPadding(false);
+                configureButtonBase(btn);
                 btn.setOnClickListener(v -> eventSink.accept(new CommonEvents.ClickEvent(id)));
                 btn.setOnTouchListener((v, motion) -> {
                     int action = motion.getActionMasked();
@@ -169,6 +184,67 @@ public final class KairoViewFactory {
         };
     }
 
+    /**
+     * Lightweight unattached widget instance used exclusively during LayoutEngine leaf measurement.
+     * Avoids registering IME watchers, click/touch listeners, or Spinner selection callbacks.
+     */
+    public View createMeasureView(String componentType) {
+        return switch (componentType) {
+            case "Text" -> new TextView(context);
+            case "DrawerBadge" -> {
+                TextView badge = new TextView(context);
+                badge.setGravity(android.view.Gravity.CENTER);
+                badge.setIncludeFontPadding(false);
+                yield badge;
+            }
+            case "Button" -> {
+                Button btn = new Button(context);
+                configureButtonBase(btn);
+                yield btn;
+            }
+            case "Input" -> {
+                EditText et = new EditText(context);
+                et.setSingleLine(true);
+                et.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.LEFT);
+                yield et;
+            }
+            case "TextArea" -> {
+                EditText et = new EditText(context);
+                et.setSingleLine(false);
+                et.setGravity(android.view.Gravity.TOP | android.view.Gravity.LEFT);
+                yield et;
+            }
+            case "Checkbox" -> new CheckBox(context);
+            case "Switch" -> new Switch(context);
+            case "Select" -> new Spinner(context);
+            case "Image", "TopBarLogo" -> {
+                ImageView iv = new ImageView(context);
+                iv.setScaleType("TopBarLogo".equals(componentType)
+                        ? ImageView.ScaleType.FIT_CENTER
+                        : ImageView.ScaleType.CENTER_CROP);
+                yield iv;
+            }
+            case "Divider", "DrawerDivider" -> new View(context);
+            case "Progress" -> new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+            default -> new View(context);
+        };
+    }
+
+    private static void configureButtonBase(Button btn) {
+        btn.setTransformationMethod(null);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
+        btn.setMinHeight(0);
+        btn.setMinimumHeight(0);
+        btn.setIncludeFontPadding(false);
+        btn.setGravity(android.view.Gravity.CENTER);
+        if (SET_STATE_LIST_ANIMATOR_METHOD != null) {
+            try {
+                SET_STATE_LIST_ANIMATOR_METHOD.invoke(btn, new Object[]{ null });
+            } catch (Throwable ignored) {}
+        }
+    }
+
     public void applyProperty(KairoId id, View view, String componentType, String property, String value) {
         if (view == null || property == null) return;
         String safeVal = value == null ? "" : value;
@@ -192,8 +268,20 @@ public final class KairoViewFactory {
         } else if ("label".equals(property) && view instanceof CompoundButton cb) {
             cb.setText(safeVal);
         } else if ("placeholder".equals(property) || "hint".equals(property)) {
+            if ("hint".equals(property)) {
+                if (safeVal.isEmpty()) hintByNode.remove(id);
+                else hintByNode.put(id, safeVal);
+            } else {
+                if (safeVal.isEmpty()) placeholderByNode.remove(id);
+                else placeholderByNode.put(id, safeVal);
+            }
             if (view instanceof EditText et) {
-                et.setHint(value);
+                String explicitHint = hintByNode.get(id);
+                String explicitPlaceholder = placeholderByNode.get(id);
+                String effective = (explicitHint != null && !explicitHint.isEmpty())
+                        ? explicitHint
+                        : (explicitPlaceholder != null ? explicitPlaceholder : "");
+                et.setHint(effective);
             }
         } else if ("type".equals(property) && view instanceof EditText et) {
             imeBridge.applyInputType(et, safeVal);
@@ -268,6 +356,8 @@ public final class KairoViewFactory {
         selectValueByNode.remove(id);
         spinnerStylesByNode.remove(id);
         progressValuesByNode.remove(id);
+        hintByNode.remove(id);
+        placeholderByNode.remove(id);
     }
 
     private void applySelectOptions(KairoId id, Spinner spinner, String serialized) {
@@ -347,12 +437,18 @@ public final class KairoViewFactory {
         if (resourceManager == null || rawPath.isBlank()) {
             return;
         }
+        Bitmap cached = bitmapCache.get(rawPath);
+        if (cached != null) {
+            imageView.setImageBitmap(cached);
+            return;
+        }
         try {
             Optional<ResourceManager.LocalResource> resOpt = resourceManager.resolve(rawPath);
             if (resOpt.isPresent()) {
                 byte[] bytes = resOpt.get().copyBytes();
                 Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                 if (bmp != null) {
+                    bitmapCache.put(rawPath, bmp);
                     imageView.setImageBitmap(bmp);
                 }
             }

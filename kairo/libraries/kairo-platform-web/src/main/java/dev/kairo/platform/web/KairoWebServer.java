@@ -106,6 +106,9 @@ public final class KairoWebServer {
                     const root = document.getElementById('kairo-root');
                     const domNodes = new Map();
                     const nodeMeta = new Map();
+                    const nodeParent = new Map();
+                    const nodeBounds = new Map();
+                    const nodeChildren = new Map();
 
                     ws.onopen = () => {
                         ws.send(JSON.stringify({
@@ -163,11 +166,28 @@ public final class KairoWebServer {
                         ws.send(JSON.stringify(payload));
                     }
 
+                    function applyRelativeBounds(id) {
+                        const el = domNodes.get(id);
+                        const b = nodeBounds.get(id);
+                        if (!el || !b) return;
+                        const parentId = nodeParent.get(id);
+                        const pb = parentId ? nodeBounds.get(parentId) : null;
+                        const relX = pb ? (b.x - pb.x) : b.x;
+                        const relY = pb ? (b.y - pb.y) : b.y;
+                        el.style.left = relX + 'px';
+                        el.style.top = relY + 'px';
+                        el.style.width = Math.max(0, b.width) + 'px';
+                        el.style.height = Math.max(0, b.height) + 'px';
+                    }
+
                     function applyPatch(patch) {
                         if (patch.op === 'create') {
                             if (patch.componentType === 'Screen') {
                                 domNodes.clear();
                                 nodeMeta.clear();
+                                nodeParent.clear();
+                                nodeBounds.clear();
+                                nodeChildren.clear();
                                 root.innerHTML = '';
                             }
                             const el = createDomElement(patch.id, patch.componentType);
@@ -185,12 +205,13 @@ public final class KairoWebServer {
                                 root.appendChild(el);
                             }
                         } else if (patch.op === 'updateBounds') {
-                            const el = domNodes.get(patch.id);
-                            if (el) {
-                                el.style.left = patch.x + 'px';
-                                el.style.top = patch.y + 'px';
-                                el.style.width = Math.max(0, patch.width) + 'px';
-                                el.style.height = Math.max(0, patch.height) + 'px';
+                            nodeBounds.set(patch.id, { x: patch.x, y: patch.y, width: patch.width, height: patch.height });
+                            applyRelativeBounds(patch.id);
+                            const children = nodeChildren.get(patch.id);
+                            if (children) {
+                                for (const childId of children) {
+                                    applyRelativeBounds(childId);
+                                }
                             }
                         } else if (patch.op === 'updateProp') {
                             const el = domNodes.get(patch.id);
@@ -213,25 +234,44 @@ public final class KairoWebServer {
                             const parent = domNodes.get(patch.parentId);
                             const child = domNodes.get(patch.childId);
                             if (parent && child) {
+                                const prevParent = nodeParent.get(patch.childId);
+                                if (prevParent && nodeChildren.has(prevParent)) {
+                                    nodeChildren.get(prevParent).delete(patch.childId);
+                                }
+                                nodeParent.set(patch.childId, patch.parentId);
+                                if (!nodeChildren.has(patch.parentId)) nodeChildren.set(patch.parentId, new Set());
+                                nodeChildren.get(patch.parentId).add(patch.childId);
                                 const idx = Math.max(0, Math.min(patch.index || 0, parent.children.length));
                                 const refNode = parent.children[idx] || null;
                                 parent.insertBefore(child, refNode);
+                                applyRelativeBounds(patch.childId);
                             }
                         } else if (patch.op === 'moveChild') {
                             const parent = domNodes.get(patch.parentId);
                             const child = domNodes.get(patch.childId);
                             if (parent && child) {
+                                nodeParent.set(patch.childId, patch.parentId);
+                                if (!nodeChildren.has(patch.parentId)) nodeChildren.set(patch.parentId, new Set());
+                                nodeChildren.get(patch.parentId).add(patch.childId);
                                 const idx = Math.max(0, Math.min(patch.toIndex || 0, parent.children.length));
                                 const refNode = parent.children[idx] || null;
                                 parent.insertBefore(child, refNode);
+                                applyRelativeBounds(patch.childId);
                             }
                         } else if (patch.op === 'removeNode') {
                             const el = domNodes.get(patch.id);
                             if (el) {
                                 el.remove();
-                                domNodes.delete(patch.id);
-                                nodeMeta.delete(patch.id);
                             }
+                            const prevParent = nodeParent.get(patch.id);
+                            if (prevParent && nodeChildren.has(prevParent)) {
+                                nodeChildren.get(prevParent).delete(patch.id);
+                            }
+                            domNodes.delete(patch.id);
+                            nodeMeta.delete(patch.id);
+                            nodeParent.delete(patch.id);
+                            nodeBounds.delete(patch.id);
+                            nodeChildren.delete(patch.id);
                         }
                     }
 
@@ -311,7 +351,11 @@ public final class KairoWebServer {
                             const input = el.querySelector('input[type="checkbox"]');
                             if (input) input.checked = (val === 'true');
                         } else if (prop === 'placeholder' || prop === 'hint') {
-                            if ('placeholder' in el) el.placeholder = val;
+                            if (meta) meta.props[prop] = val;
+                            if ('placeholder' in el) {
+                                const effective = (meta && meta.props.hint) ? meta.props.hint : ((meta && meta.props.placeholder) ? meta.props.placeholder : val);
+                                el.placeholder = effective || '';
+                            }
                         } else if (prop === 'type' && el.tagName === 'INPUT') {
                             el.type = (val === 'password' || val === 'email' || val === 'number') ? val : 'text';
                         } else if (prop === 'disabled') {
@@ -361,6 +405,12 @@ public final class KairoWebServer {
                             el.style.alignItems = 'center';
                             el.style.whiteSpace = 'pre-wrap';
                             el.style.overflow = 'hidden';
+                        }
+                        if (el.tagName === 'BUTTON' || type === 'Text') {
+                            const ta = (styleMap['text-align'] || '').toLowerCase();
+                            if (ta === 'left' || ta === 'start') el.style.justifyContent = 'flex-start';
+                            else if (ta === 'right' || ta === 'end') el.style.justifyContent = 'flex-end';
+                            else if (ta === 'center' || el.tagName === 'BUTTON') el.style.justifyContent = 'center';
                         }
                     }
 

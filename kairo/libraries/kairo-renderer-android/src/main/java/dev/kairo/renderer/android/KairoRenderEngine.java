@@ -33,12 +33,15 @@ import java.util.function.Consumer;
  * - Optional C++17 native scene-graph & SDF rasterizer via KairoNativeEngine
  */
 public final class KairoRenderEngine {
+    private static final KairoId MEASURE_SCRATCH_ID = new KairoId(Long.MAX_VALUE, "__kairo_measure__");
+
     static final class NodeRecord {
         final KairoId id;
         final String componentType;
         final View view;
         final Map<String, String> props = new LinkedHashMap<>();
         final List<KairoId> childIds = new ArrayList<>();
+        KairoId parentId;
         ComputedStyle style = ComputedStyle.empty();
         LayoutBounds bounds = LayoutBounds.ZERO;
         Set<VisualState> visualStates = Set.of();
@@ -56,7 +59,6 @@ public final class KairoRenderEngine {
     private final KairoNativeEngine nativeEngine = new KairoNativeEngine();
 
     private final Map<KairoId, NodeRecord> nodes = new LinkedHashMap<>();
-    private final Map<View, LayoutBounds> pendingBounds = new LinkedHashMap<>();
     private KairoId rootNodeId;
     private Consumer<UIEvent> eventSink = ignored -> {};
 
@@ -88,28 +90,23 @@ public final class KairoRenderEngine {
 
     public LayoutEngine.LeafMeasurer leafMeasurer() {
         return (node, constraints) -> {
-            NodeRecord existing = nodes.get(node.id());
-            View view;
-            if (existing != null) {
-                view = existing.view;
-            } else {
-                view = viewFactory.createView(node.id(), node.componentType(), ignored -> {});
-                if (node.props() != null) {
-                    for (Map.Entry<String, String> entry : node.props().entrySet()) {
-                        viewFactory.applyProperty(node.id(), view, node.componentType(), entry.getKey(), entry.getValue());
-                    }
+            View view = viewFactory.createMeasureView(node.componentType());
+            if (node.props() != null) {
+                for (Map.Entry<String, String> entry : node.props().entrySet()) {
+                    viewFactory.applyProperty(MEASURE_SCRATCH_ID, view, node.componentType(), entry.getKey(), entry.getValue());
                 }
-                KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
-                        node.componentType(),
-                        node.style(),
-                        LayoutBounds.ZERO,
-                        Set.of(),
-                        node.props()
-                );
-                KairoStyleApplier.apply(view, node.style(), encoded);
-                viewFactory.applyNodeVisualStyle(node.id(), view, encoded);
-                viewFactory.cleanupNode(node.id());
             }
+            KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
+                    node.componentType(),
+                    node.style(),
+                    LayoutBounds.ZERO,
+                    Set.of(),
+                    node.props()
+            );
+            KairoStyleApplier.apply(view, node.style(), encoded);
+            viewFactory.applyNodeVisualStyle(MEASURE_SCRATCH_ID, view, encoded);
+            viewFactory.cleanupNode(MEASURE_SCRATCH_ID);
+
             int wSpec = Double.isFinite(constraints.maxWidth())
                     ? View.MeasureSpec.makeMeasureSpec(Math.max(0, (int) constraints.maxWidth()), View.MeasureSpec.AT_MOST)
                     : View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
@@ -137,9 +134,11 @@ public final class KairoRenderEngine {
         this.eventSink = eventSink != null ? eventSink : ignored -> {};
         View rootView = viewFactory.createView(rootId, componentType, this.eventSink);
         NodeRecord rec = new NodeRecord(rootId, componentType, rootView);
+        rec.parentId = null;
         nodes.put(rootId, rec);
         this.rootNodeId = rootId;
         rootContainer.addView(rootView);
+        rootContainer.setChildBounds(rootView, LayoutBounds.ZERO);
         nativeEngine.setRoot(rootId.value());
         syncVisuals(rec);
         return new AndroidRenderer.AndroidViewHandle(rootId, componentType, rootView);
@@ -149,6 +148,7 @@ public final class KairoRenderEngine {
             KairoId id,
             String componentType,
             View view,
+            KairoId parentId,
             Map<String, String> props,
             List<KairoId> childIds,
             ComputedStyle style,
@@ -164,7 +164,6 @@ public final class KairoRenderEngine {
         RenderPatchBatchValidator.validate(patchBatch);
 
         Map<KairoId, NodeSnapshot> snapshot = captureSnapshot();
-        Map<View, LayoutBounds> pendingBoundsSnapshot = new LinkedHashMap<>(pendingBounds);
         KairoId prevRootId = this.rootNodeId;
 
         long startNs = System.nanoTime();
@@ -192,7 +191,7 @@ public final class KairoRenderEngine {
             totalPatchesApplied += patchBatch.size();
             lastFrameDurationMicros = Math.max(1L, (System.nanoTime() - startNs) / 1_000L);
         } catch (RuntimeException ex) {
-            restoreSnapshot(snapshot, pendingBoundsSnapshot, prevRootId);
+            restoreSnapshot(snapshot, prevRootId);
             throw ex;
         }
     }
@@ -204,6 +203,7 @@ public final class KairoRenderEngine {
                     rec.id,
                     rec.componentType,
                     rec.view,
+                    rec.parentId,
                     new LinkedHashMap<>(rec.props),
                     new ArrayList<>(rec.childIds),
                     rec.style,
@@ -216,7 +216,6 @@ public final class KairoRenderEngine {
 
     private void restoreSnapshot(
             Map<KairoId, NodeSnapshot> snapshot,
-            Map<View, LayoutBounds> pendingBoundsSnapshot,
             KairoId prevRootId) {
         for (KairoId currentId : new ArrayList<>(nodes.keySet())) {
             if (!snapshot.containsKey(currentId)) {
@@ -225,8 +224,6 @@ public final class KairoRenderEngine {
         }
         rootContainer.removeAllViews();
         nodes.clear();
-        pendingBounds.clear();
-        pendingBounds.putAll(pendingBoundsSnapshot);
         this.rootNodeId = prevRootId;
         nativeEngine.clear();
         if (prevRootId != null) {
@@ -239,6 +236,7 @@ public final class KairoRenderEngine {
                 host.removeAllViews();
             }
             NodeRecord restored = new NodeRecord(snap.id(), snap.componentType(), snap.view());
+            restored.parentId = snap.parentId();
             restored.props.putAll(snap.props());
             restored.childIds.addAll(snap.childIds());
             restored.style = snap.style();
@@ -250,7 +248,7 @@ public final class KairoRenderEngine {
         NodeRecord rootRec = prevRootId != null ? nodes.get(prevRootId) : null;
         if (rootRec != null) {
             rootContainer.addView(rootRec.view);
-            rootContainer.setChildBounds(rootRec.view, rootRec.bounds);
+            rootContainer.setChildBounds(rootRec.view, resolveRelativeBounds(rootRec));
         }
 
         for (NodeRecord rec : nodes.values()) {
@@ -261,7 +259,7 @@ public final class KairoRenderEngine {
                     if (child != null) {
                         host.addView(child.view);
                         if (host instanceof KairoLayoutHostGroup group) {
-                            group.setChildBounds(child.view, child.bounds);
+                            group.setChildBounds(child.view, resolveRelativeBounds(child));
                         }
                     }
                 }
@@ -280,7 +278,6 @@ public final class KairoRenderEngine {
             viewFactory.cleanupNode(id);
         }
         nodes.clear();
-        pendingBounds.clear();
         rootNodeId = null;
         nativeEngine.clear();
     }
@@ -369,11 +366,13 @@ public final class KairoRenderEngine {
         NodeRecord rec = nodes.get(boundsPatch.id());
         if (rec == null) return;
         rec.bounds = boundsPatch.bounds() != null ? boundsPatch.bounds() : LayoutBounds.ZERO;
-        pendingBounds.put(rec.view, rec.bounds);
-        if (rec.view.getParent() instanceof KairoLayoutHostGroup parentGroup) {
-            parentGroup.setChildBounds(rec.view, rec.bounds);
+        applyBoundsToParentHostAndNative(rec);
+        for (int i = 0; i < rec.childIds.size(); i++) {
+            NodeRecord child = nodes.get(rec.childIds.get(i));
+            if (child != null) {
+                applyBoundsToParentHostAndNative(child);
+            }
         }
-        syncNativeOnly(rec);
     }
 
     private void handleInsertChild(RenderPatch.InsertChild insert) {
@@ -381,17 +380,26 @@ public final class KairoRenderEngine {
         NodeRecord child = nodes.get(insert.childId());
         if (parent == null || child == null) return;
 
+        if (child.parentId != null && !Objects.equals(child.parentId, parent.id)) {
+            NodeRecord prevParent = nodes.get(child.parentId);
+            if (prevParent != null) {
+                prevParent.childIds.remove(child.id);
+                syncNativeChildren(prevParent);
+            }
+        }
+        child.parentId = parent.id;
+
         ViewGroup container = resolveChildHost(parent.view);
         if (container != null) {
             if (child.view.getParent() instanceof ViewGroup oldParent) {
+                if (oldParent instanceof KairoLayoutHostGroup oldHost && oldParent != container) {
+                    oldHost.clearChildBounds(child.view);
+                }
                 oldParent.removeView(child.view);
             }
             int idx = Math.max(0, Math.min(insert.index(), container.getChildCount()));
             container.addView(child.view, idx);
-            LayoutBounds pending = pendingBounds.get(child.view);
-            if (pending != null && container instanceof KairoLayoutHostGroup parentGroup) {
-                parentGroup.setChildBounds(child.view, pending);
-            }
+            applyBoundsToParentHostAndNative(child);
         }
 
         parent.childIds.remove(child.id);
@@ -405,15 +413,13 @@ public final class KairoRenderEngine {
         NodeRecord child = nodes.get(move.childId());
         if (parent == null || child == null) return;
 
+        child.parentId = parent.id;
         ViewGroup container = resolveChildHost(parent.view);
         if (container != null) {
             container.removeView(child.view);
             int idx = Math.max(0, Math.min(move.toIndex(), container.getChildCount()));
             container.addView(child.view, idx);
-            LayoutBounds pending = pendingBounds.get(child.view);
-            if (pending != null && container instanceof KairoLayoutHostGroup parentGroup) {
-                parentGroup.setChildBounds(child.view, pending);
-            }
+            applyBoundsToParentHostAndNative(child);
         }
 
         parent.childIds.remove(child.id);
@@ -425,11 +431,14 @@ public final class KairoRenderEngine {
     private void handleRemoveNode(RenderPatch.RemoveNode remove) {
         KairoId targetId = remove.id();
         NodeRecord rec = nodes.get(targetId);
-        if (rec != null && rec.view.getParent() instanceof ViewGroup vg) {
-            if (vg instanceof KairoLayoutHostGroup host) {
-                host.clearChildBounds(rec.view);
+        if (rec != null) {
+            rec.parentId = null;
+            if (rec.view.getParent() instanceof ViewGroup vg) {
+                if (vg instanceof KairoLayoutHostGroup host) {
+                    host.clearChildBounds(rec.view);
+                }
+                vg.removeView(rec.view);
             }
-            vg.removeView(rec.view);
         }
         for (NodeRecord parentRec : nodes.values()) {
             if (parentRec.childIds.remove(targetId)) {
@@ -444,7 +453,7 @@ public final class KairoRenderEngine {
         NodeRecord rec = nodes.remove(id);
         viewFactory.cleanupNode(id);
         if (rec != null) {
-            pendingBounds.remove(rec.view);
+            rec.parentId = null;
             if (rec.view instanceof KairoLayoutHostGroup.KairoScrollView scroll) {
                 scroll.contentHost().removeAllViews();
             } else if (rec.view instanceof ViewGroup vg) {
@@ -455,6 +464,33 @@ public final class KairoRenderEngine {
             }
             rec.childIds.clear();
         }
+    }
+
+    private LayoutBounds resolveRelativeBounds(NodeRecord rec) {
+        if (rec == null || rec.bounds == null) {
+            return LayoutBounds.ZERO;
+        }
+        if (rec.parentId == null) {
+            return new LayoutBounds(0.0, 0.0, rec.bounds.width(), rec.bounds.height());
+        }
+        NodeRecord parent = nodes.get(rec.parentId);
+        if (parent == null || parent.bounds == null) {
+            return rec.bounds;
+        }
+        return new LayoutBounds(
+                rec.bounds.x() - parent.bounds.x(),
+                rec.bounds.y() - parent.bounds.y(),
+                rec.bounds.width(),
+                rec.bounds.height()
+        );
+    }
+
+    private void applyBoundsToParentHostAndNative(NodeRecord rec) {
+        LayoutBounds relBounds = resolveRelativeBounds(rec);
+        if (rec.view.getParent() instanceof KairoLayoutHostGroup parentGroup) {
+            parentGroup.setChildBounds(rec.view, relBounds);
+        }
+        syncNativeOnly(rec);
     }
 
     private ViewGroup resolveChildHost(View parentView) {
@@ -471,7 +507,7 @@ public final class KairoRenderEngine {
         KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
                 rec.componentType,
                 rec.style,
-                rec.bounds,
+                resolveRelativeBounds(rec),
                 rec.visualStates,
                 rec.props
         );
@@ -485,7 +521,7 @@ public final class KairoRenderEngine {
         KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
                 rec.componentType,
                 rec.style,
-                rec.bounds,
+                resolveRelativeBounds(rec),
                 rec.visualStates,
                 rec.props
         );
