@@ -48,11 +48,17 @@ public final class WebRenderer implements Renderer {
     }
 
     private final Map<KairoId, WebNode> nodes = new LinkedHashMap<>();
+    private final Map<String, java.util.Queue<WebNode>> nodePools = new LinkedHashMap<>();
     private final List<RenderPatch> pendingPatches = new ArrayList<>();
     private final List<RenderPatch> allAppliedPatches = new ArrayList<>();
     private KairoId rootId;
     private Consumer<UIEvent> eventSink = ignored -> {};
     private Consumer<List<RenderPatch>> patchListener = ignored -> {};
+
+    public int getNodePoolSize(String type) {
+        java.util.Queue<WebNode> q = nodePools.get(type);
+        return q != null ? q.size() : 0;
+    }
 
     @Override
     public Capabilities capabilities() {

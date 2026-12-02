@@ -185,6 +185,43 @@ public final class KairoViewFactory {
     }
 
     private final Map<String, View> measureViewCache = new LinkedHashMap<>();
+    private final ViewRecyclingPool recyclingPool = new ViewRecyclingPool(64);
+
+    public static final class ViewRecyclingPool {
+        private final Map<String, java.util.Queue<View>> pools = new LinkedHashMap<>();
+        private final int maxPoolSize;
+
+        public ViewRecyclingPool(int maxPoolSize) {
+            this.maxPoolSize = maxPoolSize;
+        }
+
+        public View acquire(String type, android.content.Context context, KairoViewFactory factory) {
+            java.util.Queue<View> queue = pools.get(type != null ? type : "View");
+            if (queue != null && !queue.isEmpty()) {
+                View v = queue.poll();
+                if (v != null) return v;
+            }
+            return factory.createMeasureView(type);
+        }
+
+        public void recycle(String type, View view) {
+            if (view == null) return;
+            String key = type != null ? type : "View";
+            java.util.Queue<View> queue = pools.computeIfAbsent(key, k -> new java.util.ArrayDeque<>());
+            if (queue.size() < maxPoolSize) {
+                queue.offer(view);
+            }
+        }
+
+        public int poolSize(String type) {
+            java.util.Queue<View> q = pools.get(type);
+            return q != null ? q.size() : 0;
+        }
+    }
+
+    public ViewRecyclingPool getRecyclingPool() {
+        return recyclingPool;
+    }
 
     /**
      * Lightweight unattached widget instance used exclusively during LayoutEngine leaf measurement.
