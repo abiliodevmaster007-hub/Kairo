@@ -8,9 +8,12 @@ import dev.kairo.ir.NodeIR;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -43,21 +46,98 @@ public final class StyleEngine {
         SKIPPED_BY_CAPABILITY
     }
 
-    private record SimpleMatchResult(
-            MatchOutcome outcome,
-            SelectorSpecificity specificity
-    ) {
-        static SimpleMatchResult mismatched() {
-            return new SimpleMatchResult(MatchOutcome.MISMATCHED, SelectorSpecificity.ZERO);
+    private static final class CompiledSimpleSelector {
+        final String requiredType;
+        final String requiredId;
+        final String[] requiredClasses;
+        final VisualState[] requiredStates;
+        final boolean requiresHover;
+        final boolean invalid;
+        final SelectorSpecificity specificity;
+
+        CompiledSimpleSelector(
+                String requiredType,
+                String requiredId,
+                String[] requiredClasses,
+                VisualState[] requiredStates,
+                boolean requiresHover,
+                boolean invalid,
+                SelectorSpecificity specificity) {
+            this.requiredType = requiredType;
+            this.requiredId = requiredId;
+            this.requiredClasses = requiredClasses;
+            this.requiredStates = requiredStates;
+            this.requiresHover = requiresHover;
+            this.invalid = invalid;
+            this.specificity = specificity;
         }
 
-        static SimpleMatchResult skipped() {
-            return new SimpleMatchResult(MatchOutcome.SKIPPED_BY_CAPABILITY, SelectorSpecificity.ZERO);
+        MatchOutcome matches(StyleContext ctx, ViewportCapabilities capabilities) {
+            if (invalid) {
+                return MatchOutcome.MISMATCHED;
+            }
+            if (requiredType != null && !requiredType.equals(ctx.componentType())) {
+                return MatchOutcome.MISMATCHED;
+            }
+            if (requiredId != null && !requiredId.equals(ctx.logicalId())) {
+                return MatchOutcome.MISMATCHED;
+            }
+            if (requiresHover && !capabilities.hoverSupported()) {
+                return MatchOutcome.SKIPPED_BY_CAPABILITY;
+            }
+            if (requiredStates.length > 0) {
+                Set<VisualState> active = ctx.activeStates();
+                for (VisualState state : requiredStates) {
+                    if (!active.contains(state)) {
+                        return MatchOutcome.MISMATCHED;
+                    }
+                }
+            }
+            if (requiredClasses.length > 0) {
+                List<String> actualClasses = ctx.styleClasses();
+                for (String cls : requiredClasses) {
+                    if (!actualClasses.contains(cls)) {
+                        return MatchOutcome.MISMATCHED;
+                    }
+                }
+            }
+            return MatchOutcome.MATCHED;
         }
     }
 
+    private static final class CompiledRule {
+        final CssStylesheet.Rule rule;
+        final CompiledSimpleSelector leaf;
+        final CompiledSimpleSelector[] ancestorsFromImmediate; // reversed order (excluding leaf)
+        final SelectorSpecificity totalSpecificity;
+        final boolean invalid;
+
+        CompiledRule(
+                CssStylesheet.Rule rule,
+                CompiledSimpleSelector leaf,
+                CompiledSimpleSelector[] ancestorsFromImmediate,
+                SelectorSpecificity totalSpecificity,
+                boolean invalid) {
+            this.rule = rule;
+            this.leaf = leaf;
+            this.ancestorsFromImmediate = ancestorsFromImmediate;
+            this.totalSpecificity = totalSpecificity;
+            this.invalid = invalid;
+        }
+    }
+
+    private record TokenCacheKey(
+            CssStylesheet stylesheet,
+            ThemeRegistry registry,
+            long registryVersion,
+            String activeTheme,
+            Map<String, String> tokens
+    ) {}
+
     private final TokenResolver tokenResolver = new TokenResolver();
     private final ThemeRegistry defaultThemeRegistry = new ThemeRegistry();
+    private final Map<CssStylesheet, CompiledRule[]> compiledRuleCache = new IdentityHashMap<>();
+    private TokenCacheKey lastTokenCache;
 
     public ComputedStyle resolve(
             CssStylesheet stylesheet,
@@ -132,19 +212,21 @@ public final class StyleEngine {
             }
         }
 
-        Map<String, String> tokens = registry.resolveEffectiveTokens(stylesheet, activeTheme, runtimeOverrides);
+        Map<String, String> tokens = resolveTokensCached(stylesheet, registry, activeTheme, runtimeOverrides);
         List<MatchedRule> matches = new ArrayList<>();
 
         if (stylesheet != null) {
-            for (CssStylesheet.Rule rule : stylesheet.rules()) {
-                SimpleMatchResult result = matchSelector(rule.selector(), target, caps);
-                if (result.outcome() == MatchOutcome.MATCHED) {
-                    matches.add(new MatchedRule(result.specificity(), rule));
-                } else if (result.outcome() == MatchOutcome.SKIPPED_BY_CAPABILITY) {
+            CompiledRule[] compiledRules = compiledRulesFor(stylesheet);
+            for (CompiledRule compiled : compiledRules) {
+                MatchOutcome outcome = matchCompiledRule(compiled, target, caps);
+                if (outcome == MatchOutcome.MATCHED) {
+                    matches.add(new MatchedRule(compiled.totalSpecificity, compiled.rule));
+                } else if (outcome == MatchOutcome.SKIPPED_BY_CAPABILITY) {
+                    CssStylesheet.Rule rule = compiled.rule;
                     trace.add(new StyleTrace.Entry(
                             StyleTrace.Origin.CAPABILITY_SKIPPED,
                             rule.selector(),
-                            result.specificity(),
+                            compiled.totalSpecificity,
                             rule.sourceOrder(),
                             rule.location(),
                             rule.declarations()
@@ -181,7 +263,7 @@ public final class StyleEngine {
                 if (trimmed.isEmpty()) continue;
                 int colon = trimmed.indexOf(':');
                 if (colon > 0) {
-                    String prop = trimmed.substring(0, colon).trim().toLowerCase();
+                    String prop = trimmed.substring(0, colon).trim().toLowerCase(Locale.ROOT);
                     String rawVal = trimmed.substring(colon + 1).trim();
                     KairoStyleDialect.validateDeclaration(prop, rawVal, SourceLocation.UNKNOWN, diagnostics);
                     String val = tokenResolver.resolve(rawVal, tokens, SourceLocation.UNKNOWN, diagnostics);
@@ -204,65 +286,168 @@ public final class StyleEngine {
         return new StyleResolutionResult(new ComputedStyle(resolved), List.copyOf(trace), tokens, diagnostics);
     }
 
-    private SimpleMatchResult matchSelector(String selector, StyleContext target, ViewportCapabilities capabilities) {
-        String[] parts = selector.trim().split("\\s+");
-        if (parts.length == 0 || parts[0].isEmpty()) return SimpleMatchResult.mismatched();
-
-        SimpleMatchResult leaf = matchSimpleSelector(parts[parts.length - 1], target, capabilities);
-        if (leaf.outcome() != MatchOutcome.MATCHED) {
-            return leaf;
+    private Map<String, String> resolveTokensCached(
+            CssStylesheet stylesheet,
+            ThemeRegistry registry,
+            String activeTheme,
+            Map<String, String> runtimeOverrides) {
+        if (runtimeOverrides != null && !runtimeOverrides.isEmpty()) {
+            return registry.resolveEffectiveTokens(stylesheet, activeTheme, runtimeOverrides);
         }
+        String effectiveTheme = (activeTheme != null && !activeTheme.isBlank())
+                ? activeTheme.trim().toLowerCase(Locale.ROOT)
+                : registry.activeTheme();
+        long ver = registry.version();
+        TokenCacheKey cached = this.lastTokenCache;
+        if (cached != null
+                && cached.stylesheet == stylesheet
+                && cached.registry == registry
+                && cached.registryVersion == ver
+                && Objects.equals(cached.activeTheme, effectiveTheme)) {
+            return cached.tokens;
+        }
+        Map<String, String> resolved = registry.resolveEffectiveTokens(stylesheet, activeTheme, runtimeOverrides);
+        this.lastTokenCache = new TokenCacheKey(stylesheet, registry, ver, effectiveTheme, resolved);
+        return resolved;
+    }
 
-        SelectorSpecificity totalSpec = leaf.specificity();
-        int ancestorCursor = target.ancestors().size() - 1;
-        for (int i = parts.length - 2; i >= 0; i--) {
+    private CompiledRule[] compiledRulesFor(CssStylesheet stylesheet) {
+        CompiledRule[] cached = compiledRuleCache.get(stylesheet);
+        if (cached != null) {
+            return cached;
+        }
+        if (compiledRuleCache.size() >= 32) {
+            compiledRuleCache.clear();
+        }
+        List<CssStylesheet.Rule> rules = stylesheet.rules();
+        CompiledRule[] compiled = new CompiledRule[rules.size()];
+        for (int i = 0; i < rules.size(); i++) {
+            compiled[i] = compileRule(rules.get(i));
+        }
+        compiledRuleCache.put(stylesheet, compiled);
+        return compiled;
+    }
+
+    private static MatchOutcome matchCompiledRule(
+            CompiledRule compiled,
+            StyleContext target,
+            ViewportCapabilities capabilities) {
+        if (compiled.invalid) {
+            return MatchOutcome.MISMATCHED;
+        }
+        MatchOutcome leafOutcome = compiled.leaf.matches(target, capabilities);
+        if (leafOutcome != MatchOutcome.MATCHED) {
+            return leafOutcome;
+        }
+        CompiledSimpleSelector[] ancSelectors = compiled.ancestorsFromImmediate;
+        if (ancSelectors.length == 0) {
+            return MatchOutcome.MATCHED;
+        }
+        List<StyleContext> targetAncestors = target.ancestors();
+        int ancestorCursor = targetAncestors.size() - 1;
+        for (int i = 0; i < ancSelectors.length; i++) {
+            CompiledSimpleSelector req = ancSelectors[i];
             boolean found = false;
             while (ancestorCursor >= 0) {
-                SimpleMatchResult anc = matchSimpleSelector(parts[i], target.ancestors().get(ancestorCursor), capabilities);
+                MatchOutcome outcome = req.matches(targetAncestors.get(ancestorCursor), capabilities);
                 ancestorCursor--;
-                if (anc.outcome() == MatchOutcome.SKIPPED_BY_CAPABILITY) {
-                    return SimpleMatchResult.skipped();
+                if (outcome == MatchOutcome.SKIPPED_BY_CAPABILITY) {
+                    return MatchOutcome.SKIPPED_BY_CAPABILITY;
                 }
-                if (anc.outcome() == MatchOutcome.MATCHED) {
-                    totalSpec = totalSpec.add(anc.specificity());
+                if (outcome == MatchOutcome.MATCHED) {
                     found = true;
                     break;
                 }
             }
-            if (!found) return SimpleMatchResult.mismatched();
+            if (!found) {
+                return MatchOutcome.MISMATCHED;
+            }
         }
-        return new SimpleMatchResult(MatchOutcome.MATCHED, totalSpec);
+        return MatchOutcome.MATCHED;
     }
 
-    private SimpleMatchResult matchSimpleSelector(String simple, StyleContext ctx, ViewportCapabilities capabilities) {
-        if (simple.isEmpty()) return SimpleMatchResult.mismatched();
+    private static CompiledRule compileRule(CssStylesheet.Rule rule) {
+        String trimmed = rule.selector() != null ? rule.selector().trim() : "";
+        if (trimmed.isEmpty()) {
+            return new CompiledRule(rule, compileSimple(""), new CompiledSimpleSelector[0], SelectorSpecificity.ZERO, true);
+        }
+        List<String> parts = splitWhitespace(trimmed);
+        if (parts.isEmpty()) {
+            return new CompiledRule(rule, compileSimple(""), new CompiledSimpleSelector[0], SelectorSpecificity.ZERO, true);
+        }
+        CompiledSimpleSelector leaf = compileSimple(parts.get(parts.size() - 1));
+        SelectorSpecificity total = leaf.specificity;
+        boolean invalid = leaf.invalid;
+        CompiledSimpleSelector[] ancestorsReversed = new CompiledSimpleSelector[parts.size() - 1];
+        for (int i = parts.size() - 2, outIdx = 0; i >= 0; i--, outIdx++) {
+            CompiledSimpleSelector anc = compileSimple(parts.get(i));
+            ancestorsReversed[outIdx] = anc;
+            total = total.add(anc.specificity);
+            if (anc.invalid) {
+                invalid = true;
+            }
+        }
+        return new CompiledRule(rule, leaf, ancestorsReversed, total, invalid);
+    }
 
-        // Split chained pseudo-classes (e.g. Button.primary:focused:pressed)
-        String[] pseudoSplit = simple.split(":");
-        String basePart = pseudoSplit[0];
+    private static List<String> splitWhitespace(String text) {
+        List<String> parts = new ArrayList<>(4);
+        int len = text.length();
+        int i = 0;
+        while (i < len) {
+            while (i < len && Character.isWhitespace(text.charAt(i))) {
+                i++;
+            }
+            if (i >= len) {
+                break;
+            }
+            int start = i;
+            while (i < len && !Character.isWhitespace(text.charAt(i))) {
+                i++;
+            }
+            parts.add(text.substring(start, i));
+        }
+        return parts;
+    }
 
-        int statesMatched = 0;
-        for (int i = 1; i < pseudoSplit.length; i++) {
-            String pseudo = pseudoSplit[i].trim().toUpperCase();
-            if (pseudo.isEmpty()) return SimpleMatchResult.mismatched();
-            VisualState requiredState;
-            try {
-                requiredState = VisualState.valueOf(pseudo);
-            } catch (IllegalArgumentException ex) {
-                return SimpleMatchResult.mismatched();
+    private static CompiledSimpleSelector compileSimple(String simple) {
+        if (simple == null || simple.isEmpty()) {
+            return new CompiledSimpleSelector(null, null, new String[0], new VisualState[0], false, true, SelectorSpecificity.ZERO);
+        }
+        int firstColon = simple.indexOf(':');
+        String basePart = firstColon >= 0 ? simple.substring(0, firstColon) : simple;
+
+        List<VisualState> stateList = new ArrayList<>(2);
+        boolean requiresHover = false;
+        if (firstColon >= 0) {
+            int pos = firstColon + 1;
+            int len = simple.length();
+            while (pos <= len) {
+                int nextColon = simple.indexOf(':', pos);
+                String rawPseudo = nextColon >= 0 ? simple.substring(pos, nextColon) : simple.substring(pos);
+                String pseudo = rawPseudo.trim().toUpperCase(Locale.ROOT);
+                if (pseudo.isEmpty()) {
+                    return new CompiledSimpleSelector(null, null, new String[0], new VisualState[0], false, true, SelectorSpecificity.ZERO);
+                }
+                try {
+                    VisualState st = VisualState.valueOf(pseudo);
+                    if (st == VisualState.HOVER) {
+                        requiresHover = true;
+                    }
+                    stateList.add(st);
+                } catch (IllegalArgumentException ex) {
+                    return new CompiledSimpleSelector(null, null, new String[0], new VisualState[0], false, true, SelectorSpecificity.ZERO);
+                }
+                if (nextColon < 0) {
+                    break;
+                }
+                pos = nextColon + 1;
             }
-            if (requiredState == VisualState.HOVER && !capabilities.hoverSupported()) {
-                return SimpleMatchResult.skipped();
-            }
-            if (!ctx.activeStates().contains(requiredState)) {
-                return SimpleMatchResult.mismatched();
-            }
-            statesMatched++;
         }
 
         String requiredType = null;
         String requiredId = null;
-        List<String> requiredClasses = new ArrayList<>();
+        List<String> requiredClasses = new ArrayList<>(2);
 
         int cursor = 0;
         int len = basePart.length();
@@ -275,10 +460,12 @@ public final class StyleEngine {
                     end++;
                 }
                 String name = basePart.substring(cursor, end);
-                if (name.isEmpty()) return SimpleMatchResult.mismatched();
+                if (name.isEmpty()) {
+                    return new CompiledSimpleSelector(null, null, new String[0], new VisualState[0], false, true, SelectorSpecificity.ZERO);
+                }
                 if (marker == '#') {
                     if (requiredId != null && !requiredId.equals(name)) {
-                        return SimpleMatchResult.mismatched();
+                        return new CompiledSimpleSelector(null, null, new String[0], new VisualState[0], false, true, SelectorSpecificity.ZERO);
                     }
                     requiredId = name;
                 } else {
@@ -295,31 +482,17 @@ public final class StyleEngine {
             }
         }
 
-        int typesCount = 0;
-        if (requiredType != null) {
-            if (!requiredType.equals(ctx.componentType())) {
-                return SimpleMatchResult.mismatched();
-            }
-            typesCount = 1;
-        }
-
-        int idsCount = 0;
-        if (requiredId != null) {
-            if (!requiredId.equals(ctx.logicalId())) {
-                return SimpleMatchResult.mismatched();
-            }
-            idsCount = 1;
-        }
-
-        for (String cls : requiredClasses) {
-            if (!ctx.styleClasses().contains(cls)) {
-                return SimpleMatchResult.mismatched();
-            }
-        }
-
-        return new SimpleMatchResult(
-                MatchOutcome.MATCHED,
-                new SelectorSpecificity(idsCount, requiredClasses.size() + statesMatched, typesCount)
+        int typesCount = requiredType != null ? 1 : 0;
+        int idsCount = requiredId != null ? 1 : 0;
+        SelectorSpecificity spec = new SelectorSpecificity(idsCount, requiredClasses.size() + stateList.size(), typesCount);
+        return new CompiledSimpleSelector(
+                requiredType,
+                requiredId,
+                requiredClasses.toArray(new String[0]),
+                stateList.toArray(new VisualState[0]),
+                requiresHover,
+                false,
+                spec
         );
     }
 }

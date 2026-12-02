@@ -13,6 +13,7 @@ import java.util.Map;
 public final class ThemeRegistry {
     private String activeTheme = "light";
     private final Map<String, String> programmaticTokens = new LinkedHashMap<>();
+    private long version = 0L;
 
     public String activeTheme() {
         return activeTheme;
@@ -23,16 +24,23 @@ public final class ThemeRegistry {
             throw new IllegalArgumentException("Theme name cannot be blank");
         }
         this.activeTheme = themeName.trim().toLowerCase();
+        this.version++;
     }
 
     public void putToken(String key, String value) {
         programmaticTokens.put(key, value);
+        this.version++;
     }
 
     public void putTokens(Map<String, String> tokens) {
-        if (tokens != null) {
+        if (tokens != null && !tokens.isEmpty()) {
             programmaticTokens.putAll(tokens);
+            this.version++;
         }
+    }
+
+    long version() {
+        return version;
     }
 
     public Map<String, String> programmaticTokens() {

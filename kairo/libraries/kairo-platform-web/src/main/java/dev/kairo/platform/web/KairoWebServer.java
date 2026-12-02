@@ -52,19 +52,23 @@ public final class KairoWebServer {
                     }
                     #kairo-root {
                         position: relative;
-                        width: 100vw;
-                        height: 100vh;
+                        width: 100%;
+                        height: 100%;
+                        height: 100dvh;
                         overflow: hidden;
                         background-color: #09090B;
                     }
                     .k-node {
                         position: absolute;
                         box-sizing: border-box;
-                        transition: opacity 120ms ease;
+                    }
+                    div.k-clickable {
+                        cursor: pointer;
                     }
                     input.k-node, textarea.k-node, select.k-node {
                         outline: none;
                         font-family: inherit;
+                        font-size: 14px;
                         background-color: #18181F;
                         color: #F4F4F5;
                         border: 1px solid #3F3F52;
@@ -72,12 +76,16 @@ public final class KairoWebServer {
                         padding: 10px 12px;
                     }
                     input.k-node:focus, textarea.k-node:focus, select.k-node:focus {
-                        border-color: #6366F1;
+                        border-color: #6366F1 !important;
                     }
                     button.k-node {
                         cursor: pointer;
                         border: 1px solid transparent;
                         font-family: inherit;
+                        line-height: 1.25;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
                         display: flex;
                         align-items: center;
                         justify-content: center;
@@ -92,7 +100,20 @@ public final class KairoWebServer {
                         gap: 8px;
                         cursor: pointer;
                         color: #F4F4F5;
-                        font-size: 14px;
+                        font-size: 13px;
+                        white-space: nowrap;
+                        overflow: hidden;
+                    }
+                    label.k-check-wrap input[type="checkbox"] {
+                        flex-shrink: 0;
+                        width: 16px;
+                        height: 16px;
+                        margin: 0;
+                        accent-color: #4F46E5;
+                    }
+                    label.k-check-wrap span {
+                        overflow: hidden;
+                        text-overflow: ellipsis;
                     }
                 </style>
             </head>
@@ -109,12 +130,19 @@ public final class KairoWebServer {
                     const nodeParent = new Map();
                     const nodeBounds = new Map();
                     const nodeChildren = new Map();
+                    const inputTimers = new Map();
+                    const pendingInputValues = new Map();
+                    const pendingEchoes = new Map();
+                    let lastSentW = 0;
+                    let lastSentH = 0;
 
                     ws.onopen = () => {
+                        lastSentW = Math.max(320, Math.round(window.innerWidth));
+                        lastSentH = Math.max(320, Math.round(window.innerHeight));
                         ws.send(JSON.stringify({
                             type: 'hello',
-                            width: window.innerWidth,
-                            height: window.innerHeight
+                            width: lastSentW,
+                            height: lastSentH
                         }));
                     };
 
@@ -143,14 +171,21 @@ public final class KairoWebServer {
                     window.addEventListener('resize', () => {
                         if (resizeTimer) clearTimeout(resizeTimer);
                         resizeTimer = setTimeout(() => {
-                            if (ws.readyState === WebSocket.OPEN) {
-                                ws.send(JSON.stringify({
-                                    type: 'viewportResize',
-                                    width: window.innerWidth,
-                                    height: window.innerHeight
-                                }));
-                            }
-                        }, 50);
+                            if (ws.readyState !== WebSocket.OPEN) return;
+                            const w = Math.max(320, Math.round(window.innerWidth));
+                            const h = Math.max(320, Math.round(window.innerHeight));
+                            if (w === lastSentW && h === lastSentH) return;
+                            const active = document.activeElement;
+                            const isEditing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT');
+                            if (isEditing && w === lastSentW && h < lastSentH) return;
+                            lastSentW = w;
+                            lastSentH = h;
+                            ws.send(JSON.stringify({
+                                type: 'viewportResize',
+                                width: w,
+                                height: h
+                            }));
+                        }, 150);
                     });
 
                     window.addEventListener('popstate', () => {
@@ -159,11 +194,56 @@ public final class KairoWebServer {
                         }
                     });
 
-                    function sendEvent(eventType, targetId, value) {
+                    function recordPendingEcho(id, value) {
+                        let list = pendingEchoes.get(id);
+                        if (!list) {
+                            list = [];
+                            pendingEchoes.set(id, list);
+                        }
+                        list.push(value);
+                        if (list.length > 20) list.shift();
+                    }
+
+                    function scheduleInputEvent(id, value) {
+                        const str = String(value);
+                        pendingInputValues.set(id, str);
+                        if (inputTimers.has(id)) clearTimeout(inputTimers.get(id));
+                        inputTimers.set(id, setTimeout(() => {
+                            inputTimers.delete(id);
+                            const latest = pendingInputValues.get(id);
+                            if (latest !== undefined) {
+                                pendingInputValues.delete(id);
+                                recordPendingEcho(id, latest);
+                                sendRawEvent('input', id, latest);
+                            }
+                        }, 40));
+                    }
+
+                    function flushPendingInputs() {
+                        for (const [id, timer] of inputTimers.entries()) {
+                            clearTimeout(timer);
+                            inputTimers.delete(id);
+                            const latest = pendingInputValues.get(id);
+                            if (latest !== undefined) {
+                                pendingInputValues.delete(id);
+                                recordPendingEcho(id, latest);
+                                sendRawEvent('input', id, latest);
+                            }
+                        }
+                    }
+
+                    function sendRawEvent(eventType, targetId, value) {
                         if (ws.readyState !== WebSocket.OPEN) return;
                         const payload = { eventType, targetId };
                         if (value !== undefined) payload.value = String(value);
                         ws.send(JSON.stringify(payload));
+                    }
+
+                    function sendEvent(eventType, targetId, value) {
+                        if (eventType !== 'input') {
+                            flushPendingInputs();
+                        }
+                        sendRawEvent(eventType, targetId, value);
                     }
 
                     function applyRelativeBounds(id) {
@@ -180,9 +260,33 @@ public final class KairoWebServer {
                         el.style.height = Math.max(0, b.height) + 'px';
                     }
 
+                    function cleanupNodeMaps(id) {
+                        const children = nodeChildren.get(id);
+                        if (children) {
+                            for (const childId of Array.from(children)) {
+                                cleanupNodeMaps(childId);
+                            }
+                        }
+                        domNodes.delete(id);
+                        nodeMeta.delete(id);
+                        nodeParent.delete(id);
+                        nodeBounds.delete(id);
+                        nodeChildren.delete(id);
+                        if (inputTimers.has(id)) {
+                            clearTimeout(inputTimers.get(id));
+                            inputTimers.delete(id);
+                        }
+                        pendingInputValues.delete(id);
+                        pendingEchoes.delete(id);
+                    }
+
                     function applyPatch(patch) {
                         if (patch.op === 'create') {
                             if (patch.componentType === 'Screen') {
+                                for (const t of inputTimers.values()) clearTimeout(t);
+                                inputTimers.clear();
+                                pendingInputValues.clear();
+                                pendingEchoes.clear();
                                 domNodes.clear();
                                 nodeMeta.clear();
                                 nodeParent.clear();
@@ -199,7 +303,7 @@ public final class KairoWebServer {
                                 }
                             }
                             if (patch.style) {
-                                applyStyleMap(el, patch.componentType, patch.style);
+                                applyStyleMap(patch.id, el, patch.componentType, patch.style);
                             }
                             if (patch.componentType === 'Screen') {
                                 root.appendChild(el);
@@ -228,7 +332,7 @@ public final class KairoWebServer {
                             const meta = nodeMeta.get(patch.id);
                             if (el && patch.style) {
                                 if (meta) meta.style = Object.assign({}, patch.style);
-                                applyStyleMap(el, meta ? meta.type : '', patch.style);
+                                applyStyleMap(patch.id, el, meta ? meta.type : '', patch.style);
                             }
                         } else if (patch.op === 'insertChild') {
                             const parent = domNodes.get(patch.parentId);
@@ -267,11 +371,7 @@ public final class KairoWebServer {
                             if (prevParent && nodeChildren.has(prevParent)) {
                                 nodeChildren.get(prevParent).delete(patch.id);
                             }
-                            domNodes.delete(patch.id);
-                            nodeMeta.delete(patch.id);
-                            nodeParent.delete(patch.id);
-                            nodeBounds.delete(patch.id);
-                            nodeChildren.delete(patch.id);
+                            cleanupNodeMaps(patch.id);
                         }
                     }
 
@@ -280,15 +380,15 @@ public final class KairoWebServer {
                         if (type === 'Input') {
                             el = document.createElement('input');
                             el.type = 'text';
-                            el.addEventListener('input', () => sendEvent('input', id, el.value));
-                            el.addEventListener('focus', () => sendEvent('focus', id));
+                            el.addEventListener('click', (e) => e.stopPropagation());
+                            el.addEventListener('input', () => scheduleInputEvent(id, el.value));
                             el.addEventListener('keydown', (e) => {
                                 if (e.key === 'Enter') sendEvent('submit', id);
                             });
                         } else if (type === 'TextArea') {
                             el = document.createElement('textarea');
-                            el.addEventListener('input', () => sendEvent('input', id, el.value));
-                            el.addEventListener('focus', () => sendEvent('focus', id));
+                            el.addEventListener('click', (e) => e.stopPropagation());
+                            el.addEventListener('input', () => scheduleInputEvent(id, el.value));
                         } else if (type === 'Checkbox' || type === 'Switch') {
                             el = document.createElement('label');
                             el.className = 'k-check-wrap';
@@ -297,13 +397,24 @@ public final class KairoWebServer {
                             const span = document.createElement('span');
                             el.appendChild(input);
                             el.appendChild(span);
+                            el.addEventListener('click', (e) => e.stopPropagation());
                             input.addEventListener('change', () => sendEvent('change', id, input.checked));
                         } else if (type === 'Select') {
                             el = document.createElement('select');
+                            el.addEventListener('click', (e) => e.stopPropagation());
                             el.addEventListener('change', () => sendEvent('input', id, el.value));
-                        } else if (type === 'Button' || type === 'TopBarAction' || type === 'TopBarBack' || type === 'NavItem' || type === 'DrawerItem' || type === 'FloatActionButton') {
+                        } else if (type === 'Button'
+                                || type === 'TopBarAction'
+                                || type === 'TopBarBack'
+                                || type === 'NavItem'
+                                || type === 'DrawerItem'
+                                || type === 'DrawerSubItem'
+                                || type === 'FloatActionButton') {
                             el = document.createElement('button');
                             el.type = 'button';
+                            if (type === 'FloatActionButton') {
+                                el.style.zIndex = '10';
+                            }
                             el.addEventListener('click', (e) => {
                                 e.stopPropagation();
                                 if (!el.disabled) sendEvent('click', id);
@@ -318,15 +429,38 @@ public final class KairoWebServer {
                                 el.style.overflowX = 'hidden';
                             } else if (type === 'Divider' || type === 'DrawerDivider') {
                                 el.style.backgroundColor = '#27272A';
+                            } else if (type === 'Drawer') {
+                                el.style.zIndex = '40';
                             }
-                            el.addEventListener('click', (e) => {
-                                e.stopPropagation();
-                                sendEvent('click', id);
-                            });
+                            if (type === 'Card' || type === 'Box') {
+                                el.classList.add('k-clickable');
+                                el.addEventListener('click', (e) => {
+                                    e.stopPropagation();
+                                    sendEvent('click', id);
+                                });
+                            }
                         }
                         el.id = 'k_' + id;
                         el.classList.add('k-node');
                         return el;
+                    }
+
+                    function renderProgress(el, meta) {
+                        const props = meta && meta.props ? meta.props : {};
+                        const styleMap = meta && meta.style ? meta.style : {};
+                        let ratio = 0;
+                        if (props.progressRatio !== undefined && props.progressRatio !== '') {
+                            ratio = Number(props.progressRatio);
+                        } else {
+                            const max = Number(props.max !== undefined && props.max !== '' ? props.max : 1);
+                            const v = Number(props.value !== undefined && props.value !== '' ? props.value : 0);
+                            ratio = max > 0 ? v / max : 0;
+                        }
+                        if (!Number.isFinite(ratio)) ratio = 0;
+                        ratio = Math.max(0, Math.min(1, ratio));
+                        const fill = normalizeColor(styleMap['color'] || '#4F46E5');
+                        const track = normalizeColor(styleMap['background'] || styleMap['background-color'] || '#27272A');
+                        el.style.background = 'linear-gradient(90deg, ' + fill + ' ' + Math.round(ratio * 100) + '%, ' + track + ' 0%)';
                     }
 
                     function applyProp(id, el, prop, value) {
@@ -334,8 +468,27 @@ public final class KairoWebServer {
                         const type = meta ? meta.type : '';
                         const val = value === null || value === undefined ? '' : String(value);
                         if (prop === 'text' || prop === 'value') {
-                            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+                            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+                                if (pendingInputValues.has(id)) {
+                                    return;
+                                }
+                                const echoList = pendingEchoes.get(id);
+                                if (echoList && echoList.length > 0) {
+                                    const echoIdx = echoList.indexOf(val);
+                                    if (echoIdx >= 0) {
+                                        echoList.splice(0, echoIdx + 1);
+                                        if (val !== el.value) {
+                                            return;
+                                        }
+                                    } else {
+                                        echoList.length = 0;
+                                    }
+                                }
                                 if (el.value !== val) el.value = val;
+                            } else if (el.tagName === 'SELECT') {
+                                if (el.value !== val) el.value = val;
+                            } else if (type === 'Progress') {
+                                renderProgress(el, meta);
                             } else if (type === 'Checkbox' || type === 'Switch') {
                                 const span = el.querySelector('span');
                                 if (span) span.textContent = val;
@@ -371,7 +524,7 @@ public final class KairoWebServer {
                         } else if (prop === 'src' && el.tagName === 'IMG') {
                             el.src = val.startsWith('/') || val.startsWith('http') ? val : '/assets/' + val;
                         } else if (prop === 'options' && el.tagName === 'SELECT') {
-                            const currentVal = el.value;
+                            const desiredVal = (meta && meta.props && meta.props.value !== undefined) ? String(meta.props.value) : el.value;
                             el.innerHTML = '';
                             for (const optText of val.split(',').map(s => s.trim()).filter(Boolean)) {
                                 const opt = document.createElement('option');
@@ -379,39 +532,90 @@ public final class KairoWebServer {
                                 opt.textContent = optText;
                                 el.appendChild(opt);
                             }
-                            if (currentVal) el.value = currentVal;
-                        } else if (prop === 'progressRatio' && type === 'Progress') {
-                            el.style.background = 'linear-gradient(90deg, #4F46E5 ' + Math.round(Number(val) * 100) + '%, #27272A 0%)';
+                            if (desiredVal) el.value = desiredVal;
+                        } else if ((prop === 'progressRatio' || prop === 'max' || prop === 'indeterminate') && type === 'Progress') {
+                            renderProgress(el, meta);
                         }
                     }
 
-                    function applyStyleMap(el, type, styleMap) {
+                    function applyStyleMap(id, el, type, styleMap) {
                         if (!styleMap) return;
                         const bg = styleMap['background'] || styleMap['background-color'];
-                        if (bg) el.style.backgroundColor = bg;
-                        if (styleMap['color']) el.style.color = styleMap['color'];
-                        if (styleMap['font-size']) el.style.fontSize = normalizeUnit(styleMap['font-size']);
-                        if (styleMap['font-weight']) el.style.fontWeight = styleMap['font-weight'];
-                        if (styleMap['text-align']) el.style.textAlign = styleMap['text-align'];
-                        if (styleMap['border-radius']) el.style.borderRadius = normalizeUnit(styleMap['border-radius']);
-                        if (styleMap['border-color']) el.style.borderColor = styleMap['border-color'];
-                        if (styleMap['border-width']) {
-                            el.style.borderStyle = 'solid';
-                            el.style.borderWidth = normalizeUnit(styleMap['border-width']);
+                        if (type === 'Progress') {
+                            renderProgress(el, nodeMeta.get(id));
+                        } else if (type === 'Divider' || type === 'DrawerDivider') {
+                            el.style.backgroundColor = bg ? normalizeColor(bg) : '#27272A';
+                        } else {
+                            el.style.backgroundColor = bg ? normalizeColor(bg) : '';
                         }
-                        if (styleMap['opacity']) el.style.opacity = styleMap['opacity'];
-                        if (type === 'Text' || type === 'TopBarTitle') {
+                        el.style.color = styleMap['color'] ? normalizeColor(styleMap['color']) : '';
+                        el.style.fontSize = styleMap['font-size'] ? normalizeUnit(styleMap['font-size']) : '';
+                        el.style.fontWeight = styleMap['font-weight'] ? styleMap['font-weight'] : '';
+                        el.style.textAlign = styleMap['text-align'] ? styleMap['text-align'] : '';
+                        el.style.borderRadius = styleMap['border-radius'] ? normalizeUnit(styleMap['border-radius']) : '';
+
+                        const bw = styleMap['border-width'];
+                        if (bw && parseFloat(bw) > 0) {
+                            el.style.borderStyle = 'solid';
+                            el.style.borderWidth = normalizeUnit(bw);
+                            el.style.borderColor = styleMap['border-color'] ? normalizeColor(styleMap['border-color']) : '';
+                        } else {
+                            el.style.borderStyle = '';
+                            el.style.borderWidth = '';
+                            el.style.borderColor = '';
+                        }
+
+                        el.style.opacity = styleMap['opacity'] ? styleMap['opacity'] : '';
+
+                        const elev = styleMap['elevation'] ? Number(styleMap['elevation']) : 0;
+                        if (elev > 0) {
+                            el.style.boxShadow = '0 ' + Math.round(elev * 1.5) + 'px ' + Math.round(elev * 4) + 'px rgba(0, 0, 0, 0.35)';
+                        } else {
+                            el.style.boxShadow = '';
+                        }
+
+                        if (el.tagName === 'BUTTON'
+                                || el.tagName === 'INPUT'
+                                || el.tagName === 'TEXTAREA'
+                                || el.tagName === 'SELECT'
+                                || type === 'Text'
+                                || type === 'TopBarTitle'
+                                || type === 'DrawerBadge') {
+                            el.style.padding = styleMap['padding'] ? normalizeSpacing(styleMap['padding']) : '';
+                        }
+
+                        if (type === 'Text' || type === 'TopBarTitle' || type === 'DrawerBadge') {
                             el.style.display = 'flex';
                             el.style.alignItems = 'center';
                             el.style.whiteSpace = 'pre-wrap';
                             el.style.overflow = 'hidden';
                         }
-                        if (el.tagName === 'BUTTON' || type === 'Text') {
+                        if (el.tagName === 'BUTTON' || type === 'Text' || type === 'TopBarTitle' || type === 'DrawerBadge') {
                             const ta = (styleMap['text-align'] || '').toLowerCase();
                             if (ta === 'left' || ta === 'start') el.style.justifyContent = 'flex-start';
                             else if (ta === 'right' || ta === 'end') el.style.justifyContent = 'flex-end';
-                            else if (ta === 'center' || el.tagName === 'BUTTON') el.style.justifyContent = 'center';
+                            else if (ta === 'center' || el.tagName === 'BUTTON' || type === 'DrawerBadge') el.style.justifyContent = 'center';
+                            else el.style.justifyContent = 'flex-start';
                         }
+                    }
+
+                    function normalizeColor(v) {
+                        if (!v) return '';
+                        const s = String(v).trim();
+                        if (s.length === 9 && s.charAt(0) === '#') {
+                            const a = parseInt(s.slice(1, 3), 16);
+                            const r = parseInt(s.slice(3, 5), 16);
+                            const g = parseInt(s.slice(5, 7), 16);
+                            const b = parseInt(s.slice(7, 9), 16);
+                            if (!Number.isNaN(a) && !Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+                                return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + (a / 255).toFixed(3) + ')';
+                            }
+                        }
+                        return s;
+                    }
+
+                    function normalizeSpacing(v) {
+                        return String(v).trim().split(' ').filter(Boolean).map(normalizeUnit).join(' ');
                     }
 
                     function normalizeUnit(v) {
@@ -670,7 +874,8 @@ public final class KairoWebServer {
                 }
 
                 String text = new String(payload, StandardCharsets.UTF_8);
-                if (text.contains("\"hello\"") || text.contains("viewportResize")) {
+                String msgType = WebServerProtocol.extractJsonField(text, "type");
+                if ("hello".equals(msgType) || "viewportResize".equals(msgType)) {
                     try {
                         String wStr = WebServerProtocol.extractJsonField(text, "width");
                         String hStr = WebServerProtocol.extractJsonField(text, "height");
@@ -683,18 +888,26 @@ public final class KairoWebServer {
                     } catch (Throwable ex) {
                         logError("WS viewport update error on session " + activeSession.sessionId(), ex);
                     }
-                } else if (text.contains("historyPop")) {
-                    String nextPath = WebServerProtocol.extractJsonField(text, "path");
-                    if (nextPath != null && !nextPath.isBlank()) {
-                        boolean ok = activeSession.runtime().navigation().to(nextPath);
-                        logInfo("WS session " + activeSession.sessionId() + " historyPop -> " + nextPath + " (" + ok + ")");
+                } else if ("historyPop".equals(msgType)) {
+                    try {
+                        String nextPath = WebServerProtocol.extractJsonField(text, "path");
+                        if (nextPath != null && !nextPath.isBlank()) {
+                            boolean ok = activeSession.runtime().navigation().to(nextPath);
+                            logInfo("WS session " + activeSession.sessionId() + " historyPop -> " + nextPath + " (" + ok + ")");
+                        }
+                    } catch (Throwable ex) {
+                        logError("WS historyPop error on session " + activeSession.sessionId(), ex);
                     }
                 } else {
-                    UIEvent event = WebServerProtocol.parseUiEvent(text);
-                    if (event != null) {
-                        activeSession.renderer().dispatchEvent(event);
-                    } else {
-                        logWarn("WS session " + activeSession.sessionId() + " unhandled message: " + text);
+                    try {
+                        UIEvent event = WebServerProtocol.parseUiEvent(text);
+                        if (event != null) {
+                            activeSession.renderer().dispatchEvent(event);
+                        } else {
+                            logWarn("WS session " + activeSession.sessionId() + " unhandled message: " + text);
+                        }
+                    } catch (Throwable ex) {
+                        logError("WS event dispatch error on session " + activeSession.sessionId(), ex);
                     }
                 }
             }

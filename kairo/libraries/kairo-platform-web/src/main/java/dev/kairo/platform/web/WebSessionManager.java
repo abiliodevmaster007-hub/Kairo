@@ -59,6 +59,8 @@ public final class WebSessionManager {
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final ResourceManager resourceManager;
     private final ComponentRegistry registry;
+    private final dev.kairo.ir.IRDocument cachedRoutesDoc;
+    private final CssStylesheet cachedStylesheet;
 
     public WebSessionManager(ResourceManager resourceManager) {
         this.resourceManager = resourceManager;
@@ -69,9 +71,18 @@ public final class WebSessionManager {
         KairoListDiff.registerAll(registry);
         Router.registerAll(registry);
         NavigationComponents.registerAll(registry);
+
+        String routesXml = resolveFirstAvailableText(resourceManager, new String[] { "kairo/routes.xml", "routes.xml" });
+        String css = resolveFirstAvailableText(resourceManager, new String[] { "kairo/app.css", "app.css", "kairo/login.css", "login.css" });
+        logInfo("Preloaded resources: routesXml="
+                + (routesXml != null ? routesXml.length() + " chars" : "MISSING")
+                + ", css=" + (css != null ? css.length() + " chars" : "none"));
+        this.cachedRoutesDoc = routesXml != null ? new dev.kairo.xml.KairoXmlParser().parseDocument("<routes.xml>", routesXml) : null;
+        this.cachedStylesheet = css != null ? new KairoCssParser().parse(css) : CssStylesheet.empty();
     }
 
     public synchronized Session createSession(String initialPath, int width, int height) {
+        long startNs = System.nanoTime();
         String sessionId = UUID.randomUUID().toString();
         String reconnectToken = UUID.randomUUID().toString();
         logInfo("Creating session " + sessionId + " (path=" + initialPath + ", viewport=" + width + "x" + height + ")");
@@ -80,20 +91,13 @@ public final class WebSessionManager {
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
         runtime.setResourceManager(resourceManager);
 
-        String routesXml = resolveFirstAvailableText(resourceManager, new String[] { "kairo/routes.xml", "routes.xml" });
-        String css = resolveFirstAvailableText(resourceManager, new String[] { "kairo/app.css", "app.css", "kairo/login.css", "login.css" });
-        logInfo("Session " + sessionId + " resources: routesXml="
-                + (routesXml != null ? routesXml.length() + " chars" : "MISSING")
-                + ", css=" + (css != null ? css.length() + " chars" : "none"));
-        CssStylesheet stylesheet = css != null ? new KairoCssParser().parse(css) : CssStylesheet.empty();
-
         int w = width > 0 ? width : 1280;
         int h = height > 0 ? height : 800;
         LayoutConstraints viewport = LayoutConstraints.fixed(w, h);
 
-        if (routesXml != null) {
+        if (cachedRoutesDoc != null) {
             try {
-                runtime.mountRoutes(routesXml, stylesheet, viewport);
+                runtime.mountRoutes(cachedRoutesDoc, cachedStylesheet, viewport);
                 logInfo("Session " + sessionId + " mounted initial route: "
                         + (runtime.navigation().currentEntry() != null ? runtime.navigation().currentEntry().routeName() : "<none>"));
                 if (initialPath != null && !initialPath.isBlank() && !"/".equals(initialPath)) {
@@ -110,7 +114,8 @@ public final class WebSessionManager {
 
         Session session = new Session(sessionId, reconnectToken, runtime, renderer, resourceManager);
         sessions.put(sessionId, session);
-        logInfo("Session " + sessionId + " ready (activeSessions=" + sessions.size() + ")");
+        long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+        logInfo("Session " + sessionId + " ready in " + elapsedMs + "ms (activeSessions=" + sessions.size() + ")");
         return session;
     }
 

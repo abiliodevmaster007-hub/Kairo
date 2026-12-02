@@ -212,8 +212,11 @@ public final class KairoRuntime {
     private final State<Long> runtimeUiStatePulse = State.of(0L);
     private final Set<KairoId> pressedNodeIds = new HashSet<>();
     private final Map<String, ViewSource> registeredViews = new LinkedHashMap<>();
+    private final Map<String, ParsedDocumentEntry> parsedDocumentCache = new LinkedHashMap<>();
     private KairoId focusedNodeId;
     private KairoId hoveredNodeId;
+
+    private record ParsedDocumentEntry(String xml, IRDocument document) {}
 
     private RuntimeState runtimeState = RuntimeState.UNMOUNTED;
     private boolean strictConsistencyChecks;
@@ -266,10 +269,12 @@ public final class KairoRuntime {
 
     public void setResourceManager(ResourceManager resourceManager) {
         this.resourceManager = resourceManager;
+        this.parsedDocumentCache.clear();
     }
 
     public void setViewSourceResolver(ViewSourceResolver resolver) {
         this.viewSourceResolver = resolver;
+        this.parsedDocumentCache.clear();
     }
 
     public void registerXmlView(String viewPath, String xml) {
@@ -283,7 +288,9 @@ public final class KairoRuntime {
         if (xml == null) {
             throw new IllegalArgumentException("xml cannot be null");
         }
-        registeredViews.put(normalizeViewPath(viewPath), new ViewSource(xml, stylesheet));
+        String normalized = normalizeViewPath(viewPath);
+        registeredViews.put(normalized, new ViewSource(xml, stylesheet));
+        parsedDocumentCache.remove(normalized);
     }
 
     public RuntimeState state() {
@@ -826,6 +833,7 @@ public final class KairoRuntime {
         unmount();
         navigation.dispose();
         registeredViews.clear();
+        parsedDocumentCache.clear();
         viewSourceResolver = null;
         resourceManager = null;
         navigationHostActive = false;
@@ -869,7 +877,7 @@ public final class KairoRuntime {
 
         final long mySequence = ++navigationSequence;
 
-        IRDocument doc = xmlParser.parseDocument(viewPath, source.xml());
+        IRDocument doc = parseDocumentCached(viewPath, source.xml());
         CssStylesheet effectiveSheet = resolveEffectiveStylesheet(doc, source, viewPath);
         Object targetModel = instantiateTargetModel(doc, viewPath);
 
@@ -959,7 +967,7 @@ public final class KairoRuntime {
             return;
         }
 
-        IRDocument shellDoc = xmlParser.parseDocument(shellViewPath, shellSource.xml());
+        IRDocument shellDoc = parseDocumentCached(shellViewPath, shellSource.xml());
         CssStylesheet shellSheet = resolveEffectiveStylesheet(shellDoc, shellSource, shellViewPath);
         Object shellModel = instantiateTargetModel(shellDoc, shellViewPath);
         if (shellModel instanceof KairoView<?> shellKv) {
@@ -1034,6 +1042,19 @@ public final class KairoRuntime {
             }
         }
         return null;
+    }
+
+    private IRDocument parseDocumentCached(String viewPath, String xml) {
+        String key = normalizeViewPath(viewPath);
+        ParsedDocumentEntry cached = parsedDocumentCache.get(key);
+        if (cached != null && Objects.equals(cached.xml(), xml)) {
+            return cached.document();
+        }
+        IRDocument parsed = xmlParser.parseDocument(viewPath, xml);
+        if (parsed != null && !parsed.diagnostics().hasErrors()) {
+            parsedDocumentCache.put(key, new ParsedDocumentEntry(xml, parsed));
+        }
+        return parsed;
     }
 
     private String resolveResourceTextWithFallback(String rawPath) {
