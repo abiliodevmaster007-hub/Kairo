@@ -145,11 +145,16 @@ public final class SemanticIRValidator {
                 }
             }
             case TEMPLATE -> {
-                boolean hasTemplate = node.children().stream().anyMatch(c -> "template".equals(c.componentType()));
+                boolean hasTemplate = node.children().stream().anyMatch(c -> 
+                    "template".equals(c.componentType()) || 
+                    "Item".equals(c.componentType()) || 
+                    c.bindings().containsKey("for") || 
+                    c.properties().containsKey("for")
+                );
                 if (!hasTemplate) {
                     bag.error(
                             "SEM_MISSING_TEMPLATE",
-                            "<" + tag + "> requires a <template> child",
+                            "<" + tag + "> requires a <template> or <Item> child",
                             node.sourceLocation()
                     );
                 }

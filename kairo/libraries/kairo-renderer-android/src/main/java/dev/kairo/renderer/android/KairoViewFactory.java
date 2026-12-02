@@ -184,12 +184,15 @@ public final class KairoViewFactory {
         };
     }
 
+    private final Map<String, View> measureViewCache = new LinkedHashMap<>();
+
     /**
      * Lightweight unattached widget instance used exclusively during LayoutEngine leaf measurement.
      * Avoids registering IME watchers, click/touch listeners, or Spinner selection callbacks.
      */
     public View createMeasureView(String componentType) {
-        return switch (componentType) {
+        String type = componentType != null ? componentType : "View";
+        return measureViewCache.computeIfAbsent(type, t -> switch (t) {
             case "Text" -> new TextView(context);
             case "DrawerBadge" -> {
                 TextView badge = new TextView(context);
@@ -219,7 +222,7 @@ public final class KairoViewFactory {
             case "Select" -> new Spinner(context);
             case "Image", "TopBarLogo" -> {
                 ImageView iv = new ImageView(context);
-                iv.setScaleType("TopBarLogo".equals(componentType)
+                iv.setScaleType("TopBarLogo".equals(t)
                         ? ImageView.ScaleType.FIT_CENTER
                         : ImageView.ScaleType.CENTER_CROP);
                 yield iv;
@@ -227,7 +230,7 @@ public final class KairoViewFactory {
             case "Divider", "DrawerDivider" -> new View(context);
             case "Progress" -> new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             default -> new View(context);
-        };
+        });
     }
 
     private static void configureButtonBase(Button btn) {
