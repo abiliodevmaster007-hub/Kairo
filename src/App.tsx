@@ -19,8 +19,57 @@ type AppView = 'app-suite' | 'overview' | 'framework' | 'gallery';
 
 const STORAGE_KEY = 'kairo_waitlist_v01';
 const THEME_KEY = 'kairo-theme';
+const LANG_KEY = 'kairo-lang';
 
 export default function App() {
+  const [lang, setLang] = useState<'pt' | 'en'>(() => {
+    try {
+      return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'pt';
+    } catch {
+      return 'pt';
+    }
+  });
+
+  const toggleLang = () => {
+    setLang((prev) => {
+      const next = prev === 'pt' ? 'en' : 'pt';
+      try {
+        localStorage.setItem(LANG_KEY, next);
+      } catch {}
+      return next;
+    });
+  };
+
+  const t = {
+    pt: {
+      declarativeUi: 'UI declarativa para Java',
+      previewNotice: 'Early preview v0.1. Android primeiro; iOS em investigação.',
+      tabSuite: 'App Completa (Multi-Ecrãs)',
+      tabOverview: 'Visão Geral',
+      tabFramework: 'Framework (12 Etapas)',
+      tabGallery: 'Kairo Gallery',
+      lightMode: 'Modo claro',
+      darkMode: 'Modo escuro',
+      heroTitle: 'UI declarativa e nativa para Android, em Java.',
+      heroSub: 'XML para a estrutura, CSS para o estilo, Java para a lógica. As atualizações são incrementais.',
+      waitlistBtn: 'Entrar na lista de espera',
+      viewCodeBtn: 'Ver o código',
+    },
+    en: {
+      declarativeUi: 'Declarative UI for Java',
+      previewNotice: 'Early preview v0.1. Android first; iOS under research.',
+      tabSuite: 'Full App (Multi-Screen)',
+      tabOverview: 'Overview',
+      tabFramework: 'Framework (12 Stages)',
+      tabGallery: 'Kairo Gallery',
+      lightMode: 'Light mode',
+      darkMode: 'Dark mode',
+      heroTitle: 'Declarative and native Android UI in Java.',
+      heroSub: 'XML for structure, CSS for styling, Java for logic. Updates are incremental.',
+      waitlistBtn: 'Join Waitlist',
+      viewCodeBtn: 'View code',
+    },
+  }[lang];
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
@@ -133,10 +182,10 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-4 pb-8 border-b border-zinc-200 dark:border-zinc-800/80">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
                 <span className="font-medium text-zinc-900 dark:text-zinc-200">
-                  UI declarativa para Java
+                  {t.declarativeUi}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>Early preview v0.1. Android primeiro; iOS em investigação.</span>
+                <span>{t.previewNotice}</span>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -147,10 +196,10 @@ export default function App() {
                 >
                   {(
                     [
-                      { id: 'app-suite', label: 'App Completa (Multi-Ecrãs)' },
-                      { id: 'overview', label: 'Visão Geral' },
-                      { id: 'framework', label: 'Framework (12 Etapas)' },
-                      { id: 'gallery', label: 'Kairo Gallery' },
+                      { id: 'app-suite', label: t.tabSuite },
+                      { id: 'overview', label: t.tabOverview },
+                      { id: 'framework', label: t.tabFramework },
+                      { id: 'gallery', label: t.tabGallery },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -172,19 +221,29 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={toggleLang}
+                  aria-label="Mudar idioma / Change language"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]"
+                >
+                  <span>🌐</span>
+                  <span className="uppercase font-semibold">{lang}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={toggleTheme}
-                  aria-label={theme === 'dark' ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
+                  aria-label={theme === 'dark' ? t.lightMode : t.darkMode}
                   className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111115] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]"
                 >
                   {theme === 'dark' ? (
                     <>
                       <Sun className="w-3.5 h-3.5" />
-                      <span>Modo claro</span>
+                      <span>{t.lightMode}</span>
                     </>
                   ) : (
                     <>
                       <Moon className="w-3.5 h-3.5" />
-                      <span>Modo escuro</span>
+                      <span>{t.darkMode}</span>
                     </>
                   )}
                 </button>
@@ -194,12 +253,11 @@ export default function App() {
             {/* Hero Core Copy */}
             <div className="pt-12 lg:pt-16 max-w-4xl">
               <h1 className="text-[clamp(2.25rem,4.5vw,3.75rem)] font-semibold tracking-[-0.025em] leading-[1.08] text-zinc-900 dark:text-zinc-50 text-balance">
-                UI declarativa e nativa para Android, em Java.
+                {t.heroTitle}
               </h1>
 
               <p className="mt-6 text-lg sm:text-xl text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-2xl">
-                XML para a estrutura, CSS para o estilo, Java para a lógica. As atualizações são
-                incrementais.
+                {t.heroSub}
               </p>
 
               {/* Hero Actions */}
@@ -209,14 +267,14 @@ export default function App() {
                   onClick={handleHeroWaitlistTrigger}
                   className="inline-flex items-center justify-center px-5 py-3 text-sm font-medium text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5] focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-50 dark:focus-visible:ring-offset-[#09090B]"
                 >
-                  Entrar na lista de espera
+                  {t.waitlistBtn}
                 </button>
 
                 <a
                   href="#demo"
                   className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111115] hover:border-zinc-400 dark:hover:border-zinc-700 rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]"
                 >
-                  <span>Ver o código</span>
+                  <span>{t.viewCodeBtn}</span>
                   <ArrowDown className="w-4 h-4 text-zinc-500" />
                 </a>
               </div>

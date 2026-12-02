@@ -40,14 +40,104 @@ export function CompleteAppPreviewSection() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeCodeTab, setActiveCodeTab] = useState<'routes' | 'shell' | 'dashboard' | 'tasks' | 'form' | 'profile' | 'css' | 'activity'>('routes');
 
-  // Login state
+  // Login & App state
   const [loginEmail, setLoginEmail] = useState('abilio@kairo.dev');
   const [loginPassword, setLoginPassword] = useState('master123');
   const [rememberMe, setRememberMe] = useState(true);
   const [appDarkMode, setAppDarkMode] = useState(true);
+  const [appLang, setAppLang] = useState<'pt' | 'en'>('pt');
   const [loginEnv, setLoginEnv] = useState('Produção');
   const [loginFeedback, setLoginFeedback] = useState('');
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+
+  const appT = {
+    pt: {
+      suiteTitle: 'Kairo Suite',
+      suiteSub: 'Ambiente de Teste Multi-Ecrãs',
+      emailLabel: 'Email Corporativo',
+      passLabel: 'Palavra-passe',
+      remember: 'Lembrar sessão',
+      envLabel: 'Ambiente de Execução',
+      syncLabel: 'Sincronização do Grafo',
+      loginBtn: 'Entrar no Sistema',
+      loggingIn: 'A autenticar na JVM...',
+      dashTitle: 'Painel Geral',
+      dashSub: 'Visão Executiva',
+      tasksTitle: 'Tarefas & List Diff',
+      formTitle: 'Formulário & Validação',
+      profileTitle: 'Perfil de Utilizador',
+      activeGraph: 'Grafo de Cena Ativo',
+      activeGraphDesc: '47 widgets sincronizados via IR sem reconciliações desnecessárias.',
+      totalWidgets: 'Total Widgets',
+      pendingTasks: 'Tarefas Pendentes',
+      quickActions: 'Ações Rápidas',
+      viewTasks: 'Ver Tarefas',
+      formAction: 'Formulário',
+      compliance: 'Conformidade Arquitetural',
+      neutral100: '100% Neutro',
+      newTaskPlaceholder: 'Nova tarefa com StableKey...',
+      addBtn: 'Adicionar',
+      clearAll: 'Limpar tudo',
+      noTasks: 'Nenhuma tarefa registada. Use o botão abaixo para criar.',
+      fullName: 'Nome Completo',
+      contactEmail: 'Email de Contacto',
+      specArea: 'Área de Especialização',
+      bioNotes: 'Biografia / Notas',
+      notificationsAlerts: 'Alertas por Notificação',
+      acceptTerms: 'Aceito os termos de conformidade',
+      submitForm: 'Submeter Formulário',
+      inMemoryDiag: 'Diagnóstico em Memória',
+      interfaceLang: 'Idioma da Interface',
+      logout: 'Terminar Sessão',
+      homeTab: 'Início',
+      tasksTab: 'Tarefas',
+      formTab: 'Form',
+      profileTab: 'Perfil',
+    },
+    en: {
+      suiteTitle: 'Kairo Suite',
+      suiteSub: 'Multi-Screen Test Environment',
+      emailLabel: 'Corporate Email',
+      passLabel: 'Password',
+      remember: 'Remember session',
+      envLabel: 'Execution Environment',
+      syncLabel: 'Graph Synchronization',
+      loginBtn: 'Sign In to System',
+      loggingIn: 'Authenticating on JVM...',
+      dashTitle: 'Dashboard',
+      dashSub: 'Executive Overview',
+      tasksTitle: 'Tasks & List Diff',
+      formTitle: 'Form & Validation',
+      profileTitle: 'User Profile',
+      activeGraph: 'Active Scene Graph',
+      activeGraphDesc: '47 widgets synchronized via IR without unnecessary reconciliations.',
+      totalWidgets: 'Total Widgets',
+      pendingTasks: 'Pending Tasks',
+      quickActions: 'Quick Actions',
+      viewTasks: 'View Tasks',
+      formAction: 'Form',
+      compliance: 'Architectural Compliance',
+      neutral100: '100% Neutral',
+      newTaskPlaceholder: 'New task with StableKey...',
+      addBtn: 'Add',
+      clearAll: 'Clear all',
+      noTasks: 'No tasks registered. Use the button below to create one.',
+      fullName: 'Full Name',
+      contactEmail: 'Contact Email',
+      specArea: 'Specialization Area',
+      bioNotes: 'Bio / Notes',
+      notificationsAlerts: 'Notification Alerts',
+      acceptTerms: 'I accept the compliance terms',
+      submitForm: 'Submit Form',
+      inMemoryDiag: 'In-Memory Diagnostics',
+      interfaceLang: 'Interface Language',
+      logout: 'Sign Out',
+      homeTab: 'Home',
+      tasksTab: 'Tasks',
+      formTab: 'Form',
+      profileTab: 'Profile',
+    },
+  }[appLang];
 
   // Tasks state
   const [newTaskInput, setNewTaskInput] = useState('');
