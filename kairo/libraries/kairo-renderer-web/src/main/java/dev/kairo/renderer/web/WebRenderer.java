@@ -10,10 +10,12 @@ import dev.kairo.renderer.api.Renderer;
 import dev.kairo.style.ComputedStyle;
 import dev.kairo.style.VisualState;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -22,8 +24,10 @@ import java.util.function.Consumer;
      * Collects and serializes RenderPatch batches to be broadcast via WebSocket to the TypeScript Web client.
      */
 public final class WebRenderer implements Renderer {
+    private static final int MAX_NODE_POOL_SIZE = 64;
+
     public static final class WebNode implements RenderHandle {
-        private final KairoId id;
+        private KairoId id;
         private final String componentType;
         private final Map<String, String> props = new LinkedHashMap<>();
         private final List<KairoId> childOrder = new ArrayList<>();
@@ -38,6 +42,16 @@ public final class WebRenderer implements Renderer {
             if (style != null) this.style = style;
         }
 
+        void reset(KairoId nextId, Map<String, String> nextProps, ComputedStyle nextStyle) {
+            this.id = nextId;
+            this.props.clear();
+            if (nextProps != null) this.props.putAll(nextProps);
+            this.childOrder.clear();
+            this.style = nextStyle != null ? nextStyle : ComputedStyle.empty();
+            this.bounds = LayoutBounds.ZERO;
+            this.visualStates = Set.of();
+        }
+
         @Override public KairoId id() { return id; }
         @Override public String componentType() { return componentType; }
         public Map<String, String> props() { return props; }
@@ -48,16 +62,34 @@ public final class WebRenderer implements Renderer {
     }
 
     private final Map<KairoId, WebNode> nodes = new LinkedHashMap<>();
-    private final Map<String, java.util.Queue<WebNode>> nodePools = new LinkedHashMap<>();
+    private final Map<String, Queue<WebNode>> nodePools = new LinkedHashMap<>();
     private final List<RenderPatch> pendingPatches = new ArrayList<>();
     private final List<RenderPatch> allAppliedPatches = new ArrayList<>();
     private KairoId rootId;
     private Consumer<UIEvent> eventSink = ignored -> {};
     private Consumer<List<RenderPatch>> patchListener = ignored -> {};
+    private long recycledAllocations;
+    private long freshAllocations;
 
     public int getNodePoolSize(String type) {
-        java.util.Queue<WebNode> q = nodePools.get(type);
+        Queue<WebNode> q = nodePools.get(type);
         return q != null ? q.size() : 0;
+    }
+
+    public int totalPooledNodes() {
+        int total = 0;
+        for (Queue<WebNode> q : nodePools.values()) {
+            total += q.size();
+        }
+        return total;
+    }
+
+    public long recycledAllocations() {
+        return recycledAllocations;
+    }
+
+    public long freshAllocations() {
+        return freshAllocations;
     }
 
     @Override
@@ -187,10 +219,13 @@ public final class WebRenderer implements Renderer {
     public RenderHandle mountRoot(KairoId rootId, String componentType, Consumer<UIEvent> eventSink) {
         this.eventSink = eventSink != null ? eventSink : ignored -> {};
         nodes.clear();
+        nodePools.clear();
         pendingPatches.clear();
         allAppliedPatches.clear();
+        recycledAllocations = 0L;
+        freshAllocations = 0L;
         this.rootId = rootId;
-        WebNode root = new WebNode(rootId, componentType, Map.of(), ComputedStyle.empty());
+        WebNode root = acquireOrCreate(rootId, componentType, Map.of(), ComputedStyle.empty());
         nodes.put(rootId, root);
         return root;
     }
@@ -202,7 +237,12 @@ public final class WebRenderer implements Renderer {
         }
         for (RenderPatch patch : patchBatch) {
             if (patch instanceof RenderPatch.CreateNode create) {
-                nodes.put(create.id(), new WebNode(create.id(), create.componentType(), create.props(), create.style()));
+                WebNode existing = nodes.get(create.id());
+                if (existing != null) {
+                    existing.reset(create.id(), create.props(), create.style());
+                } else {
+                    nodes.put(create.id(), acquireOrCreate(create.id(), create.componentType(), create.props(), create.style()));
+                }
             } else if (patch instanceof RenderPatch.UpdateProp prop) {
                 WebNode node = nodes.get(prop.id());
                 if (node != null) {
@@ -241,13 +281,43 @@ public final class WebRenderer implements Renderer {
         patchListener.accept(patchBatch);
     }
 
+    private WebNode acquireOrCreate(
+            KairoId id,
+            String componentType,
+            Map<String, String> props,
+            ComputedStyle style) {
+        String poolKey = componentType != null ? componentType : "Box";
+        Queue<WebNode> pool = nodePools.get(poolKey);
+        if (pool != null) {
+            WebNode recycled = pool.poll();
+            if (recycled != null) {
+                recycled.reset(id, props, style);
+                recycledAllocations++;
+                return recycled;
+            }
+        }
+        freshAllocations++;
+        return new WebNode(id, poolKey, props, style);
+    }
+
+    private void recycleNode(WebNode removed) {
+        if (removed == null || removed.componentType == null) {
+            return;
+        }
+        removed.reset(null, Map.of(), ComputedStyle.empty());
+        Queue<WebNode> pool = nodePools.computeIfAbsent(removed.componentType, k -> new ArrayDeque<>());
+        if (pool.size() < MAX_NODE_POOL_SIZE) {
+            pool.offer(removed);
+        }
+    }
+
     private void removeSubtree(KairoId id) {
         WebNode removed = nodes.remove(id);
         if (removed != null) {
             for (KairoId childId : List.copyOf(removed.childOrder)) {
                 removeSubtree(childId);
             }
-            removed.childOrder.clear();
+            recycleNode(removed);
         }
         for (WebNode node : nodes.values()) {
             node.childOrder.remove(id);
@@ -257,6 +327,7 @@ public final class WebRenderer implements Renderer {
     @Override
     public void unmountRoot(KairoId rootId) {
         nodes.clear();
+        nodePools.clear();
         pendingPatches.clear();
         this.rootId = null;
     }

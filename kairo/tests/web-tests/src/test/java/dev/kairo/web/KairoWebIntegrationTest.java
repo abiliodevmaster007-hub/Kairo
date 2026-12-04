@@ -1,20 +1,32 @@
 package dev.kairo.web;
 
+import dev.kairo.components.api.ComponentRegistry;
+import dev.kairo.components.basic.BasicComponents;
+import dev.kairo.components.list.KairoListDiff;
 import dev.kairo.core.KairoId;
+import dev.kairo.css.CssStylesheet;
 import dev.kairo.events.CommonEvents;
 import dev.kairo.events.UIEvent;
 import dev.kairo.layout.LayoutBounds;
+import dev.kairo.layout.LayoutConstraints;
 import dev.kairo.platform.web.WebServerProtocol;
 import dev.kairo.platform.web.WebSessionManager;
 import dev.kairo.renderer.api.RenderPatch;
+import dev.kairo.renderer.web.WebRenderer;
 import dev.kairo.resources.ResourceManager;
+import dev.kairo.runtime.KairoRuntime;
 import dev.kairo.runtime.VirtualNode;
+import dev.kairo.state.State;
+import dev.kairo.xml.KairoXmlParser;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -147,6 +159,76 @@ final class KairoWebIntegrationTest {
         } finally {
             session.destroy();
         }
+    }
+
+    @Test
+    void verifiesWebRendererNodeRecyclingAcrossVirtualizedScrollAndScrollEventParsing() {
+        String scrollJson = "{\"eventType\":\"scroll\",\"targetId\":\"bigList\",\"offsetX\":0,\"offsetY\":25000}";
+        UIEvent parsed = WebServerProtocol.parseUiEvent(scrollJson);
+        assertThat(parsed).isInstanceOf(CommonEvents.ScrollEvent.class);
+        CommonEvents.ScrollEvent scroll = (CommonEvents.ScrollEvent) parsed;
+        assertThat(scroll.offsetX()).isZero();
+        assertThat(scroll.offsetY()).isEqualTo(25_000.0);
+
+        ComponentRegistry registry = new ComponentRegistry();
+        BasicComponents.registerAll(registry);
+        KairoListDiff.registerAll(registry);
+
+        String xml = """
+                <Screen id="root">
+                  <List id="bigList" items="{items}" key="id" estimatedItemHeight="50" overscan="2" style="height: 400px">
+                    <Item for="{items}" key="{item.id}">
+                      <Row class="row">
+                        <Text value="{item.label}"/>
+                      </Row>
+                    </Item>
+                  </List>
+                </Screen>
+                """;
+        var doc = new KairoXmlParser().parseDocument("web_virtual.xml", xml);
+        assertThat(doc.diagnostics().hasErrors()).isFalse();
+
+        List<Map<String, String>> items = new ArrayList<>(10_000);
+        for (int i = 0; i < 10_000; i++) {
+            items.add(Map.of("id", "k-" + i, "label", "Linha " + i));
+        }
+        State<List<Map<String, String>>> itemsState = State.of(items);
+        KairoRuntime.ScreenModel model = new KairoRuntime.ScreenModel() {
+            @Override
+            public Map<String, Supplier<Object>> exposedBindings() {
+                return Map.of("items", () -> itemsState);
+            }
+
+            @Override
+            public Map<String, State<String>> twoWayStringStates() {
+                return Map.of();
+            }
+
+            @Override
+            public Map<String, Runnable> actions() {
+                return Map.of();
+            }
+        };
+
+        WebRenderer webRenderer = new WebRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, webRenderer);
+        runtime.setStrictConsistencyChecks(true);
+        runtime.mount(doc, CssStylesheet.empty(), model, LayoutConstraints.fixed(390, 844));
+        runtime.verifyRendererConsistency();
+
+        KairoId listId = requireNodeId(runtime.currentTree(), "bigList");
+        assertThat(webRenderer.mountedIds().size()).isLessThan(35);
+
+        webRenderer.dispatchEvent(new CommonEvents.ScrollEvent(listId, 0.0, 12_000.0));
+        webRenderer.dispatchEvent(new CommonEvents.ScrollEvent(listId, 0.0, 25_000.0));
+        webRenderer.dispatchEvent(new CommonEvents.ScrollEvent(listId, 0.0, 0.0));
+        runtime.verifyRendererConsistency();
+
+        assertThat(webRenderer.recycledAllocations()).isGreaterThan(0L);
+        assertThat(webRenderer.mountedIds().size()).isLessThan(35);
+
+        runtime.destroy();
+        assertThat(webRenderer.mountedIds()).isEmpty();
     }
 
     private static VirtualNode requireNode(VirtualNode root, String logicalId) {

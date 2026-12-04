@@ -93,7 +93,7 @@ final class LayoutStyleReader {
     }
 
     static OverflowPolicy overflowPolicy(LayoutEngine.LayoutNode node) {
-        OverflowPolicy fallback = "Scroll".equals(node.componentType())
+        OverflowPolicy fallback = ("Scroll".equals(node.componentType()) || "List".equals(node.componentType()))
                 ? OverflowPolicy.SCROLL
                 : OverflowPolicy.VISIBLE;
         return OverflowPolicy.parse(raw(node, "overflow"), fallback);

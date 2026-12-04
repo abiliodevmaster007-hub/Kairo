@@ -128,12 +128,33 @@ public final class WebServerProtocol {
                 }
                 case "submit", "commonevents$submitevent", "submitevent" -> new CommonEvents.SubmitEvent(targetId);
                 case "focus", "commonevents$focusevent", "focusevent" -> new CommonEvents.FocusEvent(targetId, true);
+                case "scroll", "commonevents$scrollevent", "scrollevent" -> new CommonEvents.ScrollEvent(
+                        targetId,
+                        parseDoubleField(json, "offsetX", "scrollX"),
+                        parseDoubleField(json, "offsetY", "scrollY")
+                );
                 default -> new CommonEvents.ClickEvent(targetId);
             };
         } catch (Throwable ex) {
             System.err.println("[KairoWeb] [WARN] Failed to parse UIEvent payload: " + ex.getMessage());
             ex.printStackTrace(System.err);
             return null;
+        }
+    }
+
+    private static double parseDoubleField(String json, String primary, String fallback) {
+        String raw = extractJsonField(json, primary);
+        if (raw == null && fallback != null) {
+            raw = extractJsonField(json, fallback);
+        }
+        if (raw == null || raw.isBlank()) {
+            return 0.0;
+        }
+        try {
+            double parsed = Double.parseDouble(raw.trim());
+            return Double.isFinite(parsed) ? parsed : 0.0;
+        } catch (NumberFormatException ex) {
+            return 0.0;
         }
     }
 

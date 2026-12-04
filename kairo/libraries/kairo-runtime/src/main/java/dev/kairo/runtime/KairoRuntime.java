@@ -139,12 +139,37 @@ public final class KairoRuntime {
             Map<String, Object> snapshotDeps,
             Object value) {}
 
+    public record VirtualListWindow(
+            int startIndex,
+            int endIndex,
+            int totalItems,
+            double estimatedItemHeight,
+            double scrollOffsetY,
+            double viewportHeight,
+            double topSpacerHeight,
+            double bottomSpacerHeight,
+            double totalContentHeight
+    ) {
+        public boolean isEmpty() {
+            return endIndex < startIndex;
+        }
+
+        public int mountedItemCount() {
+            return isEmpty() ? 0 : (endIndex - startIndex + 1);
+        }
+    }
+
+    private record ScrollOffset(double x, double y) {
+        static final ScrollOffset ZERO = new ScrollOffset(0.0, 0.0);
+    }
+
     private record FrameBuildResult(
             VirtualNode tree,
             Map<KairoId, VirtualNode> nodeIndex,
             Map<KairoId, KairoId> parentByNode,
             Map<KairoId, StyleResolutionResult> styleTraces,
             Map<KairoId, NodeRuntimeContext> nodeContexts,
+            Map<KairoId, VirtualListWindow> virtualListWindows,
             LayoutEngine.LayoutResult layoutResult,
             long treeBuildNanos,
             long styleNanos,
@@ -218,6 +243,8 @@ public final class KairoRuntime {
     private final Set<KairoId> pressedNodeIds = new HashSet<>();
     private final Map<String, ViewSource> registeredViews = new LinkedHashMap<>();
     private final Map<String, ParsedDocumentEntry> parsedDocumentCache = new LinkedHashMap<>();
+    private final Map<KairoId, ScrollOffset> scrollOffsets = new LinkedHashMap<>();
+    private final Map<KairoId, VirtualListWindow> virtualListWindows = new LinkedHashMap<>();
     private KairoId focusedNodeId;
     private KairoId hoveredNodeId;
 
@@ -654,6 +681,7 @@ public final class KairoRuntime {
                 Map<KairoId, KairoId> prevParentByNode = new LinkedHashMap<>(parentByNode);
                 Map<KairoId, StyleResolutionResult> prevStyleTraces = new LinkedHashMap<>(styleTraces);
                 Map<KairoId, NodeRuntimeContext> prevNodeContexts = new LinkedHashMap<>(nodeContexts);
+                Map<KairoId, VirtualListWindow> prevVirtualListWindows = new LinkedHashMap<>(virtualListWindows);
                 LayoutEngine.LayoutResult prevLayoutResult = this.lastLayoutResult;
 
                 Set<KairoId> previousActiveIds = commitStagedFrame(frame);
@@ -694,7 +722,14 @@ public final class KairoRuntime {
                     }
                 } catch (RuntimeException applyEx) {
                     if (mountedRootId != null && prev != null && Objects.equals(prev.id(), mountedRootId)) {
-                        restoreCommittedFrame(prevNodeIndex, prevParentByNode, prevStyleTraces, prevNodeContexts, prevLayoutResult);
+                        restoreCommittedFrame(
+                                prevNodeIndex,
+                                prevParentByNode,
+                                prevStyleTraces,
+                                prevNodeContexts,
+                                prevVirtualListWindows,
+                                prevLayoutResult
+                        );
                     } else if (mountedRootId == null && currentTree == null) {
                         clearCommittedFrame();
                     }
@@ -751,6 +786,8 @@ public final class KairoRuntime {
             uiStateEntries.clear();
             uiStateTokenIndex.clear();
             pressedNodeIds.clear();
+            scrollOffsets.clear();
+            virtualListWindows.clear();
             focusedNodeId = null;
             hoveredNodeId = null;
             recomputeQueued = false;
@@ -868,6 +905,8 @@ public final class KairoRuntime {
         resourceManager = null;
         navigationHostActive = false;
         stableNodeIds.clear();
+        scrollOffsets.clear();
+        virtualListWindows.clear();
         rootIR = null;
         componentDefinitions = Map.of();
         stylesheet = null;
@@ -1290,6 +1329,14 @@ public final class KairoRuntime {
         return lastLayoutResult != null ? lastLayoutResult.overflowDetails().get(nodeId) : null;
     }
 
+    public VirtualListWindow virtualListWindow(KairoId listId) {
+        return virtualListWindows.get(listId);
+    }
+
+    public double scrollOffsetY(KairoId nodeId) {
+        return scrollOffsets.getOrDefault(nodeId, ScrollOffset.ZERO).y();
+    }
+
     public List<List<RenderPatch>> patchHistory() {
         return List.copyOf(patchHistory);
     }
@@ -1385,6 +1432,27 @@ public final class KairoRuntime {
             KairoId nextHovered = hoverEvent.hovered() ? target.id() : null;
             if (!Objects.equals(hoveredNodeId, nextHovered)) {
                 hoveredNodeId = nextHovered;
+                recompute();
+            }
+        } else if (event instanceof CommonEvents.ScrollEvent scrollEvent) {
+            double clampedX = Double.isFinite(scrollEvent.offsetX()) ? Math.max(0.0, scrollEvent.offsetX()) : 0.0;
+            double clampedY = Double.isFinite(scrollEvent.offsetY()) ? Math.max(0.0, scrollEvent.offsetY()) : 0.0;
+            ScrollOffset prevOffset = scrollOffsets.getOrDefault(target.id(), ScrollOffset.ZERO);
+            boolean offsetChanged = Math.abs(prevOffset.x() - clampedX) > 0.1
+                    || Math.abs(prevOffset.y() - clampedY) > 0.1;
+            if (offsetChanged) {
+                scrollOffsets.put(target.id(), new ScrollOffset(clampedX, clampedY));
+            }
+            ActionBinding onScroll = resolveEventBinding(target, ctx, "onScroll");
+            if (onScroll != null) {
+                State.transaction(() -> {
+                    invokeActionBinding(onScroll, scrollEvent);
+                    flushUiStateChangesAfterEvent();
+                });
+            }
+            if (shouldRecomputeVirtualizedWindow(target.id(), clampedY)
+                    && runtimeState == RuntimeState.MOUNTED
+                    && lifecycleScope.isMounted()) {
                 recompute();
             }
         }
@@ -1753,6 +1821,7 @@ public final class KairoRuntime {
         Map<KairoId, KairoId> nextParentByNode = new LinkedHashMap<>();
         Map<KairoId, StyleResolutionResult> nextStyleTraces = new LinkedHashMap<>();
         Map<KairoId, NodeRuntimeContext> nextNodeContexts = new LinkedHashMap<>();
+        Map<KairoId, VirtualListWindow> nextVirtualListWindows = new LinkedHashMap<>();
         List<String> createdIdKeys = new ArrayList<>();
         long[] styleNanosAcc = new long[1];
         Set<ReactiveSource> dirtySnapshot = dirtySources.isEmpty()
@@ -1787,6 +1856,7 @@ public final class KairoRuntime {
                     nextParentByNode,
                     nextStyleTraces,
                     nextNodeContexts,
+                    nextVirtualListWindows,
                     createdIdKeys,
                     dirtySnapshot,
                     styleNanosAcc
@@ -1803,6 +1873,7 @@ public final class KairoRuntime {
                         nextParentByNode,
                         nextStyleTraces,
                         nextNodeContexts,
+                        nextVirtualListWindows,
                         null,
                         treeBuildNanos,
                         styleNanosAcc[0],
@@ -1826,6 +1897,7 @@ public final class KairoRuntime {
                     nextParentByNode,
                     nextStyleTraces,
                     nextNodeContexts,
+                    nextVirtualListWindows,
                     layoutResult,
                     treeBuildNanos,
                     styleNanosAcc[0],
@@ -1856,6 +1928,10 @@ public final class KairoRuntime {
         styleTraces.putAll(frame.styleTraces());
         nodeContexts.clear();
         nodeContexts.putAll(frame.nodeContexts());
+        virtualListWindows.clear();
+        if (frame.virtualListWindows() != null) {
+            virtualListWindows.putAll(frame.virtualListWindows());
+        }
         this.lastLayoutResult = frame.layoutResult();
         return previousActiveIds;
     }
@@ -1865,6 +1941,7 @@ public final class KairoRuntime {
             Map<KairoId, KairoId> prevParentByNode,
             Map<KairoId, StyleResolutionResult> prevStyleTraces,
             Map<KairoId, NodeRuntimeContext> prevNodeContexts,
+            Map<KairoId, VirtualListWindow> prevVirtualListWindows,
             LayoutEngine.LayoutResult prevLayoutResult) {
         nodeIndex.clear();
         nodeIndex.putAll(prevNodeIndex);
@@ -1874,6 +1951,8 @@ public final class KairoRuntime {
         styleTraces.putAll(prevStyleTraces);
         nodeContexts.clear();
         nodeContexts.putAll(prevNodeContexts);
+        virtualListWindows.clear();
+        virtualListWindows.putAll(prevVirtualListWindows);
         this.lastLayoutResult = prevLayoutResult;
     }
 
@@ -1882,6 +1961,8 @@ public final class KairoRuntime {
         parentByNode.clear();
         styleTraces.clear();
         nodeContexts.clear();
+        virtualListWindows.clear();
+        scrollOffsets.clear();
         pressedNodeIds.clear();
         focusedNodeId = null;
         hoveredNodeId = null;
@@ -1909,6 +1990,7 @@ public final class KairoRuntime {
             if (entry.lastSeenGeneration != renderGeneration) {
                 entry.inactiveFrames++;
                 if (entry.inactiveFrames > identityGraceFrames) {
+                    scrollOffsets.remove(entry.id);
                     disposeNodeScope(entry.id);
                     eventDispatcher.clearListeners(entry.id);
                     String prefix = mapEntry.getKey() + "::";
@@ -1956,6 +2038,7 @@ public final class KairoRuntime {
             Map<KairoId, KairoId> targetParentByNode,
             Map<KairoId, StyleResolutionResult> targetStyleTraces,
             Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            Map<KairoId, VirtualListWindow> targetVirtualListWindows,
             List<String> createdIdKeys,
             Set<ReactiveSource> dirtySnapshot,
             long[] styleNanosAcc) {
@@ -1983,6 +2066,7 @@ public final class KairoRuntime {
                     targetParentByNode,
                     targetStyleTraces,
                     targetNodeContexts,
+                    targetVirtualListWindows,
                     createdIdKeys,
                     dirtySnapshot,
                     styleNanosAcc
@@ -2019,6 +2103,9 @@ public final class KairoRuntime {
         props.remove("for");
         props.remove("__forVar");
 
+        boolean isListComponent = "List".equals(ir.componentType());
+        Object evaluatedListItems = null;
+
         Map<String, ExpressionEvaluator.WritableBinding> writableBindings = new LinkedHashMap<>();
         for (BindingSpec binding : ir.bindings().values()) {
             String propName = binding.targetProperty();
@@ -2026,7 +2113,16 @@ public final class KairoRuntime {
                 continue;
             }
             Object evaluated = evaluateCachedBinding(idKey + "::" + propName, binding.expression(), scope, dirtySnapshot);
-            props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
+            if (isListComponent && "items".equals(propName)) {
+                evaluatedListItems = evaluated;
+                if (evaluated instanceof List<?> list && list.size() > 32) {
+                    props.put(propName, "[list:" + list.size() + "]");
+                } else {
+                    props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
+                }
+            } else {
+                props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
+            }
 
             ExpressionEvaluator.WritableBinding resolvedWritable =
                     evaluator.resolveWritableBinding(binding.expression(), scope);
@@ -2112,6 +2208,7 @@ public final class KairoRuntime {
                     targetParentByNode,
                     targetStyleTraces,
                     targetNodeContexts,
+                    targetVirtualListWindows,
                     createdIdKeys,
                     dirtySnapshot,
                     styleNanosAcc
@@ -2131,8 +2228,10 @@ public final class KairoRuntime {
                             eventRedirects,
                             idNamespace,
                             id,
-                            pathKey + "/item-" + i,
+                            ir.componentType(),
+                            props,
                             style,
+                            pathKey + "/item-" + i,
                             childAncestors,
                             activeStylesheet,
                             activeComponentDefs,
@@ -2141,6 +2240,35 @@ public final class KairoRuntime {
                             targetParentByNode,
                             targetStyleTraces,
                             targetNodeContexts,
+                            targetVirtualListWindows,
+                            createdIdKeys,
+                            dirtySnapshot,
+                            styleNanosAcc,
+                            children
+                    );
+                    continue;
+                }
+                if (isListComponent && "template".equals(childIR.componentType())) {
+                    expandListTemplate(
+                            ir,
+                            childIR,
+                            evaluatedListItems,
+                            scope,
+                            eventRedirects,
+                            idNamespace,
+                            id,
+                            props,
+                            style,
+                            pathKey + "/tpl-" + i,
+                            childAncestors,
+                            activeStylesheet,
+                            activeComponentDefs,
+                            targetGeneration,
+                            targetNodeIndex,
+                            targetParentByNode,
+                            targetStyleTraces,
+                            targetNodeContexts,
+                            targetVirtualListWindows,
                             createdIdKeys,
                             dirtySnapshot,
                             styleNanosAcc,
@@ -2165,6 +2293,7 @@ public final class KairoRuntime {
                         targetParentByNode,
                         targetStyleTraces,
                         targetNodeContexts,
+                        targetVirtualListWindows,
                         createdIdKeys,
                         dirtySnapshot,
                         styleNanosAcc
@@ -2202,6 +2331,7 @@ public final class KairoRuntime {
             Map<KairoId, KairoId> targetParentByNode,
             Map<KairoId, StyleResolutionResult> targetStyleTraces,
             Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            Map<KairoId, VirtualListWindow> targetVirtualListWindows,
             List<String> createdIdKeys,
             Set<ReactiveSource> dirtySnapshot,
             long[] styleNanosAcc) {
@@ -2279,9 +2409,91 @@ public final class KairoRuntime {
                 targetParentByNode,
                 targetStyleTraces,
                 targetNodeContexts,
+                targetVirtualListWindows,
                 createdIdKeys,
                 dirtySnapshot,
                 styleNanosAcc
+        );
+    }
+
+    private void expandListTemplate(
+            NodeIR listIR,
+            NodeIR templateNode,
+            Object preEvaluatedItems,
+            ExpressionEvaluator.EvaluationScope scope,
+            Map<String, ActionBinding> eventRedirects,
+            String idNamespace,
+            KairoId listId,
+            Map<String, String> listProps,
+            ComputedStyle listStyle,
+            String pathKey,
+            List<StyleEngine.StyleContext> ancestors,
+            CssStylesheet activeStylesheet,
+            Map<String, ComponentDefinition> activeComponentDefs,
+            long targetGeneration,
+            Map<KairoId, VirtualNode> targetNodeIndex,
+            Map<KairoId, KairoId> targetParentByNode,
+            Map<KairoId, StyleResolutionResult> targetStyleTraces,
+            Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            Map<KairoId, VirtualListWindow> targetVirtualListWindows,
+            List<String> createdIdKeys,
+            Set<ReactiveSource> dirtySnapshot,
+            long[] styleNanosAcc,
+            List<VirtualNode> outChildren) {
+        if (!evaluateConditionDirective(templateNode, scope, pathKey, dirtySnapshot)) {
+            return;
+        }
+        Object rawItems = preEvaluatedItems;
+        if (rawItems == null) {
+            BindingSpec itemsBinding = listIR.bindings().get("items");
+            String itemsExpr = itemsBinding != null ? itemsBinding.expression() : listIR.properties().get("items");
+            if (itemsExpr != null && !itemsExpr.isBlank()) {
+                rawItems = evaluator.evaluate(itemsExpr, scope);
+            }
+        }
+        List<?> items = toListView(rawItems);
+        if (items.isEmpty()) {
+            targetVirtualListWindows.put(
+                    listId,
+                    computeVirtualListWindow(
+                            0,
+                            parsePositiveDouble(listProps.get("estimatedItemHeight"), 56.0),
+                            0.0,
+                            resolveListViewportHeight(listId, listProps, listStyle),
+                            parseNonNegativeInt(listProps.get("overscan"), 4)
+                    )
+            );
+            return;
+        }
+        String keyExpr = listIR.stableKeyExpr() != null ? listIR.stableKeyExpr() : listProps.get("key");
+        expandVirtualizedRange(
+                items,
+                "item",
+                keyExpr,
+                templateNode,
+                true,
+                scope,
+                eventRedirects,
+                idNamespace,
+                listId,
+                "List",
+                listProps,
+                listStyle,
+                pathKey,
+                listStyle,
+                ancestors,
+                activeStylesheet,
+                activeComponentDefs,
+                targetGeneration,
+                targetNodeIndex,
+                targetParentByNode,
+                targetStyleTraces,
+                targetNodeContexts,
+                targetVirtualListWindows,
+                createdIdKeys,
+                dirtySnapshot,
+                styleNanosAcc,
+                outChildren
         );
     }
 
@@ -2291,8 +2503,10 @@ public final class KairoRuntime {
             Map<String, ActionBinding> eventRedirects,
             String idNamespace,
             KairoId parentId,
-            String pathKey,
+            String parentComponentType,
+            Map<String, String> parentProps,
             ComputedStyle parentStyle,
+            String pathKey,
             List<StyleEngine.StyleContext> ancestors,
             CssStylesheet activeStylesheet,
             Map<String, ComponentDefinition> activeComponentDefs,
@@ -2301,6 +2515,7 @@ public final class KairoRuntime {
             Map<KairoId, KairoId> targetParentByNode,
             Map<KairoId, StyleResolutionResult> targetStyleTraces,
             Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            Map<KairoId, VirtualListWindow> targetVirtualListWindows,
             List<String> createdIdKeys,
             Set<ReactiveSource> dirtySnapshot,
             long[] styleNanosAcc,
@@ -2316,13 +2531,126 @@ public final class KairoRuntime {
         Object rawCollection = evaluator.evaluate(forExpr, scope);
         List<?> items = toListView(rawCollection);
         if (items.isEmpty()) {
+            if ("List".equals(parentComponentType) && !"false".equalsIgnoreCase(parentProps.get("virtualized"))) {
+                targetVirtualListWindows.put(
+                        parentId,
+                        computeVirtualListWindow(
+                                0,
+                                parsePositiveDouble(parentProps.get("estimatedItemHeight"), 56.0),
+                                0.0,
+                                resolveListViewportHeight(parentId, parentProps, parentStyle),
+                                parseNonNegativeInt(parentProps.get("overscan"), 4)
+                        )
+                );
+            }
             return;
         }
         String loopVar = directiveNode.properties().getOrDefault("__forVar", "item");
         String keyExpr = directiveNode.stableKeyExpr();
         boolean isItemTag = "Item".equals(directiveNode.componentType());
 
-        for (int idx = 0; idx < items.size(); idx++) {
+        expandVirtualizedRange(
+                items,
+                loopVar,
+                keyExpr,
+                directiveNode,
+                isItemTag,
+                scope,
+                eventRedirects,
+                idNamespace,
+                parentId,
+                parentComponentType,
+                parentProps,
+                parentStyle,
+                pathKey,
+                parentStyle,
+                ancestors,
+                activeStylesheet,
+                activeComponentDefs,
+                targetGeneration,
+                targetNodeIndex,
+                targetParentByNode,
+                targetStyleTraces,
+                targetNodeContexts,
+                targetVirtualListWindows,
+                createdIdKeys,
+                dirtySnapshot,
+                styleNanosAcc,
+                outChildren
+        );
+    }
+
+    private void expandVirtualizedRange(
+            List<?> items,
+            String loopVar,
+            String keyExpr,
+            NodeIR directiveNode,
+            boolean unwrapChildren,
+            ExpressionEvaluator.EvaluationScope scope,
+            Map<String, ActionBinding> eventRedirects,
+            String idNamespace,
+            KairoId parentId,
+            String parentComponentType,
+            Map<String, String> parentProps,
+            ComputedStyle parentStyle,
+            String pathKey,
+            ComputedStyle inheritedStyle,
+            List<StyleEngine.StyleContext> ancestors,
+            CssStylesheet activeStylesheet,
+            Map<String, ComponentDefinition> activeComponentDefs,
+            long targetGeneration,
+            Map<KairoId, VirtualNode> targetNodeIndex,
+            Map<KairoId, KairoId> targetParentByNode,
+            Map<KairoId, StyleResolutionResult> targetStyleTraces,
+            Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            Map<KairoId, VirtualListWindow> targetVirtualListWindows,
+            List<String> createdIdKeys,
+            Set<ReactiveSource> dirtySnapshot,
+            long[] styleNanosAcc,
+            List<VirtualNode> outChildren) {
+        int startIdx = 0;
+        int endIdx = items.size() - 1;
+        double topSpacerHeight = 0.0;
+        double bottomSpacerHeight = 0.0;
+
+        boolean virtualize = "List".equals(parentComponentType)
+                && !"false".equalsIgnoreCase(parentProps.get("virtualized"));
+        if (virtualize) {
+            double estimatedItemHeight = parsePositiveDouble(parentProps.get("estimatedItemHeight"), 56.0);
+            int overscan = parseNonNegativeInt(parentProps.get("overscan"), 4);
+            double scrollY = scrollOffsets.getOrDefault(parentId, ScrollOffset.ZERO).y();
+            double listViewportH = resolveListViewportHeight(parentId, parentProps, parentStyle);
+            VirtualListWindow window = computeVirtualListWindow(
+                    items.size(),
+                    estimatedItemHeight,
+                    scrollY,
+                    listViewportH,
+                    overscan
+            );
+            targetVirtualListWindows.put(parentId, window);
+            startIdx = window.startIndex();
+            endIdx = window.endIndex();
+            topSpacerHeight = window.topSpacerHeight();
+            bottomSpacerHeight = window.bottomSpacerHeight();
+        }
+
+        if (topSpacerHeight > 0.0) {
+            outChildren.add(buildVirtualListSpacer(
+                    "__virtual_spacer_top",
+                    topSpacerHeight,
+                    idNamespace,
+                    parentId,
+                    pathKey,
+                    targetGeneration,
+                    targetNodeIndex,
+                    targetParentByNode,
+                    targetStyleTraces,
+                    targetNodeContexts,
+                    createdIdKeys
+            ));
+        }
+
+        for (int idx = startIdx; idx <= endIdx; idx++) {
             Object item = items.get(idx);
             Map<String, Object> loopLocals = new LinkedHashMap<>(2);
             loopLocals.put(loopVar, item);
@@ -2331,7 +2659,7 @@ public final class KairoRuntime {
 
             String resolvedKey = resolveLoopItemKey(keyExpr, item, idx, itemScope);
 
-            if (isItemTag) {
+            if (unwrapChildren) {
                 for (int c = 0; c < directiveNode.children().size(); c++) {
                     NodeIR templateChild = directiveNode.children().get(c);
                     String childKey = c == 0
@@ -2356,7 +2684,7 @@ public final class KairoRuntime {
                             idNamespace,
                             parentId,
                             pathKey + "/k:" + resolvedKey + "/" + c,
-                            parentStyle,
+                            inheritedStyle,
                             ancestors,
                             activeStylesheet,
                             activeComponentDefs,
@@ -2365,6 +2693,7 @@ public final class KairoRuntime {
                             targetParentByNode,
                             targetStyleTraces,
                             targetNodeContexts,
+                            targetVirtualListWindows,
                             createdIdKeys,
                             dirtySnapshot,
                             styleNanosAcc
@@ -2398,7 +2727,7 @@ public final class KairoRuntime {
                         idNamespace,
                         parentId,
                         pathKey + "/k:" + resolvedKey,
-                        parentStyle,
+                        inheritedStyle,
                         ancestors,
                         activeStylesheet,
                         activeComponentDefs,
@@ -2407,6 +2736,7 @@ public final class KairoRuntime {
                         targetParentByNode,
                         targetStyleTraces,
                         targetNodeContexts,
+                        targetVirtualListWindows,
                         createdIdKeys,
                         dirtySnapshot,
                         styleNanosAcc
@@ -2415,6 +2745,211 @@ public final class KairoRuntime {
                     outChildren.add(built);
                 }
             }
+        }
+
+        if (bottomSpacerHeight > 0.0) {
+            outChildren.add(buildVirtualListSpacer(
+                    "__virtual_spacer_bottom",
+                    bottomSpacerHeight,
+                    idNamespace,
+                    parentId,
+                    pathKey,
+                    targetGeneration,
+                    targetNodeIndex,
+                    targetParentByNode,
+                    targetStyleTraces,
+                    targetNodeContexts,
+                    createdIdKeys
+            ));
+        }
+    }
+
+    private VirtualNode buildVirtualListSpacer(
+            String spacerRole,
+            double heightPx,
+            String idNamespace,
+            KairoId parentId,
+            String pathKey,
+            long targetGeneration,
+            Map<KairoId, VirtualNode> targetNodeIndex,
+            Map<KairoId, KairoId> targetParentByNode,
+            Map<KairoId, StyleResolutionResult> targetStyleTraces,
+            Map<KairoId, NodeRuntimeContext> targetNodeContexts,
+            List<String> createdIdKeys) {
+        String idKey = "key:" + idNamespace + "Box:" + pathKey + "/" + spacerRole;
+        IdentityEntry idEntry = stableNodeIds.get(idKey);
+        if (idEntry == null) {
+            idEntry = new IdentityEntry(KairoId.next(spacerRole), targetGeneration);
+            stableNodeIds.put(idKey, idEntry);
+            createdIdKeys.add(idKey);
+        } else {
+            idEntry.lastSeenGeneration = targetGeneration;
+            idEntry.inactiveFrames = 0;
+        }
+        KairoId spacerId = idEntry.id;
+        String heightStr = formatPxValue(heightPx);
+
+        Map<String, String> spacerProps = new LinkedHashMap<>();
+        spacerProps.put("width", "1");
+        spacerProps.put("height", heightStr);
+        spacerProps.put("accessibilityHidden", "true");
+        spacerProps.put("__virtualSpacer", spacerRole);
+
+        Map<String, String> styleMap = new LinkedHashMap<>();
+        styleMap.put("width", "1px");
+        styleMap.put("height", heightStr);
+        styleMap.put("background", "transparent");
+        ComputedStyle spacerStyle = new ComputedStyle(styleMap);
+
+        targetStyleTraces.put(spacerId, new StyleResolutionResult(spacerStyle, List.of(), Map.of(), new Diagnostic.Bag()));
+        VirtualNode spacer = new VirtualNode(
+                spacerId,
+                "Box",
+                null,
+                StableKey.of(spacerRole),
+                spacerProps,
+                spacerStyle,
+                Set.of(),
+                Map.of(),
+                List.of()
+        );
+        targetNodeIndex.put(spacerId, spacer);
+        if (parentId != null) {
+            targetParentByNode.put(spacerId, parentId);
+        }
+        targetNodeContexts.put(spacerId, new NodeRuntimeContext(Map.of(), Map.of()));
+        return spacer;
+    }
+
+    private boolean shouldRecomputeVirtualizedWindow(KairoId listId, double nextScrollY) {
+        VirtualListWindow current = virtualListWindows.get(listId);
+        if (current == null || current.totalItems() <= 0) {
+            return false;
+        }
+        VirtualNode listNode = nodeIndex.get(listId);
+        int overscan = parseNonNegativeInt(listNode != null ? listNode.props().get("overscan") : null, 4);
+        VirtualListWindow next = computeVirtualListWindow(
+                current.totalItems(),
+                current.estimatedItemHeight(),
+                nextScrollY,
+                current.viewportHeight(),
+                overscan
+        );
+        return next.startIndex() != current.startIndex() || next.endIndex() != current.endIndex();
+    }
+
+    private double resolveListViewportHeight(KairoId listId, Map<String, String> props, ComputedStyle style) {
+        double rootH = (viewport != null && Double.isFinite(viewport.maxHeight()) && viewport.maxHeight() > 0.0)
+                ? viewport.maxHeight()
+                : 844.0;
+        String[] candidates = new String[] {
+                style != null ? style.get("height") : null,
+                props != null ? props.get("height") : null,
+                props != null ? props.get("viewportHeight") : null,
+                style != null ? style.get("max-height") : null,
+                props != null ? props.get("maxHeight") : null,
+                props != null ? props.get("max-height") : null
+        };
+        for (String raw : candidates) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String trimmed = raw.trim();
+            if ("auto".equalsIgnoreCase(trimmed)) {
+                continue;
+            }
+            if ("fill".equalsIgnoreCase(trimmed)) {
+                if (lastLayoutResult != null) {
+                    LayoutBounds lb = lastLayoutResult.boundsByNode().get(listId);
+                    if (lb != null && lb.height() > 0.0) {
+                        return lb.height();
+                    }
+                }
+                return rootH;
+            }
+            if (trimmed.endsWith("%")) {
+                try {
+                    double pct = Double.parseDouble(trimmed.substring(0, trimmed.length() - 1).trim());
+                    if (pct > 0.0) {
+                        return rootH * (pct / 100.0);
+                    }
+                } catch (NumberFormatException ignored) {}
+                continue;
+            }
+            double px = parsePositiveDouble(trimmed.replace("px", "").replace("dp", "").trim(), -1.0);
+            if (px > 0.0) {
+                return px;
+            }
+        }
+        return rootH;
+    }
+
+    private static VirtualListWindow computeVirtualListWindow(
+            int totalItems,
+            double estimatedItemHeight,
+            double scrollOffsetY,
+            double viewportHeight,
+            int overscanCount) {
+        double safeItemH = Math.max(1.0, Double.isFinite(estimatedItemHeight) ? estimatedItemHeight : 56.0);
+        double safeViewportH = Math.max(1.0, Double.isFinite(viewportHeight) ? viewportHeight : 844.0);
+        if (totalItems <= 0) {
+            return new VirtualListWindow(0, -1, 0, safeItemH, 0.0, safeViewportH, 0.0, 0.0, 0.0);
+        }
+        double safeScrollY = Double.isFinite(scrollOffsetY) ? scrollOffsetY : 0.0;
+        double totalH = totalItems * safeItemH;
+        double maxOffset = Math.max(0.0, totalH - safeViewportH);
+        double clampedOffset = Math.max(0.0, Math.min(maxOffset, safeScrollY));
+
+        int firstVisible = (int) Math.floor(clampedOffset / safeItemH);
+        int lastVisible = (int) Math.ceil((clampedOffset + safeViewportH) / safeItemH) - 1;
+        int overscan = Math.max(0, overscanCount);
+
+        int start = Math.max(0, firstVisible - overscan);
+        int end = Math.min(totalItems - 1, Math.max(start, lastVisible + overscan));
+
+        double topSpacer = start * safeItemH;
+        double bottomSpacer = Math.max(0.0, (totalItems - 1 - end) * safeItemH);
+        return new VirtualListWindow(
+                start,
+                end,
+                totalItems,
+                safeItemH,
+                clampedOffset,
+                safeViewportH,
+                topSpacer,
+                bottomSpacer,
+                totalH
+        );
+    }
+
+    private static String formatPxValue(double px) {
+        if (Math.abs(px - Math.rint(px)) < 1e-6) {
+            return Long.toString(Math.round(px));
+        }
+        return Double.toString(px);
+    }
+
+    private static double parsePositiveDouble(String raw, double fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            double v = Double.parseDouble(raw.trim());
+            return (Double.isFinite(v) && v > 0.0) ? v : fallback;
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static int parseNonNegativeInt(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            int v = Integer.parseInt(raw.trim());
+            return Math.max(0, v);
+        } catch (NumberFormatException ex) {
+            return fallback;
         }
     }
 

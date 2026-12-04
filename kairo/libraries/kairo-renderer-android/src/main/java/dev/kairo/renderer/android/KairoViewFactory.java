@@ -40,6 +40,16 @@ import java.util.function.Consumer;
  * Isolated inside kairo-renderer-android.
  */
 public final class KairoViewFactory {
+    private static final class ViewBindingRef {
+        KairoId id;
+        Consumer<UIEvent> eventSink;
+
+        ViewBindingRef(KairoId id, Consumer<UIEvent> eventSink) {
+            this.id = id;
+            this.eventSink = eventSink;
+        }
+    }
+
     private static final class SpinnerThemeStyle {
         int textArgb = 0xFFF4F4F5;
         int dropdownBgArgb = 0xFF18181B;
@@ -80,17 +90,41 @@ public final class KairoViewFactory {
     }
 
     public View createView(KairoId id, String componentType, Consumer<UIEvent> eventSink) {
-        return switch (componentType) {
+        if (isRecyclableType(componentType)) {
+            View recycled = recyclingPool.poll(componentType);
+            if (recycled != null) {
+                ViewBindingRef ref = recycled.getTag() instanceof ViewBindingRef existing
+                        ? existing
+                        : new ViewBindingRef(id, eventSink);
+                ref.id = id;
+                ref.eventSink = eventSink;
+                recycled.setTag(ref);
+                resetRecycledView(recycled, componentType);
+                return recycled;
+            }
+        }
+
+        final ViewBindingRef ref = new ViewBindingRef(id, eventSink);
+        recyclingPool.recordFreshCreation();
+        View view = switch (componentType) {
             case "Screen", "Fragment", "Slot", "Column", "Row", "Stack", "Form", "FormField", "Routes" ->
                     new KairoLayoutHostGroup(context);
             case "Box", "Card" -> {
                 KairoLayoutHostGroup group = new KairoLayoutHostGroup(context);
-                group.setOnClickListener(v -> eventSink.accept(new CommonEvents.ClickEvent(id)));
+                group.setOnClickListener(v -> {
+                    if (ref.id != null && ref.eventSink != null) {
+                        ref.eventSink.accept(new CommonEvents.ClickEvent(ref.id));
+                    }
+                });
                 yield group;
             }
             case "Scroll", "List" -> {
                 KairoLayoutHostGroup.KairoScrollView scroll = new KairoLayoutHostGroup.KairoScrollView(context);
-                scroll.setScrollListener((x, y) -> eventSink.accept(new CommonEvents.ScrollEvent(id, x, y)));
+                scroll.setScrollListener((x, y) -> {
+                    if (ref.id != null && ref.eventSink != null) {
+                        ref.eventSink.accept(new CommonEvents.ScrollEvent(ref.id, x, y));
+                    }
+                });
                 yield scroll;
             }
             case "Text" -> new TextView(context);
@@ -103,13 +137,20 @@ public final class KairoViewFactory {
             case "Button" -> {
                 Button btn = new Button(context);
                 configureButtonBase(btn);
-                btn.setOnClickListener(v -> eventSink.accept(new CommonEvents.ClickEvent(id)));
+                btn.setOnClickListener(v -> {
+                    if (ref.id != null && ref.eventSink != null) {
+                        ref.eventSink.accept(new CommonEvents.ClickEvent(ref.id));
+                    }
+                });
                 btn.setOnTouchListener((v, motion) -> {
+                    if (ref.id == null || ref.eventSink == null) {
+                        return false;
+                    }
                     int action = motion.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
-                        eventSink.accept(new CommonEvents.PointerPressEvent(id, true));
+                        ref.eventSink.accept(new CommonEvents.PointerPressEvent(ref.id, true));
                     } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                        eventSink.accept(new CommonEvents.PointerPressEvent(id, false));
+                        ref.eventSink.accept(new CommonEvents.PointerPressEvent(ref.id, false));
                     }
                     return false;
                 });
@@ -117,34 +158,46 @@ public final class KairoViewFactory {
             }
             case "Input" -> {
                 EditText et = new EditText(context);
-                imeBridge.attachEditTextListeners(id, et, false, eventSink);
+                imeBridge.attachEditTextListeners(() -> ref.id, et, false, () -> ref.eventSink);
                 yield et;
             }
             case "TextArea" -> {
                 EditText et = new EditText(context);
-                imeBridge.attachEditTextListeners(id, et, true, eventSink);
+                imeBridge.attachEditTextListeners(() -> ref.id, et, true, () -> ref.eventSink);
                 yield et;
             }
             case "Checkbox" -> {
                 CheckBox cb = new CheckBox(context);
-                cb.setOnCheckedChangeListener((btn, isChecked) ->
-                        controlGuard.runFromView(() -> eventSink.accept(
-                                new CommonEvents.ChangeEvent<>(id, !isChecked, isChecked)
-                        ))
-                );
-                cb.setOnFocusChangeListener((v, focused) ->
-                        eventSink.accept(new CommonEvents.FocusEvent(id, focused)));
+                cb.setOnCheckedChangeListener((btn, isChecked) -> {
+                    if (ref.id == null || ref.eventSink == null) return;
+                    final KairoId targetId = ref.id;
+                    final Consumer<UIEvent> sink = ref.eventSink;
+                    controlGuard.runFromView(() -> sink.accept(
+                            new CommonEvents.ChangeEvent<>(targetId, !isChecked, isChecked)
+                    ));
+                });
+                cb.setOnFocusChangeListener((v, focused) -> {
+                    if (ref.id != null && ref.eventSink != null) {
+                        ref.eventSink.accept(new CommonEvents.FocusEvent(ref.id, focused));
+                    }
+                });
                 yield cb;
             }
             case "Switch" -> {
                 Switch sw = new Switch(context);
-                sw.setOnCheckedChangeListener((btn, isChecked) ->
-                        controlGuard.runFromView(() -> eventSink.accept(
-                                new CommonEvents.ChangeEvent<>(id, !isChecked, isChecked)
-                        ))
-                );
-                sw.setOnFocusChangeListener((v, focused) ->
-                        eventSink.accept(new CommonEvents.FocusEvent(id, focused)));
+                sw.setOnCheckedChangeListener((btn, isChecked) -> {
+                    if (ref.id == null || ref.eventSink == null) return;
+                    final KairoId targetId = ref.id;
+                    final Consumer<UIEvent> sink = ref.eventSink;
+                    controlGuard.runFromView(() -> sink.accept(
+                            new CommonEvents.ChangeEvent<>(targetId, !isChecked, isChecked)
+                    ));
+                });
+                sw.setOnFocusChangeListener((v, focused) -> {
+                    if (ref.id != null && ref.eventSink != null) {
+                        ref.eventSink.accept(new CommonEvents.FocusEvent(ref.id, focused));
+                    }
+                });
                 yield sw;
             }
             case "Select" -> {
@@ -152,17 +205,20 @@ public final class KairoViewFactory {
                 spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                     @Override
                     public void onItemSelected(AdapterView<?> parent, View view, int position, long rowId) {
-                        List<SelectOption> opts = selectOptionsByNode.get(id);
+                        KairoId targetId = ref.id;
+                        Consumer<UIEvent> sink = ref.eventSink;
+                        if (targetId == null || sink == null) return;
+                        List<SelectOption> opts = selectOptionsByNode.get(targetId);
                         if (opts == null || position < 0 || position >= opts.size()) return;
                         SelectOption chosen = opts.get(position);
                         if (chosen.disabled()) return;
-                        String currentSelected = selectValueByNode.get(id);
+                        String currentSelected = selectValueByNode.get(targetId);
                         if (Objects.equals(chosen.value(), currentSelected)) {
                             return;
                         }
-                        selectValueByNode.put(id, chosen.value());
-                        controlGuard.runFromView(() -> eventSink.accept(
-                                new CommonEvents.ChangeEvent<>(id, currentSelected, chosen.value())
+                        selectValueByNode.put(targetId, chosen.value());
+                        controlGuard.runFromView(() -> sink.accept(
+                                new CommonEvents.ChangeEvent<>(targetId, currentSelected, chosen.value())
                         ));
                     }
 
@@ -182,6 +238,75 @@ public final class KairoViewFactory {
             case "Progress" -> new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             default -> new FrameLayout(context);
         };
+        view.setTag(ref);
+        return view;
+    }
+
+    public void recycleView(KairoId id, String componentType, View view) {
+        if (id != null) {
+            cleanupNode(id);
+        }
+        if (view == null || !isRecyclableType(componentType)) {
+            return;
+        }
+        if (view.getTag() instanceof ViewBindingRef ref) {
+            ref.id = null;
+            ref.eventSink = null;
+        }
+        resetRecycledView(view, componentType);
+        recyclingPool.recycle(componentType, view);
+    }
+
+    private static boolean isRecyclableType(String componentType) {
+        if (componentType == null) {
+            return false;
+        }
+        return switch (componentType) {
+            case "Input", "TextArea", "Select", "Scroll", "List", "Screen", "Routes" -> false;
+            default -> true;
+        };
+    }
+
+    private void resetRecycledView(View view, String componentType) {
+        view.setVisibility(View.VISIBLE);
+        view.setEnabled(true);
+        view.setContentDescription(null);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        view.setAlpha(1.0f);
+        view.setScaleX(1.0f);
+        view.setScaleY(1.0f);
+        view.setTranslationX(0.0f);
+        view.setTranslationY(0.0f);
+        view.setPadding(0, 0, 0, 0);
+        view.setBackground(null);
+
+        if (view instanceof ViewGroup vg) {
+            vg.removeAllViews();
+        }
+        if (view instanceof CompoundButton cb) {
+            controlGuard.runFromModel(() -> {
+                cb.setChecked(false);
+                cb.setText("");
+            });
+        } else if (view instanceof TextView tv) {
+            tv.setText("");
+            tv.setMaxLines(Integer.MAX_VALUE);
+            tv.setEllipsize(null);
+            if ("Button".equals(componentType)) {
+                configureButtonBase((Button) tv);
+            }
+        }
+        if (view instanceof ImageView iv) {
+            iv.setImageDrawable(null);
+            iv.setScaleType("TopBarLogo".equals(componentType)
+                    ? ImageView.ScaleType.FIT_CENTER
+                    : ImageView.ScaleType.CENTER_CROP);
+        }
+        if (view instanceof ProgressBar pb) {
+            pb.setIndeterminate(false);
+            pb.setMax(1000);
+            pb.setProgress(0);
+        }
     }
 
     private final Map<String, View> measureViewCache = new LinkedHashMap<>();
@@ -190,18 +315,36 @@ public final class KairoViewFactory {
     public static final class ViewRecyclingPool {
         private final Map<String, java.util.Queue<View>> pools = new LinkedHashMap<>();
         private final int maxPoolSize;
+        private long recycledAcquires;
+        private long freshCreations;
 
         public ViewRecyclingPool(int maxPoolSize) {
             this.maxPoolSize = maxPoolSize;
         }
 
-        public View acquire(String type, android.content.Context context, KairoViewFactory factory) {
+        public View poll(String type) {
             java.util.Queue<View> queue = pools.get(type != null ? type : "View");
             if (queue != null && !queue.isEmpty()) {
                 View v = queue.poll();
-                if (v != null) return v;
+                if (v != null) {
+                    recycledAcquires++;
+                    return v;
+                }
             }
+            return null;
+        }
+
+        public View acquire(String type, android.content.Context context, KairoViewFactory factory) {
+            View pooled = poll(type);
+            if (pooled != null) {
+                return pooled;
+            }
+            freshCreations++;
             return factory.createMeasureView(type);
+        }
+
+        void recordFreshCreation() {
+            freshCreations++;
         }
 
         public void recycle(String type, View view) {
@@ -216,6 +359,26 @@ public final class KairoViewFactory {
         public int poolSize(String type) {
             java.util.Queue<View> q = pools.get(type);
             return q != null ? q.size() : 0;
+        }
+
+        public int totalPooled() {
+            int total = 0;
+            for (java.util.Queue<View> q : pools.values()) {
+                total += q.size();
+            }
+            return total;
+        }
+
+        public long recycledAcquires() {
+            return recycledAcquires;
+        }
+
+        public long freshCreations() {
+            return freshCreations;
+        }
+
+        public void clear() {
+            pools.clear();
         }
     }
 

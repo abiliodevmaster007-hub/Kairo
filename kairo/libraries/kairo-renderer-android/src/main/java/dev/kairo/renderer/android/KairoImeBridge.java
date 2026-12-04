@@ -30,6 +30,14 @@ public final class KairoImeBridge {
             EditText editText,
             boolean multiLine,
             Consumer<UIEvent> eventSink) {
+        attachEditTextListeners(() -> id, editText, multiLine, () -> eventSink);
+    }
+
+    public void attachEditTextListeners(
+            java.util.function.Supplier<KairoId> idSupplier,
+            EditText editText,
+            boolean multiLine,
+            java.util.function.Supplier<Consumer<UIEvent>> eventSinkSupplier) {
         if (multiLine) {
             editText.setSingleLine(false);
             editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -49,8 +57,11 @@ public final class KairoImeBridge {
 
             @Override
             public void afterTextChanged(Editable s) {
-                guard.runFromView(() -> eventSink.accept(new CommonEvents.InputEvent(
-                        id,
+                KairoId currentId = idSupplier != null ? idSupplier.get() : null;
+                Consumer<UIEvent> sink = eventSinkSupplier != null ? eventSinkSupplier.get() : null;
+                if (currentId == null || sink == null) return;
+                guard.runFromView(() -> sink.accept(new CommonEvents.InputEvent(
+                        currentId,
                         s.toString(),
                         Math.max(0, editText.getSelectionStart()),
                         Math.max(0, editText.getSelectionEnd())
@@ -58,9 +69,13 @@ public final class KairoImeBridge {
             }
         });
 
-        editText.setOnFocusChangeListener((v, hasFocus) ->
-                eventSink.accept(new CommonEvents.FocusEvent(id, hasFocus))
-        );
+        editText.setOnFocusChangeListener((v, hasFocus) -> {
+            KairoId currentId = idSupplier != null ? idSupplier.get() : null;
+            Consumer<UIEvent> sink = eventSinkSupplier != null ? eventSinkSupplier.get() : null;
+            if (currentId != null && sink != null) {
+                sink.accept(new CommonEvents.FocusEvent(currentId, hasFocus));
+            }
+        });
 
         editText.setOnEditorActionListener((v, actionId, event) -> {
             boolean isSubmitKey = actionId == EditorInfo.IME_ACTION_DONE
@@ -69,8 +84,12 @@ public final class KairoImeBridge {
                     || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
                     && event.getAction() == KeyEvent.ACTION_DOWN);
             if (isSubmitKey && !multiLine) {
-                eventSink.accept(new CommonEvents.SubmitEvent(id));
-                return true;
+                KairoId currentId = idSupplier != null ? idSupplier.get() : null;
+                Consumer<UIEvent> sink = eventSinkSupplier != null ? eventSinkSupplier.get() : null;
+                if (currentId != null && sink != null) {
+                    sink.accept(new CommonEvents.SubmitEvent(currentId));
+                    return true;
+                }
             }
             return false;
         });

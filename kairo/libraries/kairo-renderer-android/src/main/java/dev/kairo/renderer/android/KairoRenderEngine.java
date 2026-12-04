@@ -166,6 +166,7 @@ public final class KairoRenderEngine {
         Map<KairoId, NodeSnapshot> snapshot = captureSnapshot();
         KairoId prevRootId = this.rootNodeId;
 
+        List<NodeRecord> removedForPool = new ArrayList<>();
         long startNs = System.nanoTime();
         try {
             for (RenderPatch patch : patchBatch) {
@@ -184,8 +185,12 @@ public final class KairoRenderEngine {
                 } else if (patch instanceof RenderPatch.MoveChild move) {
                     handleMoveChild(move);
                 } else if (patch instanceof RenderPatch.RemoveNode remove) {
-                    handleRemoveNode(remove);
+                    handleRemoveNode(remove, removedForPool);
                 }
+            }
+            for (int i = 0; i < removedForPool.size(); i++) {
+                NodeRecord removed = removedForPool.get(i);
+                viewFactory.recycleView(removed.id, removed.componentType, removed.view);
             }
             lastPatchBatchSize = patchBatch.size();
             totalPatchesApplied += patchBatch.size();
@@ -280,11 +285,16 @@ public final class KairoRenderEngine {
         nodes.clear();
         rootNodeId = null;
         nativeEngine.clear();
+        viewFactory.getRecyclingPool().clear();
     }
 
     public void destroy() {
         unmountRoot();
         nativeEngine.close();
+    }
+
+    public KairoViewFactory.ViewRecyclingPool recyclingPool() {
+        return viewFactory.getRecyclingPool();
     }
 
     public Set<KairoId> mountedIds() {
@@ -428,7 +438,7 @@ public final class KairoRenderEngine {
         syncNativeChildren(parent);
     }
 
-    private void handleRemoveNode(RenderPatch.RemoveNode remove) {
+    private void handleRemoveNode(RenderPatch.RemoveNode remove, List<NodeRecord> removedForPool) {
         KairoId targetId = remove.id();
         NodeRecord rec = nodes.get(targetId);
         if (rec != null) {
@@ -445,11 +455,11 @@ public final class KairoRenderEngine {
                 syncNativeChildren(parentRec);
             }
         }
-        removeSubtreeRecords(targetId);
+        removeSubtreeRecords(targetId, removedForPool);
         nativeEngine.removeNode(targetId.value());
     }
 
-    private void removeSubtreeRecords(KairoId id) {
+    private void removeSubtreeRecords(KairoId id, List<NodeRecord> removedForPool) {
         NodeRecord rec = nodes.remove(id);
         viewFactory.cleanupNode(id);
         if (rec != null) {
@@ -460,9 +470,10 @@ public final class KairoRenderEngine {
                 vg.removeAllViews();
             }
             for (KairoId childId : List.copyOf(rec.childIds)) {
-                removeSubtreeRecords(childId);
+                removeSubtreeRecords(childId, removedForPool);
             }
             rec.childIds.clear();
+            removedForPool.add(rec);
         }
     }
 

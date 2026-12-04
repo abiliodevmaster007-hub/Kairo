@@ -56,6 +56,7 @@ final class MeasurePass {
         double gap = LayoutStyleReader.gap(node);
         LayoutEngine.Axis axis = LayoutStyleReader.axis(node);
         boolean isScroll = "Scroll".equals(node.componentType())
+                || "List".equals(node.componentType())
                 || LayoutStyleReader.overflowPolicy(node) == OverflowPolicy.SCROLL;
 
         double innerMaxW = Double.isFinite(nodeConstraints.maxWidth())
