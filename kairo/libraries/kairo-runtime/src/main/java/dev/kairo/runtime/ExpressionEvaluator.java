@@ -2,6 +2,7 @@ package dev.kairo.runtime;
 
 import dev.kairo.ir.expr.ExprNode;
 import dev.kairo.ir.expr.KairoExpressionParser;
+import dev.kairo.resources.KairoI18n;
 import dev.kairo.runtime.introspection.ModelMetadata;
 import dev.kairo.runtime.introspection.PropertyMetadata;
 import dev.kairo.runtime.introspection.UIModelIntrospector;
@@ -73,6 +74,8 @@ public final class ExpressionEvaluator {
         private final Object model;
         private final ModelMetadata metadata;
         private final UIStateSourceLookup uiStateLookup;
+        private final KairoI18n i18n;
+        private final ReactiveSource i18nSource;
         private final Map<String, Object> locals;
         private final Map<String, WritableBinding> writableLocals;
         private final EvaluationScope parent;
@@ -81,24 +84,36 @@ public final class ExpressionEvaluator {
                 Object model,
                 ModelMetadata metadata,
                 UIStateSourceLookup uiStateLookup,
+                KairoI18n i18n,
+                ReactiveSource i18nSource,
                 Map<String, Object> locals,
                 Map<String, WritableBinding> writableLocals,
                 EvaluationScope parent) {
             this.model = model;
             this.metadata = metadata;
             this.uiStateLookup = uiStateLookup;
+            this.i18n = i18n;
+            this.i18nSource = i18nSource;
             this.locals = locals;
             this.writableLocals = writableLocals;
             this.parent = parent;
         }
 
         public static EvaluationScope forModel(Object model) {
-            return forModel(model, null);
+            return forModel(model, null, null, null);
         }
 
         public static EvaluationScope forModel(Object model, UIStateSourceLookup uiStateLookup) {
+            return forModel(model, uiStateLookup, null, null);
+        }
+
+        public static EvaluationScope forModel(
+                Object model,
+                UIStateSourceLookup uiStateLookup,
+                KairoI18n i18n,
+                ReactiveSource i18nSource) {
             if (model == null) {
-                return new EvaluationScope(null, null, uiStateLookup, Map.of(), Map.of(), null);
+                return new EvaluationScope(null, null, uiStateLookup, i18n, i18nSource, Map.of(), Map.of(), null);
             }
             if (model instanceof KairoRuntime.ScreenModel sm) {
                 Map<String, Object> baseLocals = new LinkedHashMap<>();
@@ -106,9 +121,10 @@ public final class ExpressionEvaluator {
                     baseLocals.put(entry.getKey(), entry.getValue());
                 }
                 return new EvaluationScope(
-                        model, UIModelIntrospector.introspect(model), uiStateLookup, baseLocals, Map.of(), null);
+                        model, UIModelIntrospector.introspect(model), uiStateLookup, i18n, i18nSource, baseLocals, Map.of(), null);
             }
-            return new EvaluationScope(model, UIModelIntrospector.introspect(model), uiStateLookup, Map.of(), Map.of(), null);
+            return new EvaluationScope(
+                    model, UIModelIntrospector.introspect(model), uiStateLookup, i18n, i18nSource, Map.of(), Map.of(), null);
         }
 
         public static EvaluationScope forSupplierMap(Map<String, Supplier<Object>> scope) {
@@ -116,12 +132,12 @@ public final class ExpressionEvaluator {
             if (scope != null) {
                 scope.forEach(locals::put);
             }
-            return new EvaluationScope(null, null, null, locals, Map.of(), null);
+            return new EvaluationScope(null, null, null, null, null, locals, Map.of(), null);
         }
 
         public EvaluationScope child(Map<String, Object> childLocals) {
             return new EvaluationScope(
-                    null, null, effectiveLookup(), childLocals == null ? Map.of() : childLocals, Map.of(), this);
+                    null, null, effectiveLookup(), null, null, childLocals == null ? Map.of() : childLocals, Map.of(), this);
         }
 
         public EvaluationScope child(Map<String, Object> childLocals, Map<String, WritableBinding> childWritables) {
@@ -129,6 +145,8 @@ public final class ExpressionEvaluator {
                     null,
                     null,
                     effectiveLookup(),
+                    null,
+                    null,
                     childLocals == null ? Map.of() : childLocals,
                     childWritables == null ? Map.of() : childWritables,
                     this
@@ -138,6 +156,16 @@ public final class ExpressionEvaluator {
         private UIStateSourceLookup effectiveLookup() {
             if (uiStateLookup != null) return uiStateLookup;
             return parent != null ? parent.effectiveLookup() : null;
+        }
+
+        private KairoI18n effectiveI18n() {
+            if (i18n != null) return i18n;
+            return parent != null ? parent.effectiveI18n() : null;
+        }
+
+        private ReactiveSource effectiveI18nSource() {
+            if (i18nSource != null) return i18nSource;
+            return parent != null ? parent.effectiveI18nSource() : null;
         }
 
         public Object model() {
@@ -536,7 +564,34 @@ public final class ExpressionEvaluator {
 
     private Object evalCall(ExprNode.CallExpr call, EvaluationScope scope, ReadObserver observer) {
         if (call.target() == null) {
-            Object val = scope.lookupRootRaw(call.functionName(), observer);
+            if ("t".equals(call.functionName())) {
+                KairoI18n i18n = scope != null ? scope.effectiveI18n() : null;
+                ReactiveSource i18nSrc = scope != null ? scope.effectiveI18nSource() : null;
+                if (observer != null) {
+                    if (i18nSrc != null) {
+                        observer.onReactiveRead(i18nSrc);
+                    } else {
+                        observer.onUncacheableRead();
+                    }
+                }
+                if (call.arguments().isEmpty()) {
+                    return "";
+                }
+                Object rawKey = evalNode(call.arguments().get(0), scope, observer);
+                String key = rawKey == null ? "" : String.valueOf(rawKey);
+                if (i18n == null) {
+                    return key;
+                }
+                if (call.arguments().size() == 1) {
+                    return i18n.t(key);
+                }
+                Object[] fmtArgs = new Object[call.arguments().size() - 1];
+                for (int i = 1; i < call.arguments().size(); i++) {
+                    fmtArgs[i - 1] = evalNode(call.arguments().get(i), scope, observer);
+                }
+                return i18n.t(key, fmtArgs);
+            }
+            Object val = scope != null ? scope.lookupRootRaw(call.functionName(), observer) : null;
             if (val != null) {
                 return unwrap(val, observer);
             }

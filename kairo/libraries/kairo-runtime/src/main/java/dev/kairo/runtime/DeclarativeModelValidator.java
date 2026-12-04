@@ -573,7 +573,7 @@ public final class DeclarativeModelValidator {
             return switch (c.functionName()) {
                 case "isEmpty", "isBlank", "contains", "startsWith", "endsWith", "containsKey" -> Boolean.class;
                 case "length", "size" -> Integer.class;
-                case "trim", "toLowerCase", "toUpperCase" -> String.class;
+                case "trim", "toLowerCase", "toUpperCase", "t" -> String.class;
                 default -> Object.class;
             };
         }

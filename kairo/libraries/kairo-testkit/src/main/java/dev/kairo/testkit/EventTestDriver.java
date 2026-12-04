@@ -33,6 +33,12 @@ public final class EventTestDriver {
         renderer.dispatch(new CommonEvents.SubmitEvent(node.id()));
     }
 
+    public void selectOption(String logicalId, String value) {
+        FakeRenderer.FakeNode node = requireNode(logicalId);
+        String prev = node.props.get("value");
+        renderer.dispatch(new CommonEvents.ChangeEvent<>(node.id(), prev, value));
+    }
+
     private FakeRenderer.FakeNode requireNode(String logicalId) {
         FakeRenderer.FakeNode node = renderer.findByLogicalId(logicalId);
         if (node == null) {

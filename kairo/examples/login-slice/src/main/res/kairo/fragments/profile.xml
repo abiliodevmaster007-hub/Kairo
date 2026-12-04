@@ -10,7 +10,7 @@
             <Text id="profUserName" class="profile-name" value="{userName}"/>
             <Text id="profUserRole" class="subtitle" value="{userRole}"/>
             <Row align="center">
-              <DrawerBadge class="badge-verified" value="Sessão Verificada"/>
+              <DrawerBadge class="badge-verified" value="{t('profile.verified')}"/>
             </Row>
           </Column>
         </Row>
@@ -19,15 +19,15 @@
 
         <Switch id="profTelemetry"
                 class="pref-switch"
-                label="Diagnóstico em Memória"
+                label="{t('profile.telemetry')}"
                 checked="{telemetryEnabled}"
                 onChange="onTelemetryChanged"/>
 
         <Column class="field-group">
-          <Text class="field-label" value="Idioma da Interface"/>
+          <Text class="field-label" value="{t('profile.languageLabel')}"/>
           <Select id="profLang"
                   class="field-select"
-                  options="Português,English,Español"
+                  options="Português,English"
                   value="{selectedLanguage}"
                   onChange="onLanguageChanged"/>
         </Column>
@@ -35,7 +35,7 @@
         <Text id="profStatus" class="feedback" if="{settingsStatus != ''}" value="{settingsStatus}"/>
 
         <Column class="profile-actions">
-          <Button id="btnLogout" class="btn-danger-outline" onClick="logout">Terminar Sessão</Button>
+          <Button id="btnLogout" class="btn-danger-outline" onClick="logout">{t('common.logout')}</Button>
         </Column>
       </Card>
     </Column>

@@ -17,7 +17,12 @@ public final class MainScreen extends KairoScreen {
     int notificationsCount = 3;
 
     @UIState
-    String shellStatus = "";
+    boolean noticeVisible = false;
+
+    @Override
+    protected void onInitialize() {
+        LoginI18n.registerDefaults(i18n());
+    }
 
     public void toggleDrawer() {
         drawerOpen = !drawerOpen;
@@ -25,6 +30,10 @@ public final class MainScreen extends KairoScreen {
 
     public void closeDrawer() {
         drawerOpen = false;
+    }
+
+    public void toggleLanguage() {
+        i18n().setLanguage(i18n().isEnglish() ? "pt" : "en");
     }
 
     public void openRouteFromDrawer(String route) {
@@ -41,7 +50,11 @@ public final class MainScreen extends KairoScreen {
 
     public void openNotifications() {
         notificationsCount++;
-        shellStatus = "Alertas do Shell: " + notificationsCount + " notificações ativas";
+        noticeVisible = true;
+    }
+
+    public String shellStatus() {
+        return noticeVisible ? t("shell.noticeAlerts", notificationsCount) : "";
     }
 
     public void onFabClick() {
@@ -56,7 +69,7 @@ public final class MainScreen extends KairoScreen {
 
     public void logout() {
         drawerOpen = false;
-        shellStatus = "";
+        noticeVisible = false;
         navigate().replace("login");
     }
 
@@ -74,19 +87,19 @@ public final class MainScreen extends KairoScreen {
 
     public String currentTitle() {
         return switch (currentRoute()) {
-            case "tasks" -> "Tarefas & List Diff";
-            case "form" -> "Formulário & Validação";
-            case "profile" -> "Perfil de Utilizador";
-            default -> "Painel Geral";
+            case "tasks" -> t("route.tasks.title");
+            case "form" -> t("route.form.title");
+            case "profile" -> t("route.profile.title");
+            default -> t("route.dashboard.title");
         };
     }
 
     public String currentSubtitle() {
         return switch (currentRoute()) {
-            case "tasks" -> "Reconciliação com StableKey";
-            case "form" -> "Campos tipados";
-            case "profile" -> "Sessão Ativa";
-            default -> "Visão Executiva";
+            case "tasks" -> t("route.tasks.subtitle");
+            case "form" -> t("route.form.subtitle");
+            case "profile" -> t("route.profile.subtitle");
+            default -> t("route.dashboard.subtitle");
         };
     }
 
@@ -96,5 +109,9 @@ public final class MainScreen extends KairoScreen {
 
     public String notificationsLabel() {
         return notificationsCount > 0 ? String.valueOf(notificationsCount) : "0";
+    }
+
+    public String languageCodeLabel() {
+        return t("common.langCode");
     }
 }

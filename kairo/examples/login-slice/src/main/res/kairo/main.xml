@@ -10,6 +10,7 @@
           <TopBarTitle id="shellTopTitle" text="{currentTitle}" subtitle="{currentSubtitle}"/>
         </TopBarCenter>
         <TopBarTrailing class="topbar-trailing">
+          <TopBarAction id="btnLang" class="topbar-pill-btn" text="{languageCodeLabel}" onClick="toggleLanguage"/>
           <TopBarAction id="btnNotifications" class="topbar-pill-btn" text="{notificationsLabel}" onClick="openNotifications"/>
           <TopBarAction id="btnTopProfile" class="topbar-avatar-btn" text="AD" onClick="openProfile"/>
         </TopBarTrailing>
@@ -20,10 +21,10 @@
       <Slot id="mainSlot" name="content" class="main-slot"/>
 
       <NavBar id="appNavBar" class="navbar">
-        <NavItem id="navDash" class="nav-tab" route="dashboard" text="Início" selected="{currentRoute == 'dashboard'}"/>
-        <NavItem id="navTasks" class="nav-tab" route="tasks" text="Tarefas" selected="{currentRoute == 'tasks'}"/>
-        <NavItem id="navForm" class="nav-tab" route="form" text="Form" selected="{currentRoute == 'form'}"/>
-        <NavItem id="navProfile" class="nav-tab" route="profile" text="Perfil" selected="{currentRoute == 'profile'}"/>
+        <NavItem id="navDash" class="nav-tab" route="dashboard" text="{t('nav.home')}" selected="{currentRoute == 'dashboard'}"/>
+        <NavItem id="navTasks" class="nav-tab" route="tasks" text="{t('nav.tasks')}" selected="{currentRoute == 'tasks'}"/>
+        <NavItem id="navForm" class="nav-tab" route="form" text="{t('nav.form')}" selected="{currentRoute == 'form'}"/>
+        <NavItem id="navProfile" class="nav-tab" route="profile" text="{t('nav.profile')}" selected="{currentRoute == 'profile'}"/>
       </NavBar>
     </Column>
 
@@ -48,19 +49,19 @@
 
       <DrawerDivider/>
 
-      <DrawerSection class="drawer-section" title="Módulos">
-        <Text class="drawer-section-label" value="MÓDULOS"/>
-        <DrawerItem id="drawerItemDash" class="drawer-item" route="dashboard" text="Painel Geral" selected="{currentRoute == 'dashboard'}" onClick="openRouteFromDrawer('dashboard')"/>
-        <DrawerItem id="drawerItemTasks" class="drawer-item" route="tasks" text="Tarefas e Listas" selected="{currentRoute == 'tasks'}" onClick="openRouteFromDrawer('tasks')"/>
-        <DrawerItem id="drawerItemForm" class="drawer-item" route="form" text="Formulário &amp; Validação" selected="{currentRoute == 'form'}" onClick="openRouteFromDrawer('form')"/>
-        <DrawerItem id="drawerItemProfile" class="drawer-item" route="profile" text="Perfil e Definições" selected="{currentRoute == 'profile'}" onClick="openRouteFromDrawer('profile')"/>
+      <DrawerSection class="drawer-section" title="{t('drawer.modules')}">
+        <Text class="drawer-section-label" value="{t('drawer.modulesUpper')}"/>
+        <DrawerItem id="drawerItemDash" class="drawer-item" route="dashboard" text="{t('drawer.dashboard')}" selected="{currentRoute == 'dashboard'}" onClick="openRouteFromDrawer('dashboard')"/>
+        <DrawerItem id="drawerItemTasks" class="drawer-item" route="tasks" text="{t('drawer.tasks')}" selected="{currentRoute == 'tasks'}" onClick="openRouteFromDrawer('tasks')"/>
+        <DrawerItem id="drawerItemForm" class="drawer-item" route="form" text="{t('drawer.form')}" selected="{currentRoute == 'form'}" onClick="openRouteFromDrawer('form')"/>
+        <DrawerItem id="drawerItemProfile" class="drawer-item" route="profile" text="{t('drawer.profile')}" selected="{currentRoute == 'profile'}" onClick="openRouteFromDrawer('profile')"/>
       </DrawerSection>
 
       <Box class="drawer-spacer"/>
       <DrawerDivider/>
 
       <DrawerFooter class="drawer-footer">
-        <DrawerItem id="drawerLogout" class="drawer-logout-btn" text="Terminar Sessão" onClick="logout"/>
+        <DrawerItem id="drawerLogout" class="drawer-logout-btn" text="{t('common.logout')}" onClick="logout"/>
       </DrawerFooter>
     </Drawer>
 

@@ -4,7 +4,7 @@ import dev.kairo.annotations.UIState;
 import dev.kairo.runtime.KairoScreen;
 
 /**
- * Pure declarative KairoScreen for the Sign-In app using @UIState fields.
+ * Pure declarative KairoScreen for the Sign-In app using @UIState fields and shared KairoI18n.
  */
 public final class LoginView extends KairoScreen {
 
@@ -15,7 +15,10 @@ public final class LoginView extends KairoScreen {
     String password = "";
 
     @UIState
-    String message = "";
+    String messageCode = "";
+
+    @UIState
+    String messageArg = "";
 
     @UIState
     boolean loading = false;
@@ -23,18 +26,42 @@ public final class LoginView extends KairoScreen {
     @UIState
     boolean authenticated = false;
 
+    @Override
+    protected void onInitialize() {
+        LoginI18n.registerDefaults(i18n());
+    }
+
     public boolean canSubmit() {
         return !loading && !email.isBlank() && !password.isBlank();
     }
 
+    public String message() {
+        if (messageCode == null || messageCode.isEmpty()) {
+            return "";
+        }
+        return messageArg == null || messageArg.isEmpty()
+                ? t(messageCode)
+                : t(messageCode, messageArg);
+    }
+
+    public void toggleLanguage() {
+        i18n().setLanguage(i18n().isEnglish() ? "pt" : "en");
+    }
+
+    public String languageToggleLabel() {
+        return t("common.langToggle");
+    }
+
     public void onEmailChanged(String value) {
         email = value == null ? "" : value;
-        message = "";
+        messageCode = "";
+        messageArg = "";
     }
 
     public void onPasswordChanged(String value) {
         password = value == null ? "" : value;
-        message = "";
+        messageCode = "";
+        messageArg = "";
     }
 
     public void onSubmit() {
@@ -42,18 +69,21 @@ public final class LoginView extends KairoScreen {
         if (!trimmedEmail.contains("@")) {
             loading = false;
             authenticated = false;
-            message = "Introduza um email válido.";
+            messageCode = "login.errInvalidEmail";
+            messageArg = "";
             return;
         }
         if (password.length() < 6) {
             loading = false;
             authenticated = false;
-            message = "A palavra-passe precisa de pelo menos 6 caracteres.";
+            messageCode = "login.errShortPassword";
+            messageArg = "";
             return;
         }
         loading = true;
         authenticated = true;
-        message = "Sessão pronta para " + trimmedEmail;
+        messageCode = "login.sessionReady";
+        messageArg = trimmedEmail;
 
         try {
             navigate().replace("main");

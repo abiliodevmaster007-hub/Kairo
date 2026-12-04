@@ -4,24 +4,24 @@
       <Row class="tasks-input-row" align="center">
         <Input id="taskInput"
                class="field task-field"
-               placeholder="Nova tarefa com StableKey..."
+               placeholder="{t('tasks.inputPlaceholder')}"
                value="{taskInputText}"
                onChange="onTaskInputChanged"/>
-        <Button id="btnAddTask" class="btn-add-task" onClick="addTask">+ Adicionar</Button>
+        <Button id="btnAddTask" class="btn-add-task" onClick="addTask">{t('tasks.add')}</Button>
       </Row>
 
       <Row class="tasks-meta-row" align="center">
         <Text id="taskStatus" class="tasks-count-label" value="{statusText}"/>
-        <Button id="clearTasksBtn" class="btn-danger-ghost" onClick="clearAll">Limpar tudo</Button>
+        <Button id="clearTasksBtn" class="btn-danger-ghost" onClick="clearAll">{t('tasks.clearAll')}</Button>
       </Row>
 
-      <List id="tasksList" class="tasks-list" items="{tasks}" key="id" emptyMessage="Nenhuma tarefa registada">
+      <List id="tasksList" class="tasks-list" items="{tasks}" key="id" emptyMessage="{t('tasks.empty')}">
         <Item for="{tasks}" key="{item.id}">
           <Card class="task-card" elevation="1">
             <Row class="task-row" align="center">
               <Checkbox class="task-checkbox" checked="{item.done}" onChange="toggleTask(item.id)"/>
               <Text class="task-title" value="{item.title}"/>
-              <Button class="btn-task-delete" onClick="deleteTask(item.id)">Apagar</Button>
+              <Button class="btn-task-delete" onClick="deleteTask(item.id)">{t('tasks.delete')}</Button>
             </Row>
           </Card>
         </Item>

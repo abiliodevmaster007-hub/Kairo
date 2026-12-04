@@ -29,6 +29,7 @@ import dev.kairo.navigation.Router;
 import dev.kairo.navigation.Transition;
 import dev.kairo.renderer.api.RenderPatch;
 import dev.kairo.renderer.api.Renderer;
+import dev.kairo.resources.KairoI18n;
 import dev.kairo.resources.ResourceManager;
 import dev.kairo.runtime.introspection.ActionMetadata;
 import dev.kairo.runtime.introspection.ModelMetadata;
@@ -57,6 +58,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -187,6 +189,9 @@ public final class KairoRuntime {
     private final LifecycleScope lifecycleScope = new LifecycleScope();
     private final TwoWayLoopGuard twoWayGuard = new TwoWayLoopGuard();
     private final EventDispatcher eventDispatcher = new EventDispatcher();
+    private final KairoI18n i18n = new KairoI18n();
+    private final State<Long> i18nPulse = State.of(0L);
+    private final Runnable i18nListener = this::onLocaleChanged;
 
     private static final class IdentityEntry {
         final KairoId id;
@@ -257,6 +262,7 @@ public final class KairoRuntime {
         this.renderer = Objects.requireNonNull(renderer, "renderer cannot be null");
         this.navigation = Objects.requireNonNull(navigation, "navigation cannot be null");
         this.navigationSubscription = this.navigation.addNavigationListener(this::handleNavigationEvent);
+        this.i18n.addLocaleListener(this.i18nListener);
     }
 
     public NavigationController navigation() {
@@ -265,6 +271,28 @@ public final class KairoRuntime {
 
     public Router router() {
         return navigation.router();
+    }
+
+    public KairoI18n i18n() {
+        return i18n;
+    }
+
+    public void setLanguage(String language) {
+        if (runtimeState == RuntimeState.DISPOSED) {
+            throw new IllegalStateException("Cannot set language on a destroyed KairoRuntime");
+        }
+        i18n.setLanguage(language);
+    }
+
+    public void setLocale(Locale locale) {
+        if (runtimeState == RuntimeState.DISPOSED) {
+            throw new IllegalStateException("Cannot set locale on a destroyed KairoRuntime");
+        }
+        i18n.setLocale(locale);
+    }
+
+    public Locale locale() {
+        return i18n.getLocale();
     }
 
     public void setResourceManager(ResourceManager resourceManager) {
@@ -478,6 +506,7 @@ public final class KairoRuntime {
             this.defaultNavigationStylesheet = stylesheet;
         }
         if (model instanceof KairoView<?> kv) {
+            kv.attachI18n(this.i18n);
             if (!mountingFromNavigation) {
                 kv.attachNavigationContext(navigation, NavigationArgs.empty());
             }
@@ -830,6 +859,7 @@ public final class KairoRuntime {
             navigationSubscription.dispose();
             navigationSubscription = null;
         }
+        this.i18n.removeLocaleListener(this.i18nListener);
         unmount();
         navigation.dispose();
         registeredViews.clear();
@@ -882,6 +912,7 @@ public final class KairoRuntime {
         Object targetModel = instantiateTargetModel(doc, viewPath);
 
         if (targetModel instanceof KairoView<?> kv) {
+            kv.attachI18n(this.i18n);
             kv.attachNavigationContext(navigation, entry.args());
             kv.ensureInitialized();
             kv.notifyOnEnter(entry.args());
@@ -971,6 +1002,7 @@ public final class KairoRuntime {
         CssStylesheet shellSheet = resolveEffectiveStylesheet(shellDoc, shellSource, shellViewPath);
         Object shellModel = instantiateTargetModel(shellDoc, shellViewPath);
         if (shellModel instanceof KairoView<?> shellKv) {
+            shellKv.attachI18n(this.i18n);
             shellKv.attachNavigationContext(navigation, entry.args());
             shellKv.ensureInitialized();
             shellKv.notifyOnEnter(entry.args());
@@ -1387,7 +1419,7 @@ public final class KairoRuntime {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        return new ActionBinding(raw, ExpressionEvaluator.EvaluationScope.forModel(model, this::lookupUiStateToken));
+        return new ActionBinding(raw, ExpressionEvaluator.EvaluationScope.forModel(model, this::lookupUiStateToken, i18n, i18nPulse));
     }
 
     private void invokeActionBinding(ActionBinding binding, Object eventPayload) {
@@ -1505,10 +1537,25 @@ public final class KairoRuntime {
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 
         lifecycleScope.ownForMount(runtimeUiStatePulse.subscribeAny(this::onUiStateSyncPulse));
+        lifecycleScope.ownForMount(i18nPulse.subscribeAny(() -> onSourceMutated(i18nPulse)));
 
         subscribeTargetModel(model, modelMetadata, seen, null);
         for (SlotFragmentMount slotMount : activeSlotFragments.values()) {
             subscribeTargetModel(slotMount.model(), slotMount.modelMetadata(), seen, slotDisposables);
+        }
+    }
+
+    private void onLocaleChanged() {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            return;
+        }
+        bindingCache.clear();
+        if (lifecycleScope.isMounted()
+                && (runtimeState == RuntimeState.MOUNTED || runtimeState == RuntimeState.RECONCILING)) {
+            State.transaction(() -> {
+                i18nPulse.set(i18nPulse.peek() + 1L);
+                onSourceMutated(i18nPulse);
+            });
         }
     }
 
@@ -1718,7 +1765,7 @@ public final class KairoRuntime {
         }
 
         ExpressionEvaluator.EvaluationScope rootScope =
-                ExpressionEvaluator.EvaluationScope.forModel(model, this::lookupUiStateToken);
+                ExpressionEvaluator.EvaluationScope.forModel(model, this::lookupUiStateToken, i18n, i18nPulse);
         Map<String, ActionBinding> emptyRedirects = Map.of();
 
         VirtualNode built;
@@ -2047,7 +2094,7 @@ public final class KairoRuntime {
             String fragmentNamespace = idNamespace + "slot:" + slotName + ":" + routeKey + "::";
             String fragmentPathKey = pathKey + "/slot:" + slotName + ":" + routeKey;
             ExpressionEvaluator.EvaluationScope fragmentScope =
-                    ExpressionEvaluator.EvaluationScope.forModel(slotMount.model(), this::lookupUiStateToken);
+                    ExpressionEvaluator.EvaluationScope.forModel(slotMount.model(), this::lookupUiStateToken, i18n, i18nPulse);
             CssStylesheet fragmentSheet = slotMount.stylesheet() != null ? slotMount.stylesheet() : activeStylesheet;
             VirtualNode fragmentNode = buildNode(
                     slotMount.document().root(),

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Code,
-  Eye,
   FileText,
   Home,
   Layers,
@@ -15,9 +14,7 @@ import {
   Menu,
   Moon,
   Plus,
-  Search,
   Send,
-  Settings,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -28,14 +25,23 @@ import {
 import { KairoMark } from './KairoMark';
 
 type RouteName = 'login' | 'dashboard' | 'tasks' | 'form' | 'profile';
+type Lang = 'pt' | 'en';
 
 interface Task {
   id: string;
+  titleKey?: 'default1' | 'default2' | 'default3' | 'default4';
   title: string;
   done: boolean;
 }
 
-export function CompleteAppPreviewSection() {
+type LoginFeedbackCode = '' | 'invalidEmail' | 'invalidPassword';
+type FormStatusCode = '' | 'errName' | 'errTerms' | 'submitted' | 'fabQuick';
+
+interface CompleteAppPreviewSectionProps {
+  lang?: Lang;
+}
+
+export function CompleteAppPreviewSection({ lang }: CompleteAppPreviewSectionProps) {
   const [currentRoute, setCurrentRoute] = useState<RouteName>('login');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeCodeTab, setActiveCodeTab] = useState<'routes' | 'shell' | 'dashboard' | 'tasks' | 'form' | 'profile' | 'css' | 'activity'>('routes');
@@ -45,47 +51,131 @@ export function CompleteAppPreviewSection() {
   const [loginPassword, setLoginPassword] = useState('master123');
   const [rememberMe, setRememberMe] = useState(true);
   const [appDarkMode, setAppDarkMode] = useState(true);
-  const [appLang, setAppLang] = useState<'pt' | 'en'>('pt');
-  const [loginEnv, setLoginEnv] = useState('Produção');
-  const [loginFeedback, setLoginFeedback] = useState('');
+  const [appLang, setAppLang] = useState<Lang>(lang ?? 'pt');
+  const [loginEnv, setLoginEnv] = useState<'prod' | 'staging' | 'local'>('prod');
+  const [loginFeedbackCode, setLoginFeedbackCode] = useState<LoginFeedbackCode>('');
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+
+  useEffect(() => {
+    if (lang) {
+      setAppLang(lang);
+    }
+  }, [lang]);
+
+  // Tasks state
+  const [newTaskInput, setNewTaskInput] = useState('');
+  const [tasks, setTasks] = useState<Task[]>([
+    { id: '1', titleKey: 'default1', title: '', done: true },
+    { id: '2', titleKey: 'default2', title: '', done: true },
+    { id: '3', titleKey: 'default3', title: '', done: false },
+    { id: '4', titleKey: 'default4', title: '', done: false },
+  ]);
+
+  // Form state
+  const [formName, setFormName] = useState('Abílio DevMaster');
+  const [formEmail, setFormEmail] = useState('abilio@kairo.dev');
+  const [formCategory, setFormCategory] = useState('Arquitetura');
+  const [formBio, setFormBio] = useState('Engenheiro focado em UI declarativa de alta performance para Android e JVM.');
+  const [formNotifications, setFormNotifications] = useState(true);
+  const [formTerms, setFormTerms] = useState(true);
+  const [formStatusCode, setFormStatusCode] = useState<FormStatusCode>('');
+  const [submittedSnapshot, setSubmittedSnapshot] = useState<{ name: string; category: string }>({
+    name: 'Abílio DevMaster',
+    category: 'Arquitetura',
+  });
+
+  // Profile state
+  const [profileTelemetry, setProfileTelemetry] = useState(true);
+  const [notifCount, setNotifCount] = useState(3);
 
   const appT = {
     pt: {
+      sectionBadge: 'App Completa Multi-Ecrãs · examples/login-slice',
+      sectionHeading: 'Kairo Test Suite: Uma aplicação completa usando os 47 componentes.',
+      sectionDescPrefix: 'Criada a partir da fatia de login, com navegação declarativa',
+      sectionDescMid1: 'barras contextuais',
+      sectionDescMid2: 'ação flutuante',
+      sectionDescSuffix: 'formulário com validação e lista reativa com',
+      deviceHint: 'Interaja diretamente: clique nos ecrãs, abra a gaveta lateral, adicione tarefas e envie formulários.',
+      inspectorTitle: 'Arquitetura Declarativa & XML dos 47 Widgets',
+      validatedBadge: 'Validado pelo SemanticIRValidator',
+      decoupledNavTitle: 'Navegação Desacoplada',
+      decoupledNavDesc: 'Transições fade e slide orquestradas pelo Router sem dependências visuais no código Java.',
+      reconcileTitle: 'Reconciliação e StableKey',
+      reconcileDesc: 'O componente <List> sincroniza adições e remoções emitindo apenas mutações pontuais para a camada Android.',
       suiteTitle: 'Kairo Suite',
       suiteSub: 'Ambiente de Teste Multi-Ecrãs',
       emailLabel: 'Email Corporativo',
+      emailPlaceholder: 'utilizador@kairo.dev',
       passLabel: 'Palavra-passe',
       remember: 'Lembrar sessão',
+      darkLabel: 'Escuro',
+      lightLabel: 'Claro',
       envLabel: 'Ambiente de Execução',
+      envProd: 'Produção (Live NDK)',
+      envStaging: 'Homologação (FakeRenderer)',
+      envLocal: 'Localhost (Android ART)',
       syncLabel: 'Sincronização do Grafo',
       loginBtn: 'Entrar no Sistema',
       loggingIn: 'A autenticar na JVM...',
+      frameworkFooter: 'Kairo Framework v0.1 · 47 Widgets Registados',
+      invalidEmail: 'Introduza um email válido.',
+      invalidPassword: 'A palavra-passe precisa de pelo menos 6 caracteres.',
+      openDrawerAria: 'Abrir gaveta',
+      backAria: 'Voltar',
       dashTitle: 'Painel Geral',
       dashSub: 'Visão Executiva',
       tasksTitle: 'Tarefas & List Diff',
+      tasksSub: (count: number) => `${count} itens com StableKey`,
       formTitle: 'Formulário & Validação',
+      formSub: 'Campos tipados',
       profileTitle: 'Perfil de Utilizador',
+      profileSub: 'Sessão Ativa',
+      modulesHeader: 'Módulos',
+      drawerTasks: 'Tarefas e Listas',
+      drawerProfile: 'Perfil e Definições',
       activeGraph: 'Grafo de Cena Ativo',
       activeGraphDesc: '47 widgets sincronizados via IR sem reconciliações desnecessárias.',
       totalWidgets: 'Total Widgets',
+      activeWidgets: '47 Ativos',
       pendingTasks: 'Tarefas Pendentes',
+      ofLabel: 'de',
       quickActions: 'Ações Rápidas',
       viewTasks: 'Ver Tarefas',
+      listDiffSub: 'List diff O(N)',
       formAction: 'Formulário',
+      validatedFieldsSub: 'Campos validados',
       compliance: 'Conformidade Arquitetural',
       neutral100: '100% Neutro',
+      complianceDescPre: 'Zero dependências de',
+      complianceDescPost: 'ou UI nos 47 módulos do core.',
       newTaskPlaceholder: 'Nova tarefa com StableKey...',
       addBtn: 'Adicionar',
+      itemsLabel: 'Itens',
       clearAll: 'Limpar tudo',
       noTasks: 'Nenhuma tarefa registada. Use o botão abaixo para criar.',
+      deleteTaskAria: 'Apagar tarefa',
+      default1: 'Validar arquitetura neutra (Zero platform imports)',
+      default2: 'Testar TopBar, Drawer, NavBar e FAB em runtime',
+      default3: 'Verificar reconciliação de List com StableKey',
+      default4: 'Empacotar APK Android via Kairo CLI',
       fullName: 'Nome Completo',
       contactEmail: 'Email de Contacto',
       specArea: 'Área de Especialização',
+      catArch: 'Arquitetura de Software',
+      catBackend: 'Backend & Grafo Reativo',
+      catFrontend: 'Frontend & SceneGraph',
+      catMobile: 'Mobile NDK & Android',
       bioNotes: 'Biografia / Notas',
       notificationsAlerts: 'Alertas por Notificação',
       acceptTerms: 'Aceito os termos de conformidade',
       submitForm: 'Submeter Formulário',
+      errName: 'Por favor indique o seu nome completo.',
+      errTerms: 'É necessário aceitar os termos de conformidade.',
+      formSubmitted: (name: string, category: string) => `Registo submetido com sucesso para ${name} (${category})!`,
+      fabQuick: 'Ação rápida de validação acionada.',
+      roleTitle: 'Engenheiro de Software',
+      verifiedSession: 'Sessão Verificada',
       inMemoryDiag: 'Diagnóstico em Memória',
       interfaceLang: 'Idioma da Interface',
       logout: 'Terminar Sessão',
@@ -95,40 +185,92 @@ export function CompleteAppPreviewSection() {
       profileTab: 'Perfil',
     },
     en: {
+      sectionBadge: 'Complete Multi-Screen App · examples/login-slice',
+      sectionHeading: 'Kairo Test Suite: A complete app powered by all 47 widgets.',
+      sectionDescPrefix: 'Built from the login slice, with declarative routing',
+      sectionDescMid1: 'contextual chrome',
+      sectionDescMid2: 'floating action',
+      sectionDescSuffix: 'validated forms, and reactive lists with',
+      deviceHint: 'Interact directly: tap tabs, open the side drawer, add tasks, and submit forms.',
+      inspectorTitle: 'Declarative Architecture & 47-Widget XML',
+      validatedBadge: 'Validated by SemanticIRValidator',
+      decoupledNavTitle: 'Decoupled Navigation',
+      decoupledNavDesc: 'Fade and slide transitions orchestrated by Router without UI toolkit dependencies in Java.',
+      reconcileTitle: 'Reconciliation & StableKey',
+      reconcileDesc: 'The <List> component syncs insertions and removals by emitting minimal targeted patches to Android.',
       suiteTitle: 'Kairo Suite',
       suiteSub: 'Multi-Screen Test Environment',
       emailLabel: 'Corporate Email',
+      emailPlaceholder: 'user@kairo.dev',
       passLabel: 'Password',
       remember: 'Remember session',
+      darkLabel: 'Dark',
+      lightLabel: 'Light',
       envLabel: 'Execution Environment',
+      envProd: 'Production (Live NDK)',
+      envStaging: 'Staging (FakeRenderer)',
+      envLocal: 'Localhost (Android ART)',
       syncLabel: 'Graph Synchronization',
       loginBtn: 'Sign In to System',
       loggingIn: 'Authenticating on JVM...',
+      frameworkFooter: 'Kairo Framework v0.1 · 47 Registered Widgets',
+      invalidEmail: 'Enter a valid email.',
+      invalidPassword: 'Password requires at least 6 characters.',
+      openDrawerAria: 'Open drawer',
+      backAria: 'Back',
       dashTitle: 'Dashboard',
       dashSub: 'Executive Overview',
       tasksTitle: 'Tasks & List Diff',
+      tasksSub: (count: number) => `${count} items with StableKey`,
       formTitle: 'Form & Validation',
+      formSub: 'Typed fields',
       profileTitle: 'User Profile',
+      profileSub: 'Active Session',
+      modulesHeader: 'Modules',
+      drawerTasks: 'Tasks & Lists',
+      drawerProfile: 'Profile & Settings',
       activeGraph: 'Active Scene Graph',
       activeGraphDesc: '47 widgets synchronized via IR without unnecessary reconciliations.',
       totalWidgets: 'Total Widgets',
+      activeWidgets: '47 Active',
       pendingTasks: 'Pending Tasks',
+      ofLabel: 'of',
       quickActions: 'Quick Actions',
       viewTasks: 'View Tasks',
+      listDiffSub: 'List diff O(N)',
       formAction: 'Form',
+      validatedFieldsSub: 'Validated fields',
       compliance: 'Architectural Compliance',
       neutral100: '100% Neutral',
+      complianceDescPre: 'Zero dependencies on',
+      complianceDescPost: 'or UI toolkits across all 47 core modules.',
       newTaskPlaceholder: 'New task with StableKey...',
       addBtn: 'Add',
+      itemsLabel: 'Items',
       clearAll: 'Clear all',
-      noTasks: 'No tasks registered. Use the button below to create one.',
+      noTasks: 'No tasks recorded. Use the button below to create one.',
+      deleteTaskAria: 'Delete task',
+      default1: 'Validate neutral architecture (Zero platform imports)',
+      default2: 'Test TopBar, Drawer, NavBar and FAB at runtime',
+      default3: 'Verify List reconciliation with StableKey',
+      default4: 'Package Android APK via Kairo CLI',
       fullName: 'Full Name',
       contactEmail: 'Contact Email',
       specArea: 'Specialization Area',
+      catArch: 'Software Architecture',
+      catBackend: 'Backend & Reactive Graph',
+      catFrontend: 'Frontend & SceneGraph',
+      catMobile: 'Mobile NDK & Android',
       bioNotes: 'Bio / Notes',
       notificationsAlerts: 'Notification Alerts',
       acceptTerms: 'I accept the compliance terms',
       submitForm: 'Submit Form',
+      errName: 'Please enter your full name.',
+      errTerms: 'You must accept the compliance terms.',
+      formSubmitted: (name: string, category: string) => `Registration submitted successfully for ${name} (${category})!`,
+      fabQuick: 'Quick validation action triggered.',
+      roleTitle: 'Software Engineer',
+      verifiedSession: 'Verified Session',
       inMemoryDiag: 'In-Memory Diagnostics',
       interfaceLang: 'Interface Language',
       logout: 'Sign Out',
@@ -139,42 +281,42 @@ export function CompleteAppPreviewSection() {
     },
   }[appLang];
 
-  // Tasks state
-  const [newTaskInput, setNewTaskInput] = useState('');
-  const [tasks, setTasks] = useState<Task[]>([
-    { id: '1', title: 'Validar arquitetura neutra (Zero platform imports)', done: true },
-    { id: '2', title: 'Testar TopBar, Drawer, NavBar e FAB em runtime', done: true },
-    { id: '3', title: 'Verificar reconciliação de List com StableKey', done: false },
-    { id: '4', title: 'Empacotar APK Android via Kairo CLI', done: false },
-  ]);
+  const resolveLoginFeedback = () => {
+    if (loginFeedbackCode === 'invalidEmail') return appT.invalidEmail;
+    if (loginFeedbackCode === 'invalidPassword') return appT.invalidPassword;
+    return '';
+  };
 
-  // Form state
-  const [formName, setFormName] = useState('Abílio DevMaster');
-  const [formEmail, setFormEmail] = useState('abilio@kairo.dev');
-  const [formCategory, setFormCategory] = useState('Arquitetura');
-  const [formBio, setFormBio] = useState('Engenheiro focado em UI declarativa de alta performance para Android e JVM.');
-  const [formNotifications, setFormNotifications] = useState(true);
-  const [formTerms, setFormTerms] = useState(true);
-  const [formStatus, setFormStatus] = useState<string | null>(null);
+  const resolveFormStatus = () => {
+    if (formStatusCode === 'errName') return appT.errName;
+    if (formStatusCode === 'errTerms') return appT.errTerms;
+    if (formStatusCode === 'fabQuick') return appT.fabQuick;
+    if (formStatusCode === 'submitted') {
+      return appT.formSubmitted(submittedSnapshot.name, submittedSnapshot.category);
+    }
+    return '';
+  };
 
-  // Profile state
-  const [profileLang, setProfileLang] = useState('Português');
-  const [profileTelemetry, setProfileTelemetry] = useState(true);
-  const [notifCount, setNotifCount] = useState(3);
+  const resolveTaskTitle = (task: Task) => {
+    if (task.titleKey) {
+      return appT[task.titleKey];
+    }
+    return task.title;
+  };
 
   const handleLoginSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!loginEmail.includes('@')) {
-      setLoginFeedback('Introduza um email válido.');
+      setLoginFeedbackCode('invalidEmail');
       return;
     }
     if (loginPassword.length < 6) {
-      setLoginFeedback('A palavra-passe precisa de pelo menos 6 caracteres.');
+      setLoginFeedbackCode('invalidPassword');
       return;
     }
 
     setIsAuthenticating(true);
-    setLoginFeedback('');
+    setLoginFeedbackCode('');
     setTimeout(() => {
       setIsAuthenticating(false);
       setCurrentRoute('dashboard');
@@ -184,7 +326,7 @@ export function CompleteAppPreviewSection() {
   const handleLogout = () => {
     setDrawerOpen(false);
     setCurrentRoute('login');
-    setLoginFeedback('');
+    setLoginFeedbackCode('');
   };
 
   const handleAddTask = () => {
@@ -215,14 +357,15 @@ export function CompleteAppPreviewSection() {
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) {
-      setFormStatus('Por favor indique o seu nome completo.');
+      setFormStatusCode('errName');
       return;
     }
     if (!formTerms) {
-      setFormStatus('É necessário aceitar os termos de conformidade.');
+      setFormStatusCode('errTerms');
       return;
     }
-    setFormStatus(`Registo submetido com sucesso para ${formName} (${formCategory})!`);
+    setSubmittedSnapshot({ name: formName, category: formCategory });
+    setFormStatusCode('submitted');
   };
 
   const codeSnippets: Record<string, { label: string; file: string; code: string }> = {
@@ -254,6 +397,7 @@ export function CompleteAppPreviewSection() {
           <TopBarTitle id="shellTopTitle" text="{currentTitle}" subtitle="{currentSubtitle}"/>
         </TopBarCenter>
         <TopBarTrailing class="topbar-trailing">
+          <TopBarAction id="btnLang" class="topbar-pill-btn" text="{languageCodeLabel}" onClick="toggleLanguage"/>
           <TopBarAction id="btnNotifications" class="topbar-pill-btn" text="{notificationsLabel}" onClick="openNotifications"/>
           <TopBarAction id="btnTopProfile" class="topbar-avatar-btn" text="AD" onClick="openProfile"/>
         </TopBarTrailing>
@@ -262,37 +406,22 @@ export function CompleteAppPreviewSection() {
       <Slot id="mainSlot" name="content" class="main-slot"/>
 
       <NavBar id="appNavBar" class="navbar">
-        <NavItem id="navDash" class="nav-tab" route="dashboard" text="Início" selected="{currentRoute == 'dashboard'}"/>
-        <NavItem id="navTasks" class="nav-tab" route="tasks" text="Tarefas" selected="{currentRoute == 'tasks'}"/>
-        <NavItem id="navForm" class="nav-tab" route="form" text="Form" selected="{currentRoute == 'form'}"/>
-        <NavItem id="navProfile" class="nav-tab" route="profile" text="Perfil" selected="{currentRoute == 'profile'}"/>
+        <NavItem id="navDash" class="nav-tab" route="dashboard" text="{t('nav.home')}" selected="{currentRoute == 'dashboard'}"/>
+        <NavItem id="navTasks" class="nav-tab" route="tasks" text="{t('nav.tasks')}" selected="{currentRoute == 'tasks'}"/>
+        <NavItem id="navForm" class="nav-tab" route="form" text="{t('nav.form')}" selected="{currentRoute == 'form'}"/>
+        <NavItem id="navProfile" class="nav-tab" route="profile" text="{t('nav.profile')}" selected="{currentRoute == 'profile'}"/>
       </NavBar>
     </Column>
 
     <Box id="drawerBackdrop" class="drawer-backdrop" if="{drawerOpen}" onClick="closeDrawer"/>
     <Drawer id="appDrawer" class="drawer" if="{drawerOpen}" open="{drawerOpen}">
-      <DrawerHeader class="drawer-header">
-        <Row class="drawer-header-row" align="center" gap="10">
-          <Box class="avatar-circle-md"><Text class="avatar-initials" value="AD"/></Box>
-          <Column class="drawer-user-col" gap="2">
-            <Row align="center" gap="6">
-              <Text id="drawerUser" class="drawer-title" value="Abílio Master"/>
-              <DrawerBadge class="badge-pro" value="PRO"/>
-            </Row>
-            <Text class="drawer-email" value="abilio@kairo.dev"/>
-          </Column>
-        </Row>
-      </DrawerHeader>
-      <DrawerDivider/>
-      <DrawerSection class="drawer-section" title="Módulos">
-        <DrawerItem route="dashboard" class="drawer-item" text="Painel Geral" selected="{currentRoute == 'dashboard'}" onClick="openRouteFromDrawer('dashboard')"/>
-        <DrawerItem route="tasks" class="drawer-item" text="Tarefas e Listas" selected="{currentRoute == 'tasks'}" onClick="openRouteFromDrawer('tasks')"/>
-        <DrawerItem route="form" class="drawer-item" text="Formulário &amp; Validação" selected="{currentRoute == 'form'}" onClick="openRouteFromDrawer('form')"/>
-        <DrawerItem route="profile" class="drawer-item" text="Perfil e Definições" selected="{currentRoute == 'profile'}" onClick="openRouteFromDrawer('profile')"/>
+      <DrawerSection class="drawer-section" title="{t('drawer.modules')}">
+        <DrawerItem route="dashboard" class="drawer-item" text="{t('drawer.dashboard')}" onClick="openRouteFromDrawer('dashboard')"/>
+        <DrawerItem route="tasks" class="drawer-item" text="{t('drawer.tasks')}" onClick="openRouteFromDrawer('tasks')"/>
+        <DrawerItem route="form" class="drawer-item" text="{t('drawer.form')}" onClick="openRouteFromDrawer('form')"/>
+        <DrawerItem route="profile" class="drawer-item" text="{t('drawer.profile')}" onClick="openRouteFromDrawer('profile')"/>
       </DrawerSection>
-      <Box class="drawer-spacer"/>
-      <DrawerDivider/>
-      <DrawerFooter class="drawer-footer"><DrawerItem class="drawer-logout-btn" text="Terminar Sessão" onClick="logout"/></DrawerFooter>
+      <DrawerFooter class="drawer-footer"><DrawerItem class="drawer-logout-btn" text="{t('common.logout')}" onClick="logout"/></DrawerFooter>
     </Drawer>
 
     <FloatActionButton id="shellFab" class="shell-fab" text="+" onClick="onFabClick" position="bottom-end"/>
@@ -306,30 +435,30 @@ export function CompleteAppPreviewSection() {
   <Scroll class="fragment-scroll">
     <Column class="fragment-body">
       <Card id="dashBannerCard" class="banner-card" elevation="1">
-        <Text class="banner-heading" value="Grafo de Cena Ativo"/>
+        <Text class="banner-heading" value="{t('dash.bannerHeading')}"/>
         <Text id="dashBannerText" class="banner-body" value="{bannerText}"/>
         <Button id="btnDashPing" class="btn-subtle-indigo" onClick="triggerPing">{pingButtonText}</Button>
       </Card>
       <Row class="stats-row">
         <Card id="cardStats1" class="stat-card" elevation="1">
-          <Text class="stat-label" value="Total Widgets"/>
+          <Text class="stat-label" value="{t('dash.totalWidgets')}"/>
           <Text id="widgetCountText" class="stat-value" value="{widgetSummary}"/>
           <Progress class="progress-emerald" value="1.0" max="1.0" indeterminate="false"/>
         </Card>
         <Card id="cardStats2" class="stat-card" elevation="1">
-          <Text class="stat-label" value="Plataforma"/>
-          <Text class="stat-value-indigo" value="Android + C++"/>
+          <Text class="stat-label" value="{t('dash.platform')}"/>
+          <Text class="stat-value-indigo" value="{t('dash.platformValue')}"/>
           <Progress class="progress-indigo" value="0.95" max="1.0" indeterminate="false"/>
         </Card>
       </Row>
       <Row class="quick-row">
         <Card id="quickTasksCard" class="quick-card" elevation="1" onClick="goToTasks">
-          <Text class="quick-title-indigo" value="Ver Tarefas"/>
-          <Text class="quick-sub" value="List diff O(N)"/>
+          <Text class="quick-title-indigo" value="{t('dash.viewTasks')}"/>
+          <Text class="quick-sub" value="{t('dash.viewTasksSub')}"/>
         </Card>
         <Card id="quickFormCard" class="quick-card" elevation="1" onClick="goToForm">
-          <Text class="quick-title-purple" value="Formulário"/>
-          <Text class="quick-sub" value="Campos validados"/>
+          <Text class="quick-title-purple" value="{t('dash.formTitle')}"/>
+          <Text class="quick-sub" value="{t('dash.formSub')}"/>
         </Card>
       </Row>
     </Column>
@@ -343,21 +472,21 @@ export function CompleteAppPreviewSection() {
   <Scroll class="fragment-scroll">
     <Column class="fragment-body">
       <Row class="tasks-input-row" align="center">
-        <Input id="taskInput" class="field task-field" placeholder="Nova tarefa com StableKey..."
+        <Input id="taskInput" class="field task-field" placeholder="{t('tasks.inputPlaceholder')}"
                value="{taskInputText}" onChange="onTaskInputChanged"/>
-        <Button id="btnAddTask" class="btn-add-task" onClick="addTask">+ Adicionar</Button>
+        <Button id="btnAddTask" class="btn-add-task" onClick="addTask">{t('tasks.add')}</Button>
       </Row>
       <Row class="tasks-meta-row" align="center">
         <Text id="taskStatus" class="tasks-count-label" value="{statusText}"/>
-        <Button id="clearTasksBtn" class="btn-danger-ghost" onClick="clearAll">Limpar tudo</Button>
+        <Button id="clearTasksBtn" class="btn-danger-ghost" onClick="clearAll">{t('tasks.clearAll')}</Button>
       </Row>
-      <List id="tasksList" class="tasks-list" items="{tasks}" key="id" emptyMessage="Nenhuma tarefa registada">
+      <List id="tasksList" class="tasks-list" items="{tasks}" key="id" emptyMessage="{t('tasks.empty')}">
         <Item for="{tasks}" key="{item.id}">
           <Card class="task-card" elevation="1">
             <Row class="task-row" align="center">
               <Checkbox checked="{item.done}" onChange="toggleTask(item.id)"/>
               <Text class="task-title" value="{item.title}"/>
-              <Button class="btn-task-delete" onClick="deleteTask(item.id)">Apagar</Button>
+              <Button class="btn-task-delete" onClick="deleteTask(item.id)">{t('tasks.delete')}</Button>
             </Row>
           </Card>
         </Item>
@@ -374,26 +503,26 @@ export function CompleteAppPreviewSection() {
     <Column class="fragment-body">
       <Card class="form-card" elevation="1">
         <Form id="registerForm" class="form-container" validateOn="submit">
-          <FormField name="fullName" label="Nome Completo">
+          <FormField name="fullName" label="{t('form.fullName')}">
             <Column class="field-group">
-              <Text class="field-label" value="Nome Completo"/>
+              <Text class="field-label" value="{t('form.fullName')}"/>
               <Input id="formName" class="field" value="{fullName}" onChange="onNameChanged"/>
             </Column>
           </FormField>
-          <FormField name="category" label="Área de Especialização">
+          <FormField name="category" label="{t('form.category')}">
             <Column class="field-group">
-              <Text class="field-label" value="Área de Especialização"/>
+              <Text class="field-label" value="{t('form.category')}"/>
               <Select id="formCategory" options="Arquitetura,Backend,Frontend,Mobile"
                       value="{category}" onChange="onCategoryChanged"/>
             </Column>
           </FormField>
-          <FormField name="bio" label="Biografia">
+          <FormField name="bio" label="{t('form.bio')}">
             <Column class="field-group">
-              <Text class="field-label" value="Biografia / Notas"/>
+              <Text class="field-label" value="{t('form.bio')}"/>
               <TextArea id="formBio" class="field-textarea" rows="3" value="{bio}" onChange="onBioChanged"/>
             </Column>
           </FormField>
-          <Button id="btnSubmitForm" class="primary-btn" onClick="submitForm">Submeter Formulário</Button>
+          <Button id="btnSubmitForm" class="primary-btn" onClick="submitForm">{t('form.submit')}</Button>
         </Form>
       </Card>
     </Column>
@@ -412,13 +541,16 @@ export function CompleteAppPreviewSection() {
           <Column class="profile-info-col" gap="3">
             <Text id="profUserName" class="profile-name" value="{userName}"/>
             <Text id="profUserRole" class="subtitle" value="{userRole}"/>
-            <Row align="center"><DrawerBadge class="badge-verified" value="Sessão Verificada"/></Row>
+            <Row align="center"><DrawerBadge class="badge-verified" value="{t('profile.verified')}"/></Row>
           </Column>
         </Row>
         <Divider orientation="horizontal"/>
-        <Switch id="profTelemetry" label="Diagnóstico em Memória" checked="{telemetryEnabled}" onChange="onTelemetryChanged"/>
-        <Select id="profLang" options="Português,English,Español" value="{selectedLanguage}" onChange="onLanguageChanged"/>
-        <Button id="btnLogout" class="btn-danger-outline" onClick="logout">Terminar Sessão</Button>
+        <Switch id="profTelemetry" label="{t('profile.telemetry')}" checked="{telemetryEnabled}" onChange="onTelemetryChanged"/>
+        <Column class="field-group">
+          <Text class="field-label" value="{t('profile.languageLabel')}"/>
+          <Select id="profLang" options="Português,English" value="{selectedLanguage}" onChange="onLanguageChanged"/>
+        </Column>
+        <Button id="btnLogout" class="btn-danger-outline" onClick="logout">{t('common.logout')}</Button>
       </Card>
     </Column>
   </Scroll>
@@ -460,6 +592,9 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
     },
   };
 
+  const feedbackText = resolveLoginFeedback();
+  const formStatusText = resolveFormStatus();
+
   return (
     <section className="py-16 lg:py-24 border-b border-zinc-200 dark:border-zinc-800">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -467,15 +602,18 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
         <div className="max-w-3xl mb-12">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-[#4F46E5] dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 mb-4">
             <Smartphone className="w-3.5 h-3.5" />
-            <span>App Completa Multi-Ecrãs · examples/login-slice</span>
+            <span>{appT.sectionBadge}</span>
           </div>
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 text-balance">
-            Kairo Test Suite: Uma aplicação completa usando os 47 componentes.
+            {appT.sectionHeading}
           </h2>
           <p className="mt-3 text-base sm:text-lg text-zinc-600 dark:text-zinc-400 leading-relaxed text-balance">
-            Criada a partir da fatia de login, com navegação declarativa (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;Routes&gt;</code>),
-            barras contextuais (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;TopBar&gt;</code>, <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;NavBar&gt;</code>, <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;Drawer&gt;</code>),
-            ação flutuante (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;FloatActionButton&gt;</code>), formulário com validação e lista reativa com <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">StableKey</code>.
+            {appT.sectionDescPrefix} (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;Routes&gt;</code>),{' '}
+            {appT.sectionDescMid1} (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;TopBar&gt;</code>,{' '}
+            <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;NavBar&gt;</code>,{' '}
+            <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;Drawer&gt;</code>),{' '}
+            {appT.sectionDescMid2} (<code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">&lt;FloatActionButton&gt;</code>),{' '}
+            {appT.sectionDescSuffix} <code className="text-sm font-mono text-zinc-900 dark:text-zinc-200">StableKey</code>.
           </p>
         </div>
 
@@ -532,7 +670,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                             type="email"
                             value={loginEmail}
                             onChange={(e) => setLoginEmail(e.target.value)}
-                            placeholder="utilizador@kairo.dev"
+                            placeholder={appT.emailPlaceholder}
                             className="w-full h-10 px-3 rounded-lg bg-[#18181F] border border-zinc-700/80 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
                           />
                         </div>
@@ -563,10 +701,10 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           <button
                             type="button"
                             onClick={() => setAppDarkMode(!appDarkMode)}
-                            className="flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200"
+                            className="flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                           >
                             {appDarkMode ? <Moon className="w-3.5 h-3.5 text-indigo-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
-                            <span>{appDarkMode ? (appLang === 'pt' ? 'Escuro' : 'Dark') : (appLang === 'pt' ? 'Claro' : 'Light')}</span>
+                            <span>{appDarkMode ? appT.darkLabel : appT.lightLabel}</span>
                           </button>
                         </div>
 
@@ -575,12 +713,12 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           <label className="text-[11px] font-medium text-zinc-400">{appT.envLabel}</label>
                           <select
                             value={loginEnv}
-                            onChange={(e) => setLoginEnv(e.target.value)}
+                            onChange={(e) => setLoginEnv(e.target.value as 'prod' | 'staging' | 'local')}
                             className="w-full h-9 px-2.5 rounded-lg bg-[#18181F] border border-zinc-700/80 text-xs text-zinc-200 focus:outline-none"
                           >
-                            <option value="Produção">Produção (Live NDK)</option>
-                            <option value="Homologação">Homologação (FakeRenderer)</option>
-                            <option value="Localhost">Localhost (Android ART)</option>
+                            <option value="prod">{appT.envProd}</option>
+                            <option value="staging">{appT.envStaging}</option>
+                            <option value="local">{appT.envLocal}</option>
                           </select>
                         </div>
 
@@ -595,8 +733,8 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           </div>
                         </div>
 
-                        {loginFeedback && (
-                          <p className="text-xs text-rose-400 font-medium">{loginFeedback}</p>
+                        {feedbackText && (
+                          <p className="text-xs text-rose-400 font-medium">{feedbackText}</p>
                         )}
 
                         <button
@@ -618,7 +756,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                     </div>
 
                     <div className="text-center py-2 text-[10px] text-zinc-500">
-                      Kairo Framework v0.1 · 47 Widgets Registados
+                      {appT.frameworkFooter}
                     </div>
                   </div>
                 )}
@@ -633,7 +771,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           type="button"
                           onClick={() => setDrawerOpen(true)}
                           className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
-                          aria-label="Abrir gaveta"
+                          aria-label={appT.openDrawerAria}
                         >
                           <Menu className="w-4 h-4" />
                         </button>
@@ -642,28 +780,36 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                             type="button"
                             onClick={() => setCurrentRoute('dashboard')}
                             className="p-1 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
-                            aria-label="Voltar"
+                            aria-label={appT.backAria}
                           >
                             <ArrowLeft className="w-4 h-4" />
                           </button>
                         )}
                         <div>
                           <h4 className="text-xs font-semibold text-zinc-100 leading-tight">
-                            {currentRoute === 'dashboard' && 'Painel Geral'}
-                            {currentRoute === 'tasks' && 'Tarefas & List Diff'}
-                            {currentRoute === 'form' && 'Formulário & Validação'}
-                            {currentRoute === 'profile' && 'Perfil de Utilizador'}
+                            {currentRoute === 'dashboard' && appT.dashTitle}
+                            {currentRoute === 'tasks' && appT.tasksTitle}
+                            {currentRoute === 'form' && appT.formTitle}
+                            {currentRoute === 'profile' && appT.profileTitle}
                           </h4>
                           <p className="text-[10px] text-zinc-400 leading-none">
-                            {currentRoute === 'dashboard' && 'Visão Executiva'}
-                            {currentRoute === 'tasks' && `${tasks.length} itens com StableKey`}
-                            {currentRoute === 'form' && 'Campos tipados'}
-                            {currentRoute === 'profile' && 'Sessão Ativa'}
+                            {currentRoute === 'dashboard' && appT.dashSub}
+                            {currentRoute === 'tasks' && appT.tasksSub(tasks.length)}
+                            {currentRoute === 'form' && appT.formSub}
+                            {currentRoute === 'profile' && appT.profileSub}
                           </p>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setAppLang((prev) => (prev === 'pt' ? 'en' : 'pt'))}
+                          className="px-2 py-1 rounded-md bg-zinc-800/90 hover:bg-zinc-700 text-[10px] font-bold text-indigo-300 transition-colors cursor-pointer"
+                          title="PT / EN"
+                        >
+                          🌐 {appLang.toUpperCase()}
+                        </button>
                         <button
                           type="button"
                           onClick={() => setNotifCount(0)}
@@ -677,7 +823,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                         <button
                           type="button"
                           onClick={() => setCurrentRoute('profile')}
-                          className="w-7 h-7 rounded-full bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-[10px] font-bold text-indigo-300"
+                          className="w-7 h-7 rounded-full bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-[10px] font-bold text-indigo-300 cursor-pointer"
                         >
                           AD
                         </button>
@@ -718,12 +864,12 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
 
                             {/* Drawer Navigation Items */}
                             <div className="py-4 space-y-1">
-                              <p className="px-2 text-[10px] font-medium text-zinc-500 uppercase tracking-wider mb-2">Módulos</p>
+                              <p className="px-2 text-[10px] font-medium text-zinc-500 uppercase tracking-wider mb-2">{appT.modulesHeader}</p>
                               {[
-                                { id: 'dashboard', label: 'Painel Geral', icon: Home },
-                                { id: 'tasks', label: 'Tarefas e Listas', icon: ListTodo },
-                                { id: 'form', label: 'Formulário & Validação', icon: FileText },
-                                { id: 'profile', label: 'Perfil e Definições', icon: User },
+                                { id: 'dashboard', label: appT.dashTitle, icon: Home },
+                                { id: 'tasks', label: appT.drawerTasks, icon: ListTodo },
+                                { id: 'form', label: appT.formTitle, icon: FileText },
+                                { id: 'profile', label: appT.drawerProfile, icon: User },
                               ].map((item) => {
                                 const Icon = item.icon;
                                 const active = currentRoute === item.id;
@@ -757,7 +903,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-rose-400 hover:bg-rose-950/30 transition-colors cursor-pointer"
                             >
                               <LogOut className="w-4 h-4" />
-                              <span>Terminar Sessão</span>
+                              <span>{appT.logout}</span>
                             </button>
                           </div>
                         </div>
@@ -773,25 +919,27 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           <div className="p-3.5 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border border-indigo-800/40">
                             <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold mb-1">
                               <ShieldCheck className="w-4 h-4" />
-                              <span>Grafo de Cena Ativo</span>
+                              <span>{appT.activeGraph}</span>
                             </div>
                             <p className="text-xs text-zinc-300">
-                              47 widgets sincronizados via IR sem reconciliações desnecessárias.
+                              {appT.activeGraphDesc}
                             </p>
                           </div>
 
                           {/* Metric Cards */}
                           <div className="grid grid-cols-2 gap-3">
                             <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-3.5 space-y-1.5">
-                              <span className="text-[11px] text-zinc-400">Total Widgets</span>
-                              <div className="text-lg font-bold text-zinc-100">47 Ativos</div>
+                              <span className="text-[11px] text-zinc-400">{appT.totalWidgets}</span>
+                              <div className="text-lg font-bold text-zinc-100">{appT.activeWidgets}</div>
                               <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
                                 <div className="h-full bg-emerald-500 w-full" />
                               </div>
                             </div>
                             <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-3.5 space-y-1.5">
-                              <span className="text-[11px] text-zinc-400">Tarefas Pendentes</span>
-                              <div className="text-lg font-bold text-indigo-400">{tasks.filter((t) => !t.done).length} de {tasks.length}</div>
+                              <span className="text-[11px] text-zinc-400">{appT.pendingTasks}</span>
+                              <div className="text-lg font-bold text-indigo-400">
+                                {tasks.filter((t) => !t.done).length} {appT.ofLabel} {tasks.length}
+                              </div>
                               <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
                                 <div className="h-full bg-indigo-500" style={{ width: `${(tasks.filter((t) => t.done).length / (tasks.length || 1)) * 100}%` }} />
                               </div>
@@ -800,7 +948,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
 
                           {/* Quick Actions */}
                           <div className="space-y-2">
-                            <h5 className="text-xs font-semibold text-zinc-300">Ações Rápidas</h5>
+                            <h5 className="text-xs font-semibold text-zinc-300">{appT.quickActions}</h5>
                             <div className="grid grid-cols-2 gap-2.5">
                               <button
                                 type="button"
@@ -808,8 +956,8 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                                 className="p-3 rounded-xl bg-[#121217] border border-zinc-800 hover:border-zinc-700 text-left transition-colors cursor-pointer"
                               >
                                 <ListTodo className="w-4 h-4 text-indigo-400 mb-1" />
-                                <div className="text-xs font-medium text-zinc-200">Ver Tarefas</div>
-                                <div className="text-[10px] text-zinc-500">List diff O(N)</div>
+                                <div className="text-xs font-medium text-zinc-200">{appT.viewTasks}</div>
+                                <div className="text-[10px] text-zinc-500">{appT.listDiffSub}</div>
                               </button>
                               <button
                                 type="button"
@@ -817,8 +965,8 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                                 className="p-3 rounded-xl bg-[#121217] border border-zinc-800 hover:border-zinc-700 text-left transition-colors cursor-pointer"
                               >
                                 <FileText className="w-4 h-4 text-purple-400 mb-1" />
-                                <div className="text-xs font-medium text-zinc-200">Formulário</div>
-                                <div className="text-[10px] text-zinc-500">Campos validados</div>
+                                <div className="text-xs font-medium text-zinc-200">{appT.formAction}</div>
+                                <div className="text-[10px] text-zinc-500">{appT.validatedFieldsSub}</div>
                               </button>
                             </div>
                           </div>
@@ -826,11 +974,11 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                           {/* Progress section */}
                           <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-3.5 space-y-2">
                             <div className="flex items-center justify-between text-xs font-medium">
-                              <span className="text-zinc-300">Conformidade Arquitetural</span>
-                              <span className="text-emerald-400 font-semibold">100% Neutro</span>
+                              <span className="text-zinc-300">{appT.compliance}</span>
+                              <span className="text-emerald-400 font-semibold">{appT.neutral100}</span>
                             </div>
                             <p className="text-[11px] text-zinc-400">
-                              Zero dependências de <code className="text-[10px] font-mono text-zinc-300">android.*</code> ou UI nos 47 módulos do core.
+                              {appT.complianceDescPre} <code className="text-[10px] font-mono text-zinc-300">android.*</code> {appT.complianceDescPost}
                             </p>
                           </div>
                         </div>
@@ -846,7 +994,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               value={newTaskInput}
                               onChange={(e) => setNewTaskInput(e.target.value)}
                               onKeyDown={(e) => e.key === 'Enter' && handleAddTask()}
-                              placeholder="Nova tarefa com StableKey..."
+                              placeholder={appT.newTaskPlaceholder}
                               className="flex-1 h-9 px-3 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
                             />
                             <button
@@ -855,28 +1003,28 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               className="px-3 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
-                              <span>Adicionar</span>
+                              <span>{appT.addBtn}</span>
                             </button>
                           </div>
 
                           {/* List of items */}
                           <div className="space-y-2">
                             <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                              <span>Itens ({tasks.length})</span>
+                              <span>{appT.itemsLabel} ({tasks.length})</span>
                               {tasks.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={handleClearTasks}
                                   className="text-rose-400 hover:text-rose-300 cursor-pointer"
                                 >
-                                  Limpar tudo
+                                  {appT.clearAll}
                                 </button>
                               )}
                             </div>
 
                             {tasks.length === 0 ? (
                               <div className="py-8 text-center text-xs text-zinc-500 bg-[#121217] rounded-xl border border-dashed border-zinc-800">
-                                Nenhuma tarefa registada. Use o botão abaixo para criar.
+                                {appT.noTasks}
                               </div>
                             ) : (
                               tasks.map((task) => (
@@ -892,14 +1040,14 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                                       className="w-4 h-4 rounded text-indigo-600 accent-indigo-600 cursor-pointer"
                                     />
                                     <span className={`text-xs ${task.done ? 'line-through text-zinc-500' : 'text-zinc-200'}`}>
-                                      {task.title}
+                                      {resolveTaskTitle(task)}
                                     </span>
                                   </label>
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteTask(task.id)}
                                     className="text-zinc-500 hover:text-rose-400 p-1 cursor-pointer"
-                                    aria-label="Apagar tarefa"
+                                    aria-label={appT.deleteTaskAria}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -915,7 +1063,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                         <form onSubmit={handleFormSubmit} className="space-y-3.5">
                           <div className="bg-[#121217] border border-zinc-800 rounded-2xl p-4 space-y-3">
                             <div className="space-y-1">
-                              <label className="text-[11px] font-medium text-zinc-300">Nome Completo</label>
+                              <label className="text-[11px] font-medium text-zinc-300">{appT.fullName}</label>
                               <input
                                 type="text"
                                 value={formName}
@@ -925,7 +1073,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                             </div>
 
                             <div className="space-y-1">
-                              <label className="text-[11px] font-medium text-zinc-300">Email de Contacto</label>
+                              <label className="text-[11px] font-medium text-zinc-300">{appT.contactEmail}</label>
                               <input
                                 type="email"
                                 value={formEmail}
@@ -935,21 +1083,21 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                             </div>
 
                             <div className="space-y-1">
-                              <label className="text-[11px] font-medium text-zinc-300">Área de Especialização</label>
+                              <label className="text-[11px] font-medium text-zinc-300">{appT.specArea}</label>
                               <select
                                 value={formCategory}
                                 onChange={(e) => setFormCategory(e.target.value)}
                                 className="w-full h-9 px-2.5 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-200 focus:outline-none"
                               >
-                                <option value="Arquitetura">Arquitetura de Software</option>
-                                <option value="Backend">Backend & Grafo Reativo</option>
-                                <option value="Frontend">Frontend & SceneGraph</option>
-                                <option value="Mobile">Mobile NDK & Android</option>
+                                <option value="Arquitetura">{appT.catArch}</option>
+                                <option value="Backend">{appT.catBackend}</option>
+                                <option value="Frontend">{appT.catFrontend}</option>
+                                <option value="Mobile">{appT.catMobile}</option>
                               </select>
                             </div>
 
                             <div className="space-y-1">
-                              <label className="text-[11px] font-medium text-zinc-300">Biografia / Notas</label>
+                              <label className="text-[11px] font-medium text-zinc-300">{appT.bioNotes}</label>
                               <textarea
                                 rows={3}
                                 value={formBio}
@@ -959,7 +1107,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                             </div>
 
                             <div className="pt-1 flex items-center justify-between text-xs">
-                              <span className="text-zinc-300">Alertas por Notificação</span>
+                              <span className="text-zinc-300">{appT.notificationsAlerts}</span>
                               <button
                                 type="button"
                                 onClick={() => setFormNotifications(!formNotifications)}
@@ -978,11 +1126,11 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                                 onChange={(e) => setFormTerms(e.target.checked)}
                                 className="w-4 h-4 rounded text-indigo-600 accent-indigo-600"
                               />
-                              <span>Aceito os termos de conformidade</span>
+                              <span>{appT.acceptTerms}</span>
                             </label>
 
-                            {formStatus && (
-                              <p className="text-xs text-emerald-400 font-medium pt-1">{formStatus}</p>
+                            {formStatusText && (
+                              <p className="text-xs text-emerald-400 font-medium pt-1">{formStatusText}</p>
                             )}
 
                             <button
@@ -990,7 +1138,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               className="w-full h-9 mt-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Send className="w-3.5 h-3.5" />
-                              <span>Submeter Formulário</span>
+                              <span>{appT.submitForm}</span>
                             </button>
                           </div>
                         </form>
@@ -1006,9 +1154,9 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               </div>
                               <div>
                                 <h4 className="text-sm font-bold text-zinc-100">Abílio DevMaster</h4>
-                                <p className="text-xs text-zinc-400">Engenheiro de Software</p>
+                                <p className="text-xs text-zinc-400">{appT.roleTitle}</p>
                                 <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                  <span>Sessão Verificada</span>
+                                  <span>{appT.verifiedSession}</span>
                                 </div>
                               </div>
                             </div>
@@ -1017,7 +1165,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
 
                             <div className="space-y-3 text-xs">
                               <div className="flex items-center justify-between">
-                                <span className="text-zinc-300">Diagnóstico em Memória</span>
+                                <span className="text-zinc-300">{appT.inMemoryDiag}</span>
                                 <button
                                   type="button"
                                   onClick={() => setProfileTelemetry(!profileTelemetry)}
@@ -1030,15 +1178,14 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                               </div>
 
                               <div className="space-y-1">
-                                <label className="text-[11px] font-medium text-zinc-400">Idioma da Interface</label>
+                                <label className="text-[11px] font-medium text-zinc-400">{appT.interfaceLang}</label>
                                 <select
-                                  value={profileLang}
-                                  onChange={(e) => setProfileLang(e.target.value)}
+                                  value={appLang === 'pt' ? 'Português' : 'English'}
+                                  onChange={(e) => setAppLang(e.target.value === 'English' ? 'en' : 'pt')}
                                   className="w-full h-8 px-2.5 rounded-lg bg-[#18181F] border border-zinc-700 text-xs text-zinc-200 focus:outline-none"
                                 >
                                   <option value="Português">Português</option>
                                   <option value="English">English</option>
-                                  <option value="Español">Español</option>
                                 </select>
                               </div>
                             </div>
@@ -1050,7 +1197,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                                 className="w-full h-9 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-950/20 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
                               >
                                 <LogOut className="w-3.5 h-3.5" />
-                                <span>Terminar Sessão</span>
+                                <span>{appT.logout}</span>
                               </button>
                             </div>
                           </div>
@@ -1065,7 +1212,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                         onClick={() => {
                           if (currentRoute === 'dashboard') setCurrentRoute('tasks');
                           else if (currentRoute === 'tasks') handleAddTask();
-                          else if (currentRoute === 'form') setFormStatus('Ação rápida de validação acionada.');
+                          else if (currentRoute === 'form') setFormStatusCode('fabQuick');
                           else setCurrentRoute('dashboard');
                         }}
                         className="w-11 h-11 rounded-full bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer ring-2 ring-indigo-400/30"
@@ -1078,10 +1225,10 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                     {/* NAVBAR */}
                     <nav className="h-14 px-2 border-t border-zinc-800 bg-[#101014] flex items-center justify-around shrink-0 z-20">
                       {[
-                        { id: 'dashboard', label: 'Início', icon: Home },
-                        { id: 'tasks', label: 'Tarefas', icon: ListTodo },
-                        { id: 'form', label: 'Form', icon: FileText },
-                        { id: 'profile', label: 'Perfil', icon: User },
+                        { id: 'dashboard', label: appT.homeTab, icon: Home },
+                        { id: 'tasks', label: appT.tasksTab, icon: ListTodo },
+                        { id: 'form', label: appT.formTab, icon: FileText },
+                        { id: 'profile', label: appT.profileTab, icon: User },
                       ].map((tab) => {
                         const Icon = tab.icon;
                         const active = currentRoute === tab.id;
@@ -1106,7 +1253,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
             </div>
 
             <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 text-center">
-              Interaja diretamente: clique nos ecrãs, abra a gaveta lateral, adicione tarefas e envie formulários.
+              {appT.deviceHint}
             </p>
           </div>
 
@@ -1116,7 +1263,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
               <div className="flex items-center gap-2">
                 <Code className="w-4 h-4 text-indigo-500" />
                 <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  Arquitetura Declarativa & XML dos 47 Widgets
+                  {appT.inspectorTitle}
                 </h3>
               </div>
               <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
@@ -1130,7 +1277,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveCodeTab(key as any)}
+                  onClick={() => setActiveCodeTab(key as typeof activeCodeTab)}
                   className={`px-3 py-1.5 text-xs font-mono rounded-lg transition-colors cursor-pointer ${
                     activeCodeTab === key
                       ? 'bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-bold shadow-xs'
@@ -1153,7 +1300,7 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
                 </div>
                 <div className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Validado pelo SemanticIRValidator</span>
+                  <span>{appT.validatedBadge}</span>
                 </div>
               </div>
 
@@ -1167,20 +1314,20 @@ Button.shell-fab { align: end; width: token(fab.size); height: token(fab.size); 
               <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121217]">
                 <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
                   <Layers className="w-4 h-4 text-indigo-500" />
-                  <span>Navegação Desacoplada</span>
+                  <span>{appT.decoupledNavTitle}</span>
                 </div>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                  Transições <code className="text-[11px] font-mono">fade</code> e <code className="text-[11px] font-mono">slide</code> orquestradas pelo <code className="text-[11px] font-mono">Router</code> sem dependências visuais no código Java.
+                  {appT.decoupledNavDesc}
                 </p>
               </div>
 
               <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121217]">
                 <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
                   <Check className="w-4 h-4 text-emerald-500" />
-                  <span>Reconciliação e StableKey</span>
+                  <span>{appT.reconcileTitle}</span>
                 </div>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                  O componente <code className="text-[11px] font-mono">&lt;List&gt;</code> sincroniza adições e remoções emitindo apenas mutações pontuais para a camada Android.
+                  {appT.reconcileDesc}
                 </p>
               </div>
             </div>

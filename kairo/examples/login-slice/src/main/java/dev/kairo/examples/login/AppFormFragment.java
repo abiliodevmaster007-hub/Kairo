@@ -27,7 +27,25 @@ public final class AppFormFragment extends KairoScreen {
     boolean termsAccepted = true;
 
     @UIState
-    String feedbackMessage = "";
+    String feedbackCode = "";
+
+    @UIState
+    String feedbackArg1 = "";
+
+    @UIState
+    String feedbackArg2 = "";
+
+    @Override
+    protected void onInitialize() {
+        LoginI18n.registerDefaults(i18n());
+    }
+
+    public String feedbackMessage() {
+        if (feedbackCode == null || feedbackCode.isEmpty()) {
+            return "";
+        }
+        return t(feedbackCode, feedbackArg1, feedbackArg2);
+    }
 
     public void onNameChanged(String value) {
         fullName = value == null ? "" : value;
@@ -63,18 +81,26 @@ public final class AppFormFragment extends KairoScreen {
 
     public void submitForm() {
         if (fullName.isBlank()) {
-            feedbackMessage = "Por favor indique o seu nome completo.";
+            feedbackCode = "form.errName";
+            feedbackArg1 = "";
+            feedbackArg2 = "";
             return;
         }
         if (!email.contains("@")) {
-            feedbackMessage = "Por favor indique um email válido.";
+            feedbackCode = "form.errEmail";
+            feedbackArg1 = "";
+            feedbackArg2 = "";
             return;
         }
         if (!termsAccepted) {
-            feedbackMessage = "É necessário aceitar os termos de conformidade.";
+            feedbackCode = "form.errTerms";
+            feedbackArg1 = "";
+            feedbackArg2 = "";
             return;
         }
-        feedbackMessage = "Registo submetido com sucesso para " + fullName + " (" + category + ")!";
+        feedbackCode = "form.submitted";
+        feedbackArg1 = fullName;
+        feedbackArg2 = category;
     }
 
     public void resetForm() {
@@ -84,6 +110,8 @@ public final class AppFormFragment extends KairoScreen {
         bio = "";
         notificationsEnabled = true;
         termsAccepted = false;
-        feedbackMessage = "Formulário reiniciado";
+        feedbackCode = "form.resetDone";
+        feedbackArg1 = "";
+        feedbackArg2 = "";
     }
 }

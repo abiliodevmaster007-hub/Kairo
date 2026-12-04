@@ -14,22 +14,29 @@ public final class DashboardFragment extends KairoScreen {
     @UIState
     int quickPingCount = 0;
 
-    @UIState
-    String bannerText = "47 widgets sincronizados via IR sem reconciliações desnecessárias.";
+    @Override
+    protected void onInitialize() {
+        LoginI18n.registerDefaults(i18n());
+    }
+
+    public String bannerText() {
+        return quickPingCount == 0
+                ? t("dash.bannerInitial", totalWidgets)
+                : t("dash.bannerUpdated", quickPingCount);
+    }
 
     public String widgetSummary() {
-        return totalWidgets + " Ativos";
+        return t("dash.widgetsActive", totalWidgets);
     }
 
     public String pingButtonText() {
         return quickPingCount == 0
-                ? "Sincronizar Estado"
-                : "Sincronizado (" + quickPingCount + "x)";
+                ? t("dash.syncState")
+                : t("dash.syncedCount", quickPingCount);
     }
 
     public void triggerPing() {
         quickPingCount++;
-        bannerText = "Grafo atualizado (" + quickPingCount + "x) com Shell preservado.";
     }
 
     public void goToTasks() {

@@ -2,6 +2,7 @@ package dev.kairo.runtime;
 
 import dev.kairo.navigation.NavigationArgs;
 import dev.kairo.navigation.NavigationController;
+import dev.kairo.resources.KairoI18n;
 import dev.kairo.state.State;
 
 import java.util.function.UnaryOperator;
@@ -19,6 +20,7 @@ public abstract class KairoView<S> {
     private boolean initialized;
     private NavigationController navigationController;
     private NavigationArgs navigationArgs = NavigationArgs.empty();
+    private KairoI18n i18n;
 
     protected S initialState() {
         return null;
@@ -26,6 +28,9 @@ public abstract class KairoView<S> {
 
     protected S createController() {
         return null;
+    }
+
+    protected void onInitialize() {
     }
 
     /**
@@ -53,6 +58,23 @@ public abstract class KairoView<S> {
 
     protected final NavigationArgs args() {
         return navigationArgs != null ? navigationArgs : NavigationArgs.empty();
+    }
+
+    protected final KairoI18n i18n() {
+        if (i18n == null) {
+            i18n = new KairoI18n();
+        }
+        return i18n;
+    }
+
+    protected final String t(String key, Object... args) {
+        return i18n().t(key, args);
+    }
+
+    final void attachI18n(KairoI18n i18n) {
+        if (i18n != null) {
+            this.i18n = i18n;
+        }
     }
 
     final void attachNavigationContext(NavigationController controller, NavigationArgs args) {
@@ -120,6 +142,7 @@ public abstract class KairoView<S> {
                 initial = createController();
             }
             state.set(initial);
+            onInitialize();
         }
     }
 }

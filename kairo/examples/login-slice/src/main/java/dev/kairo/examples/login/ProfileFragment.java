@@ -12,16 +12,35 @@ public final class ProfileFragment extends KairoScreen {
     String userName = "Abílio DevMaster";
 
     @UIState
-    String userRole = "Engenheiro de Software";
-
-    @UIState
     boolean telemetryEnabled = true;
 
     @UIState
-    String selectedLanguage = "Português";
+    String statusCode = "";
 
     @UIState
-    String settingsStatus = "";
+    String statusArg = "";
+
+    @Override
+    protected void onInitialize() {
+        LoginI18n.registerDefaults(i18n());
+    }
+
+    public String userRole() {
+        return t("profile.role");
+    }
+
+    public String selectedLanguage() {
+        return i18n().displayName();
+    }
+
+    public String settingsStatus() {
+        if (statusCode == null || statusCode.isEmpty()) {
+            return "";
+        }
+        return statusArg == null || statusArg.isEmpty()
+                ? t(statusCode)
+                : t(statusCode, statusArg);
+    }
 
     public void onTelemetryChanged(Object value) {
         if (value instanceof Boolean b) {
@@ -29,16 +48,19 @@ public final class ProfileFragment extends KairoScreen {
         } else if (value != null) {
             telemetryEnabled = Boolean.parseBoolean(value.toString());
         }
-        settingsStatus = telemetryEnabled ? "Diagnóstico local ativo" : "Diagnóstico local pausado";
+        statusCode = telemetryEnabled ? "profile.status.telemetryOn" : "profile.status.telemetryOff";
+        statusArg = "";
     }
 
     public void onLanguageChanged(String value) {
-        selectedLanguage = value == null || value.isBlank() ? "Português" : value;
-        settingsStatus = "Idioma selecionado: " + selectedLanguage;
+        i18n().setLanguage(value);
+        statusCode = "profile.status.langSelected";
+        statusArg = i18n().displayName();
     }
 
     public void openSettings() {
-        settingsStatus = "Preferências guardadas (" + selectedLanguage + ")";
+        statusCode = "profile.status.saved";
+        statusArg = i18n().displayName();
     }
 
     public void logout() {

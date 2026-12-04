@@ -388,7 +388,7 @@ export default function App() {
           </div>
         </section>
 
-        {activeView === 'app-suite' && <CompleteAppPreviewSection />}
+        {activeView === 'app-suite' && <CompleteAppPreviewSection lang={lang} />}
 
         {activeView === 'overview' && (
           <>

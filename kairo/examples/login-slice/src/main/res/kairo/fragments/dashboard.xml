@@ -2,7 +2,7 @@
   <Scroll class="fragment-scroll">
     <Column class="fragment-body">
       <Card id="dashBannerCard" class="banner-card" elevation="1">
-        <Text class="banner-heading" value="Grafo de Cena Ativo"/>
+        <Text class="banner-heading" value="{t('dash.bannerHeading')}"/>
         <Text id="dashBannerText" class="banner-body" value="{bannerText}"/>
         <Row align="center" gap="8">
           <Button id="btnDashPing" class="btn-subtle-indigo" onClick="triggerPing">{pingButtonText}</Button>
@@ -11,37 +11,37 @@
 
       <Row class="stats-row">
         <Card id="cardStats1" class="stat-card" elevation="1">
-          <Text class="stat-label" value="Total Widgets"/>
+          <Text class="stat-label" value="{t('dash.totalWidgets')}"/>
           <Text id="widgetCountText" class="stat-value" value="{widgetSummary}"/>
           <Progress class="progress-emerald" value="1.0" max="1.0" indeterminate="false"/>
         </Card>
         <Card id="cardStats2" class="stat-card" elevation="1">
-          <Text class="stat-label" value="Plataforma"/>
-          <Text class="stat-value-indigo" value="Android + C++"/>
+          <Text class="stat-label" value="{t('dash.platform')}"/>
+          <Text class="stat-value-indigo" value="{t('dash.platformValue')}"/>
           <Progress class="progress-indigo" value="0.95" max="1.0" indeterminate="false"/>
         </Card>
       </Row>
 
       <Column class="quick-section">
-        <Text class="section-heading" value="Ações Rápidas"/>
+        <Text class="section-heading" value="{t('dash.quickActions')}"/>
         <Row class="quick-row">
           <Card id="quickTasksCard" class="quick-card" elevation="1" onClick="goToTasks">
-            <Text class="quick-title-indigo" value="Ver Tarefas"/>
-            <Text class="quick-sub" value="List diff O(N)"/>
+            <Text class="quick-title-indigo" value="{t('dash.viewTasks')}"/>
+            <Text class="quick-sub" value="{t('dash.viewTasksSub')}"/>
           </Card>
           <Card id="quickFormCard" class="quick-card" elevation="1" onClick="goToForm">
-            <Text class="quick-title-purple" value="Formulário"/>
-            <Text class="quick-sub" value="Campos validados"/>
+            <Text class="quick-title-purple" value="{t('dash.formTitle')}"/>
+            <Text class="quick-sub" value="{t('dash.formSub')}"/>
           </Card>
         </Row>
       </Column>
 
       <Card id="dashComplianceCard" class="compliance-card" elevation="1">
         <Row class="compliance-header" align="center">
-          <Text class="compliance-title" value="Conformidade Arquitetural"/>
-          <Text class="compliance-badge" value="100% Neutro"/>
+          <Text class="compliance-title" value="{t('dash.complianceTitle')}"/>
+          <Text class="compliance-badge" value="{t('dash.complianceBadge')}"/>
         </Row>
-        <Text class="stat-label" value="Zero dependências de android.* ou UI nos 47 módulos do core."/>
+        <Text class="stat-label" value="{t('dash.complianceDesc')}"/>
       </Card>
     </Column>
   </Scroll>

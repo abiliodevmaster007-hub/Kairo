@@ -1,19 +1,20 @@
 <Screen id="login" target="dev.kairo.examples.login.LoginView" class="login-page">
   <Column id="root" class="screen">
-    <Text id="heading" class="title">Entrar na conta</Text>
-    <Text id="subHeading" class="subtitle">Acesso direto ao painel em Java.</Text>
+    <Button id="btnLangToggle" class="btn-subtle-indigo" onClick="toggleLanguage">{languageToggleLabel}</Button>
+    <Text id="heading" class="title">{t('login.heading')}</Text>
+    <Text id="subHeading" class="subtitle">{t('login.subtitle')}</Text>
 
     <Input id="email"
            class="field"
            type="email"
-           hint="Email"
+           hint="{t('login.emailHint')}"
            value="{email}"
            onChange="onEmailChanged"/>
 
     <Input id="password"
            class="field"
            type="password"
-           hint="Palavra-passe"
+           hint="{t('login.passwordHint')}"
            value="{password}"
            onChange="onPasswordChanged"/>
 
@@ -22,6 +23,6 @@
     <Button id="submit"
             class="primary-btn"
             enabled="{canSubmit}"
-            onClick="onSubmit">{loading ? "A autenticar..." : "Entrar"}</Button>
+            onClick="onSubmit">{loading ? t('login.submitting') : t('login.submit')}</Button>
   </Column>
 </Screen>

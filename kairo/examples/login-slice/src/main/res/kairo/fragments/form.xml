@@ -3,32 +3,32 @@
     <Column class="fragment-body">
       <Card class="form-card" elevation="1">
         <Form id="registerForm" class="form-container" validateOn="submit">
-          <FormField name="fullName" label="Nome Completo">
+          <FormField name="fullName" label="{t('form.fullName')}">
             <Column class="field-group">
-              <Text class="field-label" value="Nome Completo"/>
+              <Text class="field-label" value="{t('form.fullName')}"/>
               <Input id="formName"
                      class="field"
-                     placeholder="Ex: Abílio DevMaster"
+                     placeholder="{t('form.fullNamePlaceholder')}"
                      value="{fullName}"
                      onChange="onNameChanged"/>
             </Column>
           </FormField>
 
-          <FormField name="email" label="Email de Contacto">
+          <FormField name="email" label="{t('form.email')}">
             <Column class="field-group">
-              <Text class="field-label" value="Email de Contacto"/>
+              <Text class="field-label" value="{t('form.email')}"/>
               <Input id="formEmail"
                      class="field"
                      type="email"
-                     placeholder="abilio@kairo.dev"
+                     placeholder="{t('form.emailPlaceholder')}"
                      value="{email}"
                      onChange="onEmailChanged"/>
             </Column>
           </FormField>
 
-          <FormField name="category" label="Área de Especialização">
+          <FormField name="category" label="{t('form.category')}">
             <Column class="field-group">
-              <Text class="field-label" value="Área de Especialização"/>
+              <Text class="field-label" value="{t('form.category')}"/>
               <Select id="formCategory"
                       class="field-select"
                       options="Arquitetura,Backend,Frontend,Mobile,DevOps"
@@ -37,30 +37,30 @@
             </Column>
           </FormField>
 
-          <FormField name="bio" label="Biografia / Notas">
+          <FormField name="bio" label="{t('form.bio')}">
             <Column class="field-group">
-              <Text class="field-label" value="Biografia / Notas"/>
+              <Text class="field-label" value="{t('form.bio')}"/>
               <TextArea id="formBio"
                         class="field-textarea"
                         rows="3"
-                        placeholder="Descreva a sua experiência..."
+                        placeholder="{t('form.bioPlaceholder')}"
                         value="{bio}"
                         onChange="onBioChanged"/>
             </Column>
           </FormField>
 
-          <FormField name="notifications" label="Alertas por Notificação">
+          <FormField name="notifications" label="{t('form.notifications')}">
             <Switch id="formNotifications"
                     class="pref-switch"
-                    label="Alertas por Notificação"
+                    label="{t('form.notifications')}"
                     checked="{notificationsEnabled}"
                     onChange="onNotificationsChanged"/>
           </FormField>
 
-          <FormField name="terms" label="Termos e Condições">
+          <FormField name="terms" label="{t('form.termsLabel')}">
             <Checkbox id="formTerms"
                       class="form-checkbox"
-                      label="Aceito os termos de conformidade"
+                      label="{t('form.termsAccept')}"
                       checked="{termsAccepted}"
                       onChange="onTermsChanged"/>
           </FormField>
@@ -68,8 +68,8 @@
           <Text id="formFeedback" class="feedback" if="{feedbackMessage != ''}" value="{feedbackMessage}"/>
 
           <Column class="form-actions">
-            <Button id="btnSubmitForm" class="primary-btn" onClick="submitForm">Submeter Formulário</Button>
-            <Button id="btnResetForm" class="btn-secondary" onClick="resetForm">Limpar</Button>
+            <Button id="btnSubmitForm" class="primary-btn" onClick="submitForm">{t('form.submit')}</Button>
+            <Button id="btnResetForm" class="btn-secondary" onClick="resetForm">{t('form.reset')}</Button>
           </Column>
         </Form>
       </Card>
