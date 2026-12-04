@@ -18,6 +18,10 @@ ResourceManager rm = new ResourceManager(
         .putText("images/logo.svg", "<svg .../>", "image/svg+xml")
         .build()
 );
+// Ou diretamente a partir de um Map UTF-8 (ótimo para testes):
+ResourceManager quickRm = ResourceManager.inMemory(Map.of(
+    "kairo/app.css", ".title { color: #FFFFFF; }"
+));
 // Ou a partir do classpath:
 ResourceManager classpathRm = new ResourceManager(
     ResourceManager.Loader.classpath(MyApp.class.getClassLoader(), "kairo")

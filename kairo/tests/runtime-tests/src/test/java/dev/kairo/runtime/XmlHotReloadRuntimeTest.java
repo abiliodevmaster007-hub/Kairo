@@ -159,7 +159,7 @@ final class XmlHotReloadRuntimeTest {
                 """;
         reloader.reload("fragments/counter.xml", fragXmlV2);
         assertThat(findNodeId(runtime.currentTree(), "fragTitle")).isNotNull();
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "fragCounter")).props().get("value"))
+        assertThat(renderer.node(findNodeId(runtime.currentTree(), "fragCounter")).props.get("value"))
                 .isEqualTo("Count=1");
 
         // Hot-reload CSS stylesheet and verify style update patch is reflected

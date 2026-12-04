@@ -117,6 +117,14 @@ public final class ResourceManager {
         return new InMemoryLoaderBuilder();
     }
 
+    public static ResourceManager inMemory(Map<String, String> utf8Resources) {
+        InMemoryLoaderBuilder builder = inMemoryBuilder();
+        if (utf8Resources != null) {
+            utf8Resources.forEach((path, content) -> builder.putText(path, content, null));
+        }
+        return new ResourceManager(builder.build());
+    }
+
     public Optional<LocalResource> resolve(String rawPath) {
         String normalized = validateAndNormalize(rawPath);
         LocalResource cached = cache.get(normalized);

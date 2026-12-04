@@ -21,11 +21,15 @@ Ao correr `kairo web`, abra `http://localhost:3030/devtools` noutra janela:
 - Clique em qualquer nó com `id` para inspecionar o **Style Trace** completo (especificidade, origem e estilo final calculado).
 - Acompanhe métricas de tempo por frame e estado da `OfflineSyncQueue`.
 
-### 3. API `TreeInspector` em testes e CLI
+### 3. API `TreeInspector` e `XmlHotReloader` em testes e CLI
 ```java
 TreeInspector inspector = new TreeInspector();
 String jsonSnapshot = inspector.snapshotJson(runtime, renderer);
 String trace = inspector.dumpStyleTraceByLogicalId(runtime, "submit");
+
+// Hot reload programático em memória (Web / testes):
+boolean xmlOk = reloader.reloadXml("home.xml", "<Screen id=\"root\"><Text value=\"Atualizado\"/></Screen>");
+boolean cssOk = reloader.reloadStylesheet("app.css", ".lbl { color: #10B981; }");
 ```
 
 ### 4. Mascaramento estrito (`SecretRedactor`)

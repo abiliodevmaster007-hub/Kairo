@@ -98,16 +98,16 @@ Fila durável e thread-safe para operações offline-first.
 
 ### `ResourceManager`
 - Resolve exclusivamente recursos locais com normalização de caminhos e bloqueio de *path traversal* ou URIs remotas (`http://`, `https://`, `file://`).
-- `Loader.classpath(classLoader, basePrefix)` / `ResourceManager.inMemoryBuilder()`
+- `Loader.classpath(classLoader, basePrefix)` / `ResourceManager.inMemoryBuilder()` / `ResourceManager.inMemory(Map<String, String>)`
 - `resolve(String rawPath)` → `Optional<LocalResource>`
 
 ---
 
-## 7. `TreeInspector` (`kairo-inspector`)
+## 7. `TreeInspector` e `XmlHotReloader` (`kairo-inspector` / `kairo-xml`)
 
-Gera snapshots estruturados JSON para o endpoint `/devtools` (WebSocket e HTTP) e `/devtools/snapshot.json`, bem como traços de cascata KCSS (`styleTraceJson` / `dumpStyleTraceByLogicalId`).
+`TreeInspector` gera snapshots estruturados JSON para o endpoint `/devtools` (WebSocket e HTTP) e `/devtools/snapshot.json`, bem como traços de cascata KCSS (`styleTraceJson` / `dumpStyleTraceByLogicalId`). `XmlHotReloader` coordena recarregamento seguro em memória ou disco (`reload`, `reloadXml`, `reloadStylesheet`, `reloadResource`).
 
-- **Métodos principais:**
+- **Métodos principais (`TreeInspector`):**
   - `collectSnapshot(KairoRuntime runtime, Renderer renderer)` → `InspectorSnapshot`
   - `snapshotJson(KairoRuntime runtime, Renderer renderer)` / `snapshotJson(String sessionId, KairoRuntime runtime, Renderer renderer)`
   - `styleTraceJson(KairoRuntime runtime, String logicalId)` / `styleTraceJson(String sessionId, KairoRuntime runtime, String logicalId)`

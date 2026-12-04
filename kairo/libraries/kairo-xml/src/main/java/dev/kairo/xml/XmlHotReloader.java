@@ -201,11 +201,15 @@ public final class XmlHotReloader {
         return true;
     }
 
+    public boolean reloadXml(String fileName, String newXmlSource) {
+        IRDocument doc = reload(fileName, newXmlSource);
+        return doc != null && !doc.diagnostics().hasErrors();
+    }
+
     public boolean reloadResource(String fileName, String source) {
         ResourceKind kind = classifyResource(fileName);
         if (kind == ResourceKind.XML) {
-            IRDocument doc = reload(fileName, source);
-            return doc != null && !doc.diagnostics().hasErrors();
+            return reloadXml(fileName, source);
         }
         if (kind == ResourceKind.STYLESHEET) {
             return reloadStylesheet(fileName, source);
