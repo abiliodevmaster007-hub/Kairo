@@ -17,5 +17,6 @@ dependencies {
     api(project(":libraries:kairo-navigation"))
     api(project(":libraries:kairo-resources"))
     api(project(":libraries:kairo-runtime"))
+    api(project(":libraries:kairo-inspector"))
     api(project(":libraries:kairo-renderer-web"))
 }

@@ -1,5 +1,6 @@
 package dev.kairo.platform.web;
 
+import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.core.KairoId;
 import dev.kairo.events.CommonEvents;
 import dev.kairo.events.UIEvent;
@@ -38,6 +39,41 @@ public final class WebServerProtocol {
 
     public static String encodeRouteSync(String sessionId, String routeName, String path) {
         return "{\"type\":\"routeSync\",\"sessionId\":\"" + sessionId + "\",\"routeName\":\"" + (routeName != null ? routeName : "") + "\",\"path\":\"" + (path != null ? path : "") + "\"}";
+    }
+
+    public static String encodeSyncStatus(String sessionId, OfflineSyncQueue.QueueSnapshot snapshot) {
+        if (snapshot == null) {
+            return "{\"type\":\"syncStatus\",\"sessionId\":\"" + escapeJson(sessionId) + "\",\"online\":true,\"status\":\"IDLE\",\"pendingCount\":0,\"deadLetterCount\":0}";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"type\":\"syncStatus\",\"sessionId\":\"").append(escapeJson(sessionId))
+          .append("\",\"online\":").append(snapshot.online())
+          .append(",\"status\":\"").append(escapeJson(snapshot.status().name()))
+          .append("\",\"pendingCount\":").append(snapshot.pendingCount())
+          .append(",\"deadLetterCount\":").append(snapshot.deadLetterCount())
+          .append(",\"lastSyncedAtMillis\":").append(snapshot.lastSyncedAtMillis());
+        if (snapshot.lastError() != null) {
+            sb.append(",\"lastError\":\"").append(escapeJson(snapshot.lastError())).append('"');
+        }
+        sb.append('}');
+        return sb.toString();
+    }
+
+    public static Boolean parseConnectivityOnline(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        String raw = extractJsonField(json, "online");
+        if (raw == null) {
+            return null;
+        }
+        if ("true".equalsIgnoreCase(raw.trim())) {
+            return Boolean.TRUE;
+        }
+        if ("false".equalsIgnoreCase(raw.trim())) {
+            return Boolean.FALSE;
+        }
+        return null;
     }
 
     private static String encodePatch(RenderPatch patch) {

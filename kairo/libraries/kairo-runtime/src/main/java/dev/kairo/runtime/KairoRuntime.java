@@ -1,5 +1,6 @@
 package dev.kairo.runtime;
 
+import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.components.api.ComponentDescriptor;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.api.SemanticIRValidator;
@@ -46,6 +47,7 @@ import dev.kairo.style.ThemeRegistry;
 import dev.kairo.style.ViewportCapabilities;
 import dev.kairo.style.VisualState;
 import dev.kairo.xml.KairoXmlParser;
+import dev.kairo.xml.XmlHotReloader;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
@@ -62,6 +64,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -277,8 +280,14 @@ public final class KairoRuntime {
     private long navigationSequence = 0L;
     private Disposable navigationSubscription;
     private String activeShellViewPath;
+    private String activeRootViewPath;
     private final Map<String, SlotFragmentMount> activeSlotFragments = new LinkedHashMap<>();
+    private final Map<String, CssStylesheet> hotReloadedStylesheets = new LinkedHashMap<>();
     private final List<Disposable> slotDisposables = new ArrayList<>();
+    private final List<Disposable> offlineQueueDisposables = new ArrayList<>();
+    private final List<Runnable> hotReloaderDetachHooks = new ArrayList<>();
+    private final CopyOnWriteArrayList<Runnable> frameListeners = new CopyOnWriteArrayList<>();
+    private OfflineSyncQueue offlineSyncQueue = new OfflineSyncQueue();
 
     public KairoRuntime(ComponentRegistry registry, Renderer renderer) {
         this(registry, renderer, new NavigationController());
@@ -322,6 +331,45 @@ public final class KairoRuntime {
         return i18n.getLocale();
     }
 
+    public OfflineSyncQueue offlineQueue() {
+        return offlineSyncQueue;
+    }
+
+    public void setOfflineSyncQueue(OfflineSyncQueue queue) {
+        if (runtimeState == RuntimeState.DISPOSED) {
+            throw new IllegalStateException("Cannot configure OfflineSyncQueue on a destroyed KairoRuntime");
+        }
+        OfflineSyncQueue next = queue != null ? queue : new OfflineSyncQueue();
+        if (this.offlineSyncQueue == next) {
+            return;
+        }
+        this.offlineSyncQueue = next;
+        if (this.model instanceof KairoView<?> kv) {
+            kv.attachOfflineSyncQueue(next);
+        }
+        for (SlotFragmentMount mount : activeSlotFragments.values()) {
+            if (mount.model() instanceof KairoView<?> slotKv) {
+                slotKv.attachOfflineSyncQueue(next);
+            }
+        }
+        if (lifecycleScope.isMounted() && runtimeState == RuntimeState.MOUNTED) {
+            subscribeOfflineQueueDependencies();
+            bindingCache.clear();
+            recompute();
+        }
+    }
+
+    public void setOnline(boolean online) {
+        if (runtimeState == RuntimeState.DISPOSED) {
+            throw new IllegalStateException("Cannot update connectivity on a destroyed KairoRuntime");
+        }
+        offlineSyncQueue.setOnline(online);
+    }
+
+    public boolean isOnline() {
+        return offlineSyncQueue.isOnline();
+    }
+
     public void setResourceManager(ResourceManager resourceManager) {
         this.resourceManager = resourceManager;
         this.parsedDocumentCache.clear();
@@ -346,6 +394,258 @@ public final class KairoRuntime {
         String normalized = normalizeViewPath(viewPath);
         registeredViews.put(normalized, new ViewSource(xml, stylesheet));
         parsedDocumentCache.remove(normalized);
+    }
+
+    public record HotReloadOutcome(
+            boolean applied,
+            boolean rolledBack,
+            String targetPath,
+            String errorMessage,
+            Diagnostic.Bag diagnostics
+    ) {
+        public static HotReloadOutcome applied(String targetPath) {
+            return new HotReloadOutcome(true, false, targetPath, null, new Diagnostic.Bag());
+        }
+
+        public static HotReloadOutcome rejected(String targetPath, String errorMessage, Diagnostic.Bag diagnostics) {
+            return new HotReloadOutcome(false, true, targetPath, errorMessage, diagnostics);
+        }
+    }
+
+    public void attachHotReloader(XmlHotReloader reloader) {
+        if (reloader == null || runtimeState == RuntimeState.DISPOSED) {
+            return;
+        }
+        Consumer<XmlHotReloader.ReloadEvent> listener = event -> {
+            if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed() || event == null) {
+                return;
+            }
+            if (event.kind() == XmlHotReloader.ResourceKind.XML) {
+                hotReloadXml(event.fileName(), event.source());
+            } else if (event.kind() == XmlHotReloader.ResourceKind.STYLESHEET) {
+                hotReloadStylesheet(event.fileName(), event.source());
+            }
+        };
+        reloader.addEventListener(listener);
+        hotReloaderDetachHooks.add(() -> reloader.removeEventListener(listener));
+    }
+
+    public HotReloadOutcome hotReloadDocument(IRDocument document) {
+        if (document == null) {
+            return HotReloadOutcome.rejected("<null>", "IRDocument cannot be null", new Diagnostic.Bag());
+        }
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            throw new IllegalStateException("Cannot hot reload on a destroyed KairoRuntime");
+        }
+        if (document.diagnostics().hasErrors()) {
+            return HotReloadOutcome.rejected(
+                    "<document>",
+                    firstDiagnosticError(document.diagnostics()),
+                    document.diagnostics()
+            );
+        }
+        if (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted()) {
+            Diagnostic.Bag validation = validate(document, this.model);
+            if (validation.hasErrors()) {
+                return HotReloadOutcome.rejected(
+                        activeRootViewPath != null ? activeRootViewPath : "<document>",
+                        firstDiagnosticError(validation),
+                        validation
+                );
+            }
+            this.rootIR = document.root();
+            this.componentDefinitions = document.componentDefinitions();
+            this.bindingCache.clear();
+            recompute();
+            return HotReloadOutcome.applied(activeRootViewPath != null ? activeRootViewPath : "<document>");
+        }
+        return HotReloadOutcome.applied("<unmounted>");
+    }
+
+    public HotReloadOutcome hotReloadXml(String viewPath, String newXml) {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            throw new IllegalStateException("Cannot hot reload XML on a destroyed KairoRuntime");
+        }
+        if (viewPath == null || viewPath.isBlank() || newXml == null) {
+            return HotReloadOutcome.rejected(String.valueOf(viewPath), "viewPath and XML source cannot be null or blank", new Diagnostic.Bag());
+        }
+
+        String normalized = normalizeViewPath(viewPath);
+        String canonical = canonicalViewKey(normalized);
+
+        IRDocument parsed = xmlParser.parseDocument(normalized, newXml);
+        if (parsed.diagnostics().hasErrors()) {
+            return HotReloadOutcome.rejected(normalized, firstDiagnosticError(parsed.diagnostics()), parsed.diagnostics());
+        }
+
+        if ("routes.xml".equals(canonical) && navigationHostActive) {
+            if (!registry.contains("Routes") || !registry.contains("Route")) {
+                Router.registerAll(registry);
+            }
+            Diagnostic.Bag semDiag = new SemanticIRValidator().validate(parsed, registry);
+            if (semDiag.hasErrors()) {
+                return HotReloadOutcome.rejected(normalized, firstDiagnosticError(semDiag), semDiag);
+            }
+            Diagnostic.Bag routeErrors = new Diagnostic.Bag();
+            navigation.registerRoutes(parsed, routeErrors);
+            if (routeErrors.hasErrors()) {
+                return HotReloadOutcome.rejected(normalized, firstDiagnosticError(routeErrors), routeErrors);
+            }
+            invalidateResourceAndCache(normalized, canonical, parsed, newXml);
+            return HotReloadOutcome.applied(normalized);
+        }
+
+        boolean mounted = (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted());
+        if (mounted) {
+            // Check active slot fragments first (preserving their live model & @UIState)
+            String matchedSlot = null;
+            SlotFragmentMount matchedMount = null;
+            for (Map.Entry<String, SlotFragmentMount> entry : activeSlotFragments.entrySet()) {
+                if (canonical.equals(canonicalViewKey(entry.getValue().viewPath()))) {
+                    matchedSlot = entry.getKey();
+                    matchedMount = entry.getValue();
+                    break;
+                }
+            }
+            if (matchedMount != null) {
+                Diagnostic.Bag fragDiag = validate(parsed, matchedMount.model());
+                if (fragDiag.hasErrors()) {
+                    return HotReloadOutcome.rejected(normalized, firstDiagnosticError(fragDiag), fragDiag);
+                }
+                invalidateResourceAndCache(normalized, canonical, parsed, newXml);
+                CssStylesheet updatedFragSheet = resolveEffectiveStylesheet(parsed, new ViewSource(newXml), matchedMount.viewPath());
+                if (this.stylesheet != null && updatedFragSheet != null && this.stylesheet != updatedFragSheet) {
+                    updatedFragSheet = mergeStylesheets(List.of(this.stylesheet, updatedFragSheet));
+                }
+                activeSlotFragments.put(matchedSlot, new SlotFragmentMount(
+                        matchedMount.routeName(),
+                        matchedMount.viewPath(),
+                        parsed,
+                        updatedFragSheet,
+                        matchedMount.model(),
+                        matchedMount.modelMetadata()
+                ));
+                bindingCache.clear();
+                recompute();
+                return HotReloadOutcome.applied(normalized);
+            }
+
+            boolean matchesShell = activeShellViewPath != null && canonical.equals(canonicalViewKey(activeShellViewPath));
+            boolean matchesRoot = activeRootViewPath != null && canonical.equals(canonicalViewKey(activeRootViewPath));
+            boolean matchesDirectSingleMount = (!navigationHostActive && activeShellViewPath == null);
+
+            if (matchesShell || matchesRoot || matchesDirectSingleMount) {
+                Diagnostic.Bag rootDiag = validate(parsed, this.model);
+                if (rootDiag.hasErrors()) {
+                    return HotReloadOutcome.rejected(normalized, firstDiagnosticError(rootDiag), rootDiag);
+                }
+                invalidateResourceAndCache(normalized, canonical, parsed, newXml);
+                this.rootIR = parsed.root();
+                this.componentDefinitions = parsed.componentDefinitions();
+                if (matchesShell || matchesRoot) {
+                    this.stylesheet = resolveEffectiveStylesheet(parsed, new ViewSource(newXml), normalized);
+                }
+                bindingCache.clear();
+                recompute();
+                return HotReloadOutcome.applied(normalized);
+            }
+        }
+
+        // Not currently visible on screen (or unmounted): update cache/registry so next navigation picks it up.
+        invalidateResourceAndCache(normalized, canonical, parsed, newXml);
+        return HotReloadOutcome.applied(normalized);
+    }
+
+    public HotReloadOutcome hotReloadStylesheet(String cssPath, String cssSource) {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            throw new IllegalStateException("Cannot hot reload stylesheet on a destroyed KairoRuntime");
+        }
+        if (cssPath == null || cssPath.isBlank() || cssSource == null) {
+            return HotReloadOutcome.rejected(String.valueOf(cssPath), "cssPath and CSS source cannot be null or blank", new Diagnostic.Bag());
+        }
+        String normalized = normalizeViewPath(cssPath);
+        String canonical = canonicalViewKey(normalized);
+        if (resourceManager != null) {
+            resourceManager.invalidate(normalized);
+            resourceManager.invalidate(canonical);
+            resourceManager.invalidate("kairo/" + canonical);
+        }
+
+        CssStylesheet parsedSheet = cssParser.parse(cssSource);
+        hotReloadedStylesheets.put(canonical, parsedSheet);
+        hotReloadedStylesheets.put(normalized, parsedSheet);
+
+        if (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted()) {
+            if (defaultNavigationStylesheet == null || navigationHostActive || activeShellViewPath != null || activeRootViewPath != null) {
+                this.defaultNavigationStylesheet = parsedSheet;
+                this.stylesheet = parsedSheet;
+            } else {
+                this.stylesheet = parsedSheet;
+            }
+            for (Map.Entry<String, SlotFragmentMount> entry : new ArrayList<>(activeSlotFragments.entrySet())) {
+                SlotFragmentMount cur = entry.getValue();
+                CssStylesheet updatedFragSheet = resolveEffectiveStylesheet(
+                        cur.document(),
+                        new ViewSource(null, null),
+                        cur.viewPath()
+                );
+                if (this.stylesheet != null && updatedFragSheet != null && this.stylesheet != updatedFragSheet) {
+                    updatedFragSheet = mergeStylesheets(List.of(this.stylesheet, updatedFragSheet));
+                }
+                activeSlotFragments.put(entry.getKey(), new SlotFragmentMount(
+                        cur.routeName(),
+                        cur.viewPath(),
+                        cur.document(),
+                        updatedFragSheet,
+                        cur.model(),
+                        cur.modelMetadata()
+                ));
+            }
+            bindingCache.clear();
+            recompute();
+        }
+        return HotReloadOutcome.applied(normalized);
+    }
+
+    private void invalidateResourceAndCache(String normalized, String canonical, IRDocument parsed, String xml) {
+        if (resourceManager != null) {
+            resourceManager.invalidate(normalized);
+            resourceManager.invalidate(canonical);
+            resourceManager.invalidate("kairo/" + canonical);
+        }
+        parsedDocumentCache.put(normalized, new ParsedDocumentEntry(xml, parsed));
+        parsedDocumentCache.put(canonical, new ParsedDocumentEntry(xml, parsed));
+        if (registeredViews.containsKey(normalized)) {
+            ViewSource existing = registeredViews.get(normalized);
+            registeredViews.put(normalized, new ViewSource(xml, existing != null ? existing.stylesheet() : null));
+        }
+        if (registeredViews.containsKey(canonical)) {
+            ViewSource existing = registeredViews.get(canonical);
+            registeredViews.put(canonical, new ViewSource(xml, existing != null ? existing.stylesheet() : null));
+        }
+    }
+
+    private static String canonicalViewKey(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String n = normalizeViewPath(raw);
+        if (n.startsWith("kairo/")) {
+            return n.substring("kairo/".length());
+        }
+        return n;
+    }
+
+    private static String firstDiagnosticError(Diagnostic.Bag diagnostics) {
+        if (diagnostics == null) {
+            return "Hot reload validation failed";
+        }
+        for (Diagnostic d : diagnostics.all()) {
+            if (d.severity() == Diagnostic.Severity.ERROR) {
+                return d.toString();
+            }
+        }
+        return "Hot reload validation failed";
     }
 
     public RuntimeState state() {
@@ -520,6 +820,9 @@ public final class KairoRuntime {
             unmount();
         }
         runtimeState = RuntimeState.MOUNTING;
+        if (!mountingFromNavigation) {
+            this.activeRootViewPath = null;
+        }
         this.rootIR = rootIR;
         this.componentDefinitions = componentDefinitions != null ? componentDefinitions : Map.of();
         this.stylesheet = stylesheet;
@@ -534,6 +837,7 @@ public final class KairoRuntime {
         }
         if (model instanceof KairoView<?> kv) {
             kv.attachI18n(this.i18n);
+            kv.attachOfflineSyncQueue(this.offlineSyncQueue);
             if (!mountingFromNavigation) {
                 kv.attachNavigationContext(navigation, NavigationArgs.empty());
             }
@@ -569,6 +873,7 @@ public final class KairoRuntime {
             if (strictConsistencyChecks) {
                 verifyRendererConsistency();
             }
+            notifyFrameListeners();
         } catch (RuntimeException ex) {
             try {
                 unmount();
@@ -664,6 +969,7 @@ public final class KairoRuntime {
         }
         runtimeState = RuntimeState.RECONCILING;
         int passes = 0;
+        boolean frameCommitted = false;
         try {
             do {
                 if (++passes > MAX_RECOMPUTE_PASSES) {
@@ -743,11 +1049,15 @@ public final class KairoRuntime {
                 if (strictConsistencyChecks) {
                     verifyRendererConsistency();
                 }
+                frameCommitted = true;
             } while (recomputeQueued);
         } finally {
             recomputeQueued = false;
             if (runtimeState == RuntimeState.RECONCILING) {
                 runtimeState = RuntimeState.MOUNTED;
+            }
+            if (frameCommitted && runtimeState == RuntimeState.MOUNTED) {
+                notifyFrameListeners();
             }
         }
     }
@@ -781,7 +1091,9 @@ public final class KairoRuntime {
             bindingCache.clear();
             dirtySources.clear();
             disposeSlotSubscriptions();
+            disposeOfflineQueueSubscriptions();
             activeShellViewPath = null;
+            activeRootViewPath = null;
             activeSlotFragments.clear();
             uiStateEntries.clear();
             uiStateTokenIndex.clear();
@@ -897,6 +1209,14 @@ public final class KairoRuntime {
             navigationSubscription = null;
         }
         this.i18n.removeLocaleListener(this.i18nListener);
+        for (int i = 0; i < hotReloaderDetachHooks.size(); i++) {
+            try {
+                hotReloaderDetachHooks.get(i).run();
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup
+            }
+        }
+        hotReloaderDetachHooks.clear();
         unmount();
         navigation.dispose();
         registeredViews.clear();
@@ -913,6 +1233,7 @@ public final class KairoRuntime {
         model = null;
         modelMetadata = null;
         recomputeQueued = false;
+        frameListeners.clear();
         lifecycleScope.onDestroy();
         runtimeState = RuntimeState.DISPOSED;
     }
@@ -952,6 +1273,7 @@ public final class KairoRuntime {
 
         if (targetModel instanceof KairoView<?> kv) {
             kv.attachI18n(this.i18n);
+            kv.attachOfflineSyncQueue(this.offlineSyncQueue);
             kv.attachNavigationContext(navigation, entry.args());
             kv.ensureInitialized();
             kv.notifyOnEnter(entry.args());
@@ -973,6 +1295,7 @@ public final class KairoRuntime {
 
             boolean prevFlag = this.mountingFromNavigation;
             this.mountingFromNavigation = true;
+            this.activeRootViewPath = normalizeViewPath(viewPath);
             try {
                 mountValidated(doc, effectiveSheet, targetModel, navigationViewport);
             } finally {
@@ -1042,6 +1365,7 @@ public final class KairoRuntime {
         Object shellModel = instantiateTargetModel(shellDoc, shellViewPath);
         if (shellModel instanceof KairoView<?> shellKv) {
             shellKv.attachI18n(this.i18n);
+            shellKv.attachOfflineSyncQueue(this.offlineSyncQueue);
             shellKv.attachNavigationContext(navigation, entry.args());
             shellKv.ensureInitialized();
             shellKv.notifyOnEnter(entry.args());
@@ -1155,6 +1479,12 @@ public final class KairoRuntime {
         String parentDir = parentDirectory(normalizeViewPath(viewPath));
         for (String styleImport : doc.styleImports()) {
             String normalizedImport = normalizeViewPath(styleImport);
+            String canonicalImport = canonicalViewKey(normalizedImport);
+            CssStylesheet hot = hotReloadedStylesheets.get(canonicalImport);
+            if (hot != null) {
+                toMerge.add(hot);
+                continue;
+            }
             String cssText = resolveResourceTextWithFallback(normalizedImport);
             if (cssText == null && !parentDir.isEmpty()) {
                 cssText = resolveResourceTextWithFallback(parentDir + "/" + normalizedImport);
@@ -1339,6 +1669,42 @@ public final class KairoRuntime {
 
     public List<List<RenderPatch>> patchHistory() {
         return List.copyOf(patchHistory);
+    }
+
+    public Object activeModel() {
+        return model;
+    }
+
+    public Map<String, Object> activeSlotModels() {
+        if (activeSlotFragments.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, SlotFragmentMount> entry : activeSlotFragments.entrySet()) {
+            if (entry.getValue() != null && entry.getValue().model() != null) {
+                copy.put(entry.getKey(), entry.getValue().model());
+            }
+        }
+        return Collections.unmodifiableMap(copy);
+    }
+
+    public Disposable addFrameListener(Runnable listener) {
+        Objects.requireNonNull(listener, "listener cannot be null");
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            return () -> {};
+        }
+        frameListeners.add(listener);
+        return () -> frameListeners.remove(listener);
+    }
+
+    private void notifyFrameListeners() {
+        for (Runnable listener : frameListeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+                // DevTools/frame listeners must not break render commits
+            }
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -1606,11 +1972,42 @@ public final class KairoRuntime {
 
         lifecycleScope.ownForMount(runtimeUiStatePulse.subscribeAny(this::onUiStateSyncPulse));
         lifecycleScope.ownForMount(i18nPulse.subscribeAny(() -> onSourceMutated(i18nPulse)));
+        subscribeOfflineQueueDependencies();
 
         subscribeTargetModel(model, modelMetadata, seen, null);
         for (SlotFragmentMount slotMount : activeSlotFragments.values()) {
             subscribeTargetModel(slotMount.model(), slotMount.modelMetadata(), seen, slotDisposables);
         }
+    }
+
+    private void subscribeOfflineQueueDependencies() {
+        disposeOfflineQueueSubscriptions();
+        if (offlineSyncQueue == null || lifecycleScope.isDestroyed()) {
+            return;
+        }
+        offlineQueueDisposables.add(offlineSyncQueue.onlineState().subscribeAny(
+                () -> onSourceMutated(offlineSyncQueue.onlineState())));
+        offlineQueueDisposables.add(offlineSyncQueue.pendingCountState().subscribeAny(
+                () -> onSourceMutated(offlineSyncQueue.pendingCountState())));
+        offlineQueueDisposables.add(offlineSyncQueue.deadLetterCountState().subscribeAny(
+                () -> onSourceMutated(offlineSyncQueue.deadLetterCountState())));
+        offlineQueueDisposables.add(offlineSyncQueue.syncStatusState().subscribeAny(
+                () -> onSourceMutated(offlineSyncQueue.syncStatusState())));
+        offlineQueueDisposables.add(offlineSyncQueue.lastErrorState().subscribeAny(
+                () -> onSourceMutated(offlineSyncQueue.lastErrorState())));
+        offlineQueueDisposables.add(offlineSyncQueue.lastSyncedAtState().subscribeAny(
+                () -> onSourceMutated(offlineSyncQueue.lastSyncedAtState())));
+    }
+
+    private void disposeOfflineQueueSubscriptions() {
+        for (int i = 0; i < offlineQueueDisposables.size(); i++) {
+            try {
+                offlineQueueDisposables.get(i).dispose();
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup
+            }
+        }
+        offlineQueueDisposables.clear();
     }
 
     private void onLocaleChanged() {

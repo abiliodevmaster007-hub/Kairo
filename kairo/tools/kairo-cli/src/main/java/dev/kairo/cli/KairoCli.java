@@ -154,8 +154,13 @@ public final class KairoCli {
             };
             dev.kairo.resources.ResourceManager rm = new dev.kairo.resources.ResourceManager(diskLoader);
             dev.kairo.platform.web.KairoWebServer server = new dev.kairo.platform.web.KairoWebServer(port, rm);
+            boolean watch = !hasFlag(args, "--no-watch");
+            if (watch) {
+                server.enableHotReload(workDir);
+            }
             server.start();
-            out.println("Kairo Web Server started at http://localhost:" + port + " (project dir: " + workDir + ")");
+            out.println("Kairo Web Server started at http://localhost:" + port + " (project dir: " + workDir
+                    + ", hotReload=" + watch + ")");
             out.println("Press Ctrl+C to stop.");
             Thread.currentThread().join();
             return 0;

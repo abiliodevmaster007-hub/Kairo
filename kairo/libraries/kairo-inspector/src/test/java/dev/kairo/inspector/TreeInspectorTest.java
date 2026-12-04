@@ -1,21 +1,48 @@
 package dev.kairo.inspector;
 
+import dev.kairo.annotations.UIState;
+import dev.kairo.components.api.ComponentRegistry;
+import dev.kairo.components.basic.BasicComponents;
+import dev.kairo.components.input.InputComponents;
 import dev.kairo.core.KairoId;
 import dev.kairo.core.StableKey;
+import dev.kairo.css.CssStylesheet;
+import dev.kairo.css.KairoCssParser;
+import dev.kairo.layout.LayoutConstraints;
+import dev.kairo.lifecycle.Disposable;
 import dev.kairo.runtime.KairoRuntime;
+import dev.kairo.runtime.KairoView;
 import dev.kairo.runtime.VirtualNode;
 import dev.kairo.state.State;
 import dev.kairo.style.ComputedStyle;
+import dev.kairo.testkit.FakeRenderer;
+import dev.kairo.xml.KairoXmlParser;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 final class TreeInspectorTest {
+
+    public static final class SampleInspectorView extends KairoView<Void> {
+        @UIState
+        String username = "maria";
+
+        @UIState
+        String secretToken = "top-secret-jwt";
+
+        public final State<Integer> clickCount = State.of(0);
+
+        public void increment() {
+            clickCount.set(clickCount.get() + 1);
+            setState(() -> username = "maria-updated");
+        }
+    }
 
     @Test
     void redactsPasswordsTokensPinsAndSensitivePropsWithoutLeakingSecrets() {
@@ -115,5 +142,66 @@ final class TreeInspectorTest {
         String dump = new TreeInspector().dumpBindings(flakyModel);
         assertThat(dump).contains("safe = ok");
         assertThat(dump).contains("broken = <error: eval boom>");
+    }
+
+    @Test
+    void collectSnapshotAndJsonInspectUiStateMaskSecretsAndNotifyFrameListeners() {
+        ComponentRegistry registry = new ComponentRegistry();
+        BasicComponents.registerAll(registry);
+        InputComponents.registerAll(registry);
+
+        FakeRenderer renderer = new FakeRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        AtomicInteger frameCommits = new AtomicInteger(0);
+        Disposable frameSub = runtime.addFrameListener(frameCommits::incrementAndGet);
+
+        String xml = """
+                <Screen id="rootScreen">
+                  <Text id="greeting" class="headline" value="{username}"/>
+                  <Input id="secretInput" type="password" value="{secretToken}"/>
+                </Screen>
+                """;
+        var doc = new KairoXmlParser().parseDocument("inspector_view.xml", xml);
+        CssStylesheet sheet = new KairoCssParser().parse(".headline { color: #38BDF8; font-size: 18px; }");
+        SampleInspectorView view = new SampleInspectorView();
+
+        runtime.mount(doc, sheet, view, LayoutConstraints.fixed(400, 700));
+        assertThat(frameCommits.get()).isEqualTo(1);
+
+        TreeInspector inspector = new TreeInspector();
+        TreeInspector.InspectorSnapshot initialSnap = inspector.collectSnapshot(runtime, renderer);
+        assertThat(initialSnap.consistent()).isTrue();
+        assertThat(initialSnap.stateEntries())
+                .anySatisfy(e -> {
+                    assertThat(e.name()).isEqualTo("username");
+                    assertThat(e.value()).isEqualTo("maria");
+                })
+                .anySatisfy(e -> {
+                    assertThat(e.name()).isEqualTo("secretToken");
+                    assertThat(e.value()).isEqualTo(SecretRedactor.REDACTED_MASK);
+                });
+
+        String json = inspector.snapshotJson("sess-1", runtime, renderer);
+        assertThat(json).contains("\"type\":\"inspectorSnapshot\"");
+        assertThat(json).contains("\"sessionId\":\"sess-1\"");
+        assertThat(json).contains("\"username\"");
+        assertThat(json).contains("\"maria\"");
+        assertThat(json).contains(SecretRedactor.REDACTED_MASK);
+        assertThat(json).doesNotContain("top-secret-jwt");
+
+        String traceJson = inspector.styleTraceJson("sess-1", runtime, "greeting");
+        assertThat(traceJson).contains("\"type\":\"styleTrace\"");
+        assertThat(traceJson).contains("\"found\":true");
+        assertThat(traceJson).contains("#38BDF8");
+
+        view.increment();
+        assertThat(frameCommits.get()).isGreaterThanOrEqualTo(2);
+
+        String updatedJson = inspector.snapshotJson("sess-1", runtime, renderer);
+        assertThat(updatedJson).contains("maria-updated");
+        assertThat(updatedJson).doesNotContain("top-secret-jwt");
+
+        frameSub.dispose();
+        runtime.destroy();
     }
 }

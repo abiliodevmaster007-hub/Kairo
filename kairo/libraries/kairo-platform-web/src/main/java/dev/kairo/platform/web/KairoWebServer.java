@@ -1,9 +1,13 @@
 package dev.kairo.platform.web;
 
+import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.events.UIEvent;
 import dev.kairo.layout.LayoutConstraints;
+import dev.kairo.lifecycle.Disposable;
 import dev.kairo.renderer.api.RenderPatch;
 import dev.kairo.resources.ResourceManager;
+import dev.kairo.xml.XmlDirectoryWatcher;
+import dev.kairo.xml.XmlHotReloader;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -14,6 +18,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
@@ -122,7 +127,10 @@ public final class KairoWebServer {
                 <script>
                     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
                     const wsUrl = wsProtocol + '//' + window.location.host + '/ws?path=' + encodeURIComponent(window.location.pathname);
-                    const ws = new WebSocket(wsUrl);
+                    const offlineStorageKey = 'kairo_offline_events:' + window.location.pathname;
+                    let ws = null;
+                    let reconnectAttempts = 0;
+                    let reconnectTimer = null;
 
                     const root = document.getElementById('kairo-root');
                     const domNodes = new Map();
@@ -136,42 +144,138 @@ public final class KairoWebServer {
                     let lastSentW = 0;
                     let lastSentH = 0;
 
-                    ws.onopen = () => {
-                        lastSentW = Math.max(320, Math.round(window.innerWidth));
-                        lastSentH = Math.max(320, Math.round(window.innerHeight));
-                        ws.send(JSON.stringify({
-                            type: 'hello',
-                            width: lastSentW,
-                            height: lastSentH
-                        }));
-                    };
-
-                    ws.onmessage = (event) => {
+                    function loadOfflineEvents() {
                         try {
-                            const msg = JSON.parse(event.data);
-                            if (msg.type === 'patchBatch' && Array.isArray(msg.patches)) {
-                                for (const patch of msg.patches) {
-                                    applyPatch(patch);
-                                }
-                            } else if (msg.type === 'routeSync') {
-                                if (msg.path && window.location.pathname !== msg.path) {
-                                    window.history.pushState({}, '', msg.path);
+                            const raw = window.localStorage.getItem(offlineStorageKey);
+                            const parsed = raw ? JSON.parse(raw) : [];
+                            return Array.isArray(parsed) ? parsed : [];
+                        } catch (_) {
+                            return [];
+                        }
+                    }
+
+                    function saveOfflineEvents(events) {
+                        try {
+                            if (!events || events.length === 0) {
+                                window.localStorage.removeItem(offlineStorageKey);
+                            } else {
+                                window.localStorage.setItem(offlineStorageKey, JSON.stringify(events));
+                            }
+                        } catch (_) {}
+                    }
+
+                    const offlineEventQueue = loadOfflineEvents();
+
+                    function queueOfflineEvent(payload) {
+                        if (payload && payload.eventType === 'input' && payload.targetId) {
+                            for (let i = offlineEventQueue.length - 1; i >= 0; i--) {
+                                if (offlineEventQueue[i].eventType === 'input' && offlineEventQueue[i].targetId === payload.targetId) {
+                                    offlineEventQueue[i] = payload;
+                                    saveOfflineEvents(offlineEventQueue);
+                                    return;
                                 }
                             }
-                        } catch (err) {
-                            console.error('Kairo WS Error:', err);
                         }
-                    };
+                        offlineEventQueue.push(payload);
+                        if (offlineEventQueue.length > 500) {
+                            offlineEventQueue.shift();
+                        }
+                        saveOfflineEvents(offlineEventQueue);
+                    }
 
-                    ws.onerror = (err) => {
-                        console.error('Kairo WebSocket transport error:', err);
-                    };
+                    function flushOfflineEvents() {
+                        if (!ws || ws.readyState !== WebSocket.OPEN || !navigator.onLine) return;
+                        while (offlineEventQueue.length > 0 && ws.readyState === WebSocket.OPEN) {
+                            const next = offlineEventQueue.shift();
+                            try {
+                                ws.send(JSON.stringify(next));
+                            } catch (_) {
+                                offlineEventQueue.unshift(next);
+                                break;
+                            }
+                        }
+                        saveOfflineEvents(offlineEventQueue);
+                    }
+
+                    function sendConnectivityState() {
+                        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+                        ws.send(JSON.stringify({ type: 'connectivity', online: navigator.onLine !== false }));
+                    }
+
+                    function scheduleReconnect() {
+                        if (reconnectTimer) return;
+                        const delay = Math.min(10000, 300 * Math.pow(2, Math.min(reconnectAttempts, 5)));
+                        reconnectAttempts++;
+                        reconnectTimer = setTimeout(() => {
+                            reconnectTimer = null;
+                            connectWebSocket();
+                        }, delay);
+                    }
+
+                    function connectWebSocket() {
+                        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                            return;
+                        }
+                        ws = new WebSocket(wsUrl);
+                        ws.onopen = () => {
+                            reconnectAttempts = 0;
+                            lastSentW = Math.max(320, Math.round(window.innerWidth));
+                            lastSentH = Math.max(320, Math.round(window.innerHeight));
+                            ws.send(JSON.stringify({
+                                type: 'hello',
+                                width: lastSentW,
+                                height: lastSentH
+                            }));
+                            sendConnectivityState();
+                            flushOfflineEvents();
+                        };
+
+                        ws.onmessage = (event) => {
+                            try {
+                                const msg = JSON.parse(event.data);
+                                if (msg.type === 'patchBatch' && Array.isArray(msg.patches)) {
+                                    for (const patch of msg.patches) {
+                                        applyPatch(patch);
+                                    }
+                                } else if (msg.type === 'routeSync') {
+                                    if (msg.path && window.location.pathname !== msg.path) {
+                                        window.history.pushState({}, '', msg.path);
+                                    }
+                                }
+                            } catch (err) {
+                                console.error('Kairo WS Error:', err);
+                            }
+                        };
+
+                        ws.onerror = (err) => {
+                            console.error('Kairo WebSocket transport error:', err);
+                        };
+
+                        ws.onclose = () => {
+                            scheduleReconnect();
+                        };
+                    }
+
+                    connectWebSocket();
+
+                    window.addEventListener('online', () => {
+                        if (ws && ws.readyState === WebSocket.OPEN) {
+                            sendConnectivityState();
+                            flushOfflineEvents();
+                        } else {
+                            connectWebSocket();
+                        }
+                    });
+
+                    window.addEventListener('offline', () => {
+                        sendConnectivityState();
+                    });
 
                     let resizeTimer = null;
                     window.addEventListener('resize', () => {
                         if (resizeTimer) clearTimeout(resizeTimer);
                         resizeTimer = setTimeout(() => {
-                            if (ws.readyState !== WebSocket.OPEN) return;
+                            if (!ws || ws.readyState !== WebSocket.OPEN) return;
                             const w = Math.max(320, Math.round(window.innerWidth));
                             const h = Math.max(320, Math.round(window.innerHeight));
                             if (w === lastSentW && h === lastSentH) return;
@@ -189,7 +293,7 @@ public final class KairoWebServer {
                     });
 
                     window.addEventListener('popstate', () => {
-                        if (ws.readyState === WebSocket.OPEN) {
+                        if (ws && ws.readyState === WebSocket.OPEN) {
                             ws.send(JSON.stringify({ type: 'historyPop', path: window.location.pathname }));
                         }
                     });
@@ -233,9 +337,12 @@ public final class KairoWebServer {
                     }
 
                     function sendRawEvent(eventType, targetId, value) {
-                        if (ws.readyState !== WebSocket.OPEN) return;
                         const payload = { eventType, targetId };
                         if (value !== undefined) payload.value = String(value);
+                        if (!ws || ws.readyState !== WebSocket.OPEN || navigator.onLine === false) {
+                            queueOfflineEvent(payload);
+                            return;
+                        }
                         ws.send(JSON.stringify(payload));
                     }
 
@@ -628,6 +735,439 @@ public final class KairoWebServer {
             </html>
             """;
 
+    private static final String DEVTOOLS_HTML = """
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Kairo DevTools — Real-Time State & Tree Inspector</title>
+                <style>
+                    * { box-sizing: border-box; }
+                    html, body {
+                        margin: 0;
+                        padding: 0;
+                        width: 100%;
+                        height: 100%;
+                        background: #0B0D12;
+                        color: #E4E4E7;
+                        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                        font-size: 13px;
+                    }
+                    .shell {
+                        display: grid;
+                        grid-template-rows: 48px 1fr;
+                        height: 100vh;
+                    }
+                    header {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 12px;
+                        padding: 0 16px;
+                        background: #12151E;
+                        border-bottom: 1px solid #232838;
+                    }
+                    .brand {
+                        display: flex;
+                        align-items: center;
+                        gap: 10px;
+                        font-weight: 600;
+                        letter-spacing: 0.01em;
+                        color: #F4F4F5;
+                    }
+                    .controls {
+                        display: flex;
+                        align-items: center;
+                        gap: 8px;
+                    }
+                    select, button {
+                        background: #1A1F2E;
+                        color: #E4E4E7;
+                        border: 1px solid #2E354A;
+                        border-radius: 6px;
+                        padding: 6px 10px;
+                        font-size: 12px;
+                        cursor: pointer;
+                    }
+                    button:hover {
+                        border-color: #6366F1;
+                    }
+                    main {
+                        display: grid;
+                        grid-template-columns: 360px 1fr 380px;
+                        min-height: 0;
+                    }
+                    section {
+                        border-right: 1px solid #232838;
+                        display: flex;
+                        flex-direction: column;
+                        min-height: 0;
+                    }
+                    section:last-child {
+                        border-right: none;
+                    }
+                    .panel-head {
+                        padding: 10px 14px;
+                        background: #10131C;
+                        border-bottom: 1px solid #232838;
+                        font-size: 11px;
+                        font-weight: 600;
+                        text-transform: uppercase;
+                        letter-spacing: 0.06em;
+                        color: #9CA3AF;
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: center;
+                    }
+                    .panel-body {
+                        padding: 12px;
+                        overflow: auto;
+                        flex: 1;
+                    }
+                    .kv-grid {
+                        display: grid;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        gap: 8px;
+                        margin-bottom: 12px;
+                    }
+                    .metric-card {
+                        background: #141824;
+                        border: 1px solid #232838;
+                        border-radius: 8px;
+                        padding: 8px 10px;
+                    }
+                    .metric-label {
+                        font-size: 11px;
+                        color: #9CA3AF;
+                        margin-bottom: 2px;
+                    }
+                    .metric-value {
+                        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                        font-size: 13px;
+                        color: #F4F4F5;
+                    }
+                    table {
+                        width: 100%;
+                        border-collapse: collapse;
+                        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                        font-size: 12px;
+                    }
+                    th, td {
+                        text-align: left;
+                        padding: 6px 8px;
+                        border-bottom: 1px solid #1E2333;
+                        vertical-align: top;
+                        word-break: break-word;
+                    }
+                    th {
+                        color: #9CA3AF;
+                        font-weight: 600;
+                    }
+                    .tree-node {
+                        padding: 4px 6px;
+                        border-radius: 4px;
+                        cursor: pointer;
+                        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                        font-size: 12px;
+                        white-space: nowrap;
+                    }
+                    .tree-node:hover {
+                        background: #1B2133;
+                    }
+                    .tree-node.selected {
+                        background: #273052;
+                        color: #C7D2FE;
+                    }
+                    .node-tag {
+                        color: #818CF8;
+                    }
+                    .node-id {
+                        color: #34D399;
+                    }
+                    .node-bounds {
+                        color: #71717A;
+                        margin-left: 6px;
+                    }
+                    pre {
+                        margin: 0;
+                        padding: 10px;
+                        background: #141824;
+                        border: 1px solid #232838;
+                        border-radius: 6px;
+                        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                        font-size: 11.5px;
+                        overflow: auto;
+                        white-space: pre-wrap;
+                        word-break: break-word;
+                    }
+                    .subhead {
+                        margin: 12px 0 6px;
+                        font-size: 11px;
+                        font-weight: 600;
+                        text-transform: uppercase;
+                        letter-spacing: 0.05em;
+                        color: #9CA3AF;
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="shell">
+                    <header>
+                        <div class="brand">
+                            <span>Kairo DevTools</span>
+                            <span id="connStatus" style="font-size:12px;color:#9CA3AF;">Connecting...</span>
+                        </div>
+                        <div class="controls">
+                            <select id="sessionSelect"></select>
+                            <button id="refreshBtn" type="button">Refresh Snapshot</button>
+                        </div>
+                    </header>
+                    <main>
+                        <section>
+                            <div class="panel-head">
+                                <span>State &amp; Performance</span>
+                                <span id="routeBadge">-</span>
+                            </div>
+                            <div class="panel-body">
+                                <div id="summaryGrid" class="kv-grid"></div>
+                                <div class="subhead">Model &amp; Binding State</div>
+                                <table>
+                                    <thead>
+                                        <tr><th>Scope</th><th>Name</th><th>Kind</th><th>Value</th></tr>
+                                    </thead>
+                                    <tbody id="stateRows"></tbody>
+                                </table>
+                            </div>
+                        </section>
+                        <section>
+                            <div class="panel-head">
+                                <span>Virtual Tree</span>
+                                <span id="treeStats">0 nodes</span>
+                            </div>
+                            <div id="treeContainer" class="panel-body"></div>
+                        </section>
+                        <section>
+                            <div class="panel-head">
+                                <span>Node Inspector &amp; Style Trace</span>
+                                <span id="selectedLogical">-</span>
+                            </div>
+                            <div class="panel-body">
+                                <div class="subhead">Properties &amp; Computed Style</div>
+                                <pre id="nodeDetails">Select a node in the tree.</pre>
+                                <div class="subhead">Style Resolution Trace</div>
+                                <pre id="styleTraceOut">Click a node with a logicalId to inspect CSS cascade rules.</pre>
+                            </div>
+                        </section>
+                    </main>
+                </div>
+                <script>
+                    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    const querySession = new URLSearchParams(window.location.search).get('sessionId') || '';
+                    const wsUrl = wsProto + '//' + window.location.host + '/devtools'
+                        + (querySession ? ('?sessionId=' + encodeURIComponent(querySession)) : '');
+
+                    let ws = null;
+                    let latestSnapshot = null;
+                    let selectedNodeId = null;
+                    let selectedLogicalId = null;
+
+                    const connStatus = document.getElementById('connStatus');
+                    const sessionSelect = document.getElementById('sessionSelect');
+                    const refreshBtn = document.getElementById('refreshBtn');
+                    const routeBadge = document.getElementById('routeBadge');
+                    const summaryGrid = document.getElementById('summaryGrid');
+                    const stateRows = document.getElementById('stateRows');
+                    const treeStats = document.getElementById('treeStats');
+                    const treeContainer = document.getElementById('treeContainer');
+                    const selectedLogical = document.getElementById('selectedLogical');
+                    const nodeDetails = document.getElementById('nodeDetails');
+                    const styleTraceOut = document.getElementById('styleTraceOut');
+
+                    function sendMsg(payload) {
+                        if (ws && ws.readyState === WebSocket.OPEN) {
+                            ws.send(JSON.stringify(payload));
+                        }
+                    }
+
+                    function connect() {
+                        ws = new WebSocket(wsUrl);
+                        ws.onopen = () => {
+                            connStatus.textContent = 'Live';
+                            sendMsg({ type: 'inspectSnapshot' });
+                        };
+                        ws.onclose = () => {
+                            connStatus.textContent = 'Reconnecting...';
+                            setTimeout(connect, 1000);
+                        };
+                        ws.onmessage = (evt) => {
+                            try {
+                                const msg = JSON.parse(evt.data);
+                                if (msg.type === 'devtoolsSessions') {
+                                    renderSessions(msg.sessions || [], msg.selectedSessionId || '');
+                                } else if (msg.type === 'inspectorSnapshot') {
+                                    latestSnapshot = msg;
+                                    renderSnapshot(msg);
+                                } else if (msg.type === 'styleTrace') {
+                                    styleTraceOut.textContent = JSON.stringify(msg, null, 2);
+                                }
+                            } catch (err) {
+                                console.error('DevTools parse error:', err);
+                            }
+                        };
+                    }
+
+                    function renderSessions(list, selectedId) {
+                        sessionSelect.innerHTML = '';
+                        if (list.length === 0) {
+                            const opt = document.createElement('option');
+                            opt.value = '';
+                            opt.textContent = 'No active sessions';
+                            sessionSelect.appendChild(opt);
+                            return;
+                        }
+                        for (const sid of list) {
+                            const opt = document.createElement('option');
+                            opt.value = sid;
+                            opt.textContent = sid;
+                            if (sid === selectedId) opt.selected = true;
+                            sessionSelect.appendChild(opt);
+                        }
+                    }
+
+                    function addCard(label, value) {
+                        const card = document.createElement('div');
+                        card.className = 'metric-card';
+                        const l = document.createElement('div');
+                        l.className = 'metric-label';
+                        l.textContent = label;
+                        const v = document.createElement('div');
+                        v.className = 'metric-value';
+                        v.textContent = value;
+                        card.appendChild(l);
+                        card.appendChild(v);
+                        summaryGrid.appendChild(card);
+                    }
+
+                    function renderSnapshot(snap) {
+                        routeBadge.textContent = snap.routeName ? (snap.routeName + ' (' + (snap.routePath || '') + ')') : '-';
+                        summaryGrid.innerHTML = '';
+                        if (snap.active === false) {
+                            addCard('Status', 'No active session');
+                            stateRows.innerHTML = '';
+                            treeContainer.textContent = 'Open "/" in another tab to start a Kairo Web session.';
+                            treeStats.textContent = '0 nodes';
+                            return;
+                        }
+                        const perf = snap.performance || {};
+                        const sync = snap.offlineSync || {};
+                        addCard('Runtime', (snap.runtimeState || '-') + (snap.consistent ? ' (OK)' : ' (DRIFT)'));
+                        addCard('Theme / Locale', (snap.theme || '-') + ' / ' + (snap.locale || '-'));
+                        addCard('Total Frame', (perf.totalMillis || 0) + ' ms');
+                        addCard('Patches / Nodes', (snap.totalPatches || 0) + ' / ' + (snap.mountedNodes || 0));
+                        addCard('Style / Layout', (perf.styleResolutionMillis || 0) + ' / ' + (perf.layoutMillis || 0) + ' ms');
+                        addCard('Offline Queue', (sync.online === false ? 'OFFLINE' : (sync.status || 'IDLE')) + ' (' + (sync.pendingCount || 0) + ' pending)');
+
+                        stateRows.innerHTML = '';
+                        for (const entry of (snap.stateEntries || [])) {
+                            const tr = document.createElement('tr');
+                            for (const field of [entry.scope, entry.name, entry.kind, entry.value]) {
+                                const td = document.createElement('td');
+                                td.textContent = field == null ? 'null' : String(field);
+                                tr.appendChild(td);
+                            }
+                            stateRows.appendChild(tr);
+                        }
+
+                        treeContainer.innerHTML = '';
+                        let count = 0;
+                        function walk(node, depth) {
+                            if (!node) return;
+                            count++;
+                            const row = document.createElement('div');
+                            row.className = 'tree-node' + (node.id === selectedNodeId ? ' selected' : '');
+                            row.style.paddingLeft = (6 + depth * 14) + 'px';
+
+                            const tag = document.createElement('span');
+                            tag.className = 'node-tag';
+                            tag.textContent = node.componentType;
+                            row.appendChild(tag);
+
+                            if (node.logicalId) {
+                                const lid = document.createElement('span');
+                                lid.className = 'node-id';
+                                lid.textContent = '#' + node.logicalId;
+                                row.appendChild(lid);
+                            }
+
+                            const b = node.bounds || {};
+                            const bounds = document.createElement('span');
+                            bounds.className = 'node-bounds';
+                            bounds.textContent = '[' + b.x + ',' + b.y + ' ' + b.width + 'x' + b.height + ']';
+                            row.appendChild(bounds);
+
+                            row.onclick = () => selectNode(node);
+                            treeContainer.appendChild(row);
+                            if (node.id === selectedNodeId) {
+                                showNodeDetails(node);
+                            }
+                            for (const child of (node.children || [])) {
+                                walk(child, depth + 1);
+                            }
+                        }
+                        if (snap.tree) {
+                            walk(snap.tree, 0);
+                        }
+                        treeStats.textContent = count + ' nodes';
+                    }
+
+                    function showNodeDetails(node) {
+                        selectedLogical.textContent = node.logicalId ? ('#' + node.logicalId) : node.id;
+                        nodeDetails.textContent = JSON.stringify({
+                            id: node.id,
+                            componentType: node.componentType,
+                            logicalId: node.logicalId,
+                            stableKey: node.stableKey,
+                            bounds: node.bounds,
+                            overflowPolicy: node.overflowPolicy,
+                            visualStates: node.visualStates,
+                            props: node.props,
+                            style: node.style,
+                            virtualListWindow: node.virtualListWindow
+                        }, null, 2);
+                    }
+
+                    function selectNode(node) {
+                        selectedNodeId = node.id;
+                        selectedLogicalId = node.logicalId;
+                        showNodeDetails(node);
+                        if (latestSnapshot) renderSnapshot(latestSnapshot);
+                        if (node.logicalId) {
+                            sendMsg({
+                                type: 'inspectStyleTrace',
+                                sessionId: latestSnapshot ? latestSnapshot.sessionId : '',
+                                logicalId: node.logicalId
+                            });
+                        } else {
+                            styleTraceOut.textContent = 'Node has no logicalId.';
+                        }
+                    }
+
+                    sessionSelect.addEventListener('change', () => {
+                        selectedNodeId = null;
+                        selectedLogicalId = null;
+                        sendMsg({ type: 'selectSession', sessionId: sessionSelect.value });
+                    });
+                    refreshBtn.addEventListener('click', () => {
+                        sendMsg({ type: 'inspectSnapshot' });
+                    });
+
+                    connect();
+                </script>
+            </body>
+            </html>
+            """;
+
     private final int port;
     private final ResourceManager resourceManager;
     private final WebSessionManager sessionManager;
@@ -635,11 +1175,37 @@ public final class KairoWebServer {
     private ServerSocket serverSocket;
     private ExecutorService executor;
     private Thread acceptThread;
+    private XmlDirectoryWatcher hotReloadWatcher;
 
     public KairoWebServer(int port, ResourceManager resourceManager) {
+        this(port, resourceManager, null);
+    }
+
+    public KairoWebServer(int port, ResourceManager resourceManager, Path offlineStoreDir) {
         this.port = port;
         this.resourceManager = resourceManager;
-        this.sessionManager = new WebSessionManager(resourceManager);
+        this.sessionManager = new WebSessionManager(resourceManager, offlineStoreDir);
+    }
+
+    public WebSessionManager sessionManager() {
+        return sessionManager;
+    }
+
+    public XmlHotReloader hotReloader() {
+        return sessionManager.hotReloader();
+    }
+
+    public void enableHotReload(Path watchDir) throws IOException {
+        if (watchDir == null || !java.nio.file.Files.isDirectory(watchDir)) {
+            return;
+        }
+        if (hotReloadWatcher != null) {
+            hotReloadWatcher.close();
+        }
+        hotReloadWatcher = new XmlDirectoryWatcher(watchDir, sessionManager.hotReloader());
+        int tracked = hotReloadWatcher.primeBaseline();
+        hotReloadWatcher.start();
+        logInfo("XML Hot Reload active on " + watchDir.toAbsolutePath().normalize() + " (" + tracked + " tracked files)");
     }
 
     public void start() throws IOException {
@@ -661,6 +1227,10 @@ public final class KairoWebServer {
     public void stop() {
         running = false;
         logInfo("Stopping HTTP/WebSocket server on port " + port);
+        if (hotReloadWatcher != null) {
+            hotReloadWatcher.close();
+            hotReloadWatcher = null;
+        }
         if (serverSocket != null) {
             try {
                 serverSocket.close();
@@ -712,10 +1282,27 @@ public final class KairoWebServer {
                 handleWebSocket(socket, in, out, request, query);
                 return;
             }
+            if ("websocket".equalsIgnoreCase(upgrade) && "/devtools".equals(pathOnly)) {
+                handleDevToolsWebSocket(socket, in, out, request, query);
+                return;
+            }
 
             if ("GET".equalsIgnoreCase(request.method) || "HEAD".equalsIgnoreCase(request.method)) {
                 if ("/favicon.ico".equals(pathOnly)) {
                     writeHttpResponse(out, 204, "No Content", "text/plain", new byte[0], true);
+                    return;
+                }
+                if ("/devtools".equals(pathOnly) || "/devtools/".equals(pathOnly)) {
+                    byte[] devtoolsBytes = DEVTOOLS_HTML.getBytes(StandardCharsets.UTF_8);
+                    logInfo("HTTP " + request.method + " " + request.target + " -> 200 (devtools.html)");
+                    writeHttpResponse(out, 200, "OK", "text/html; charset=UTF-8", devtoolsBytes, "HEAD".equalsIgnoreCase(request.method));
+                    return;
+                }
+                if ("/devtools/snapshot.json".equals(pathOnly)) {
+                    String requestedSessionId = extractQueryParam(query, "sessionId");
+                    String snapshotJson = sessionManager.inspectSessionSnapshotJson(requestedSessionId);
+                    byte[] body = snapshotJson.getBytes(StandardCharsets.UTF_8);
+                    writeHttpResponse(out, 200, "OK", "application/json; charset=UTF-8", body, "HEAD".equalsIgnoreCase(request.method));
                     return;
                 }
                 if (pathOnly.startsWith("/assets/")) {
@@ -781,6 +1368,7 @@ public final class KairoWebServer {
 
         final Object writeLock = new Object();
         WebSessionManager.Session session = null;
+        Disposable syncSubscription = null;
         try {
             session = sessionManager.createSession(path, 1280, 800);
             final WebSessionManager.Session activeSession = session;
@@ -794,6 +1382,15 @@ public final class KairoWebServer {
                 }
             });
 
+            syncSubscription = activeSession.runtime().offlineQueue().addListener(snap -> {
+                try {
+                    String syncJson = WebServerProtocol.encodeSyncStatus(activeSession.sessionId(), snap);
+                    sendWebSocketFrame(out, writeLock, 0x1, syncJson.getBytes(StandardCharsets.UTF_8));
+                } catch (IOException ex) {
+                    logError("WS failed sending syncStatus for session " + activeSession.sessionId(), ex);
+                }
+            });
+
             String welcome = WebServerProtocol.encodeWelcome(activeSession.sessionId(), activeSession.reconnectToken(), "web-dom");
             sendWebSocketFrame(out, writeLock, 0x1, welcome.getBytes(StandardCharsets.UTF_8));
 
@@ -803,77 +1400,31 @@ public final class KairoWebServer {
                 String batchJson = WebServerProtocol.encodePatchBatch(activeSession.sessionId(), activeSession.nextSeq(), initialPatches);
                 sendWebSocketFrame(out, writeLock, 0x1, batchJson.getBytes(StandardCharsets.UTF_8));
             }
+            String initialSync = WebServerProtocol.encodeSyncStatus(
+                    activeSession.sessionId(),
+                    activeSession.runtime().offlineQueue().snapshot()
+            );
+            sendWebSocketFrame(out, writeLock, 0x1, initialSync.getBytes(StandardCharsets.UTF_8));
 
             while (!socket.isClosed()) {
-                int b1 = in.read();
-                if (b1 == -1) break;
-                int b2 = in.read();
-                if (b2 == -1) break;
-
-                int opcode = b1 & 0x0F;
-                boolean masked = (b2 & 0x80) != 0;
-                long payloadLength = b2 & 0x7F;
-                if (payloadLength == 126) {
-                    int hi = in.read();
-                    int lo = in.read();
-                    if (hi == -1 || lo == -1) break;
-                    payloadLength = ((hi & 0xFF) << 8) | (lo & 0xFF);
-                } else if (payloadLength == 127) {
-                    payloadLength = 0;
-                    for (int i = 0; i < 8; i++) {
-                        int b = in.read();
-                        if (b == -1) {
-                            payloadLength = -1;
-                            break;
-                        }
-                        payloadLength = (payloadLength << 8) | (b & 0xFF);
-                    }
-                }
-                if (payloadLength < 0 || payloadLength > 10_485_760L) {
-                    logWarn("WS rejected invalid frame length (" + payloadLength + ") on session " + activeSession.sessionId());
+                WsFrame frame = readWebSocketFrame(in);
+                if (frame == null) {
                     break;
                 }
-
-                byte[] masks = new byte[4];
-                if (masked) {
-                    for (int i = 0; i < 4; i++) {
-                        int m = in.read();
-                        if (m == -1) return;
-                        masks[i] = (byte) m;
-                    }
-                }
-
-                byte[] payload = new byte[(int) payloadLength];
-                int read = 0;
-                while (read < payloadLength) {
-                    int r = in.read(payload, read, (int) payloadLength - read);
-                    if (r == -1) break;
-                    read += r;
-                }
-                if (read < payloadLength) {
-                    break;
-                }
-
-                if (masked) {
-                    for (int i = 0; i < payload.length; i++) {
-                        payload[i] = (byte) (payload[i] ^ masks[i % 4]);
-                    }
-                }
-
-                if (opcode == 0x8) {
+                if (frame.opcode == 0x8) {
                     logInfo("WS close frame received for session " + activeSession.sessionId());
                     sendWebSocketFrame(out, writeLock, 0x8, new byte[0]);
                     break;
                 }
-                if (opcode == 0x9) {
-                    sendWebSocketFrame(out, writeLock, 0xA, payload);
+                if (frame.opcode == 0x9) {
+                    sendWebSocketFrame(out, writeLock, 0xA, frame.payload);
                     continue;
                 }
-                if (opcode == 0xA) {
+                if (frame.opcode == 0xA) {
                     continue;
                 }
 
-                String text = new String(payload, StandardCharsets.UTF_8);
+                String text = new String(frame.payload, StandardCharsets.UTF_8);
                 String msgType = WebServerProtocol.extractJsonField(text, "type");
                 if ("hello".equals(msgType) || "viewportResize".equals(msgType)) {
                     try {
@@ -898,6 +1449,22 @@ public final class KairoWebServer {
                     } catch (Throwable ex) {
                         logError("WS historyPop error on session " + activeSession.sessionId(), ex);
                     }
+                } else if ("connectivity".equals(msgType)) {
+                    try {
+                        Boolean onlineFlag = WebServerProtocol.parseConnectivityOnline(text);
+                        if (onlineFlag != null) {
+                            activeSession.runtime().setOnline(onlineFlag);
+                            logInfo("WS session " + activeSession.sessionId() + " connectivity -> " + onlineFlag);
+                        }
+                    } catch (Throwable ex) {
+                        logError("WS connectivity update error on session " + activeSession.sessionId(), ex);
+                    }
+                } else if ("offlineSyncFlush".equals(msgType)) {
+                    try {
+                        activeSession.runtime().offlineQueue().flushAsync();
+                    } catch (Throwable ex) {
+                        logError("WS offlineSyncFlush error on session " + activeSession.sessionId(), ex);
+                    }
                 } else {
                     try {
                         UIEvent event = WebServerProtocol.parseUiEvent(text);
@@ -914,10 +1481,244 @@ public final class KairoWebServer {
         } catch (Throwable ex) {
             logError("WS connection error" + (session != null ? " (session=" + session.sessionId() + ")" : ""), ex);
         } finally {
+            if (syncSubscription != null) {
+                syncSubscription.dispose();
+            }
             if (session != null) {
                 sessionManager.removeSession(session.sessionId());
             }
         }
+    }
+
+    private void handleDevToolsWebSocket(Socket socket, InputStream in, OutputStream out, HttpRequest request, String query)
+            throws IOException {
+        String key = request.headers.get("sec-websocket-key");
+        if (key == null || key.isBlank()) {
+            writeHttpResponse(out, 400, "Bad Request", "text/plain; charset=UTF-8",
+                    "Missing Sec-WebSocket-Key".getBytes(StandardCharsets.UTF_8), false);
+            return;
+        }
+
+        String acceptKey = computeWebSocketAccept(key.trim());
+        String handshake = "HTTP/1.1 101 Switching Protocols\r\n"
+                + "Upgrade: websocket\r\n"
+                + "Connection: Upgrade\r\n"
+                + "Sec-WebSocket-Accept: " + acceptKey + "\r\n\r\n";
+        out.write(handshake.getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+
+        logInfo("DevTools WS upgraded -> 101 (remote=" + socket.getRemoteSocketAddress() + ")");
+
+        final Object writeLock = new Object();
+        final Object attachLock = new Object();
+        final String[] targetSessionId = new String[] { extractQueryParam(query, "sessionId") };
+        final String[] attachedSessionId = new String[] { null };
+        final Disposable[] frameSub = new Disposable[] { null };
+        final Disposable[] syncSub = new Disposable[] { null };
+
+        Runnable sendCurrentSnapshot = () -> {
+            String sid;
+            synchronized (attachLock) {
+                sid = attachedSessionId[0] != null ? attachedSessionId[0] : targetSessionId[0];
+            }
+            try {
+                String json = sessionManager.inspectSessionSnapshotJson(sid);
+                sendWebSocketFrame(out, writeLock, 0x1, json.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+                // Socket closed
+            }
+        };
+
+        Runnable sendSessionsList = () -> {
+            List<String> ids = sessionManager.listSessionIds();
+            String selected;
+            synchronized (attachLock) {
+                selected = attachedSessionId[0] != null ? attachedSessionId[0] : "";
+            }
+            StringBuilder sb = new StringBuilder("{\"type\":\"devtoolsSessions\",\"selectedSessionId\":");
+            appendJsonString(sb, selected);
+            sb.append(",\"sessions\":[");
+            for (int i = 0; i < ids.size(); i++) {
+                if (i > 0) sb.append(',');
+                appendJsonString(sb, ids.get(i));
+            }
+            sb.append("]}");
+            try {
+                sendWebSocketFrame(out, writeLock, 0x1, sb.toString().getBytes(StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+                // Socket closed
+            }
+        };
+
+        Runnable rebindTarget = () -> {
+            synchronized (attachLock) {
+                WebSessionManager.Session desired = (targetSessionId[0] != null && !targetSessionId[0].isBlank())
+                        ? sessionManager.getSession(targetSessionId[0])
+                        : sessionManager.latestSession();
+                String desiredId = desired != null ? desired.sessionId() : null;
+                if (!java.util.Objects.equals(attachedSessionId[0], desiredId)) {
+                    if (frameSub[0] != null) {
+                        frameSub[0].dispose();
+                        frameSub[0] = null;
+                    }
+                    if (syncSub[0] != null) {
+                        syncSub[0].dispose();
+                        syncSub[0] = null;
+                    }
+                    attachedSessionId[0] = desiredId;
+                    if (desired != null) {
+                        frameSub[0] = desired.runtime().addFrameListener(sendCurrentSnapshot);
+                        syncSub[0] = desired.runtime().offlineQueue().addListener(ignoredSnap -> sendCurrentSnapshot.run());
+                    }
+                }
+            }
+            sendSessionsList.run();
+            sendCurrentSnapshot.run();
+        };
+
+        Disposable sessionSub = sessionManager.addSessionListener(rebindTarget);
+        try {
+            rebindTarget.run();
+
+            while (!socket.isClosed()) {
+                WsFrame frame = readWebSocketFrame(in);
+                if (frame == null) {
+                    break;
+                }
+                if (frame.opcode == 0x8) {
+                    sendWebSocketFrame(out, writeLock, 0x8, new byte[0]);
+                    break;
+                }
+                if (frame.opcode == 0x9) {
+                    sendWebSocketFrame(out, writeLock, 0xA, frame.payload);
+                    continue;
+                }
+                if (frame.opcode == 0xA) {
+                    continue;
+                }
+
+                String text = new String(frame.payload, StandardCharsets.UTF_8);
+                String msgType = WebServerProtocol.extractJsonField(text, "type");
+                if ("inspectSnapshot".equals(msgType)) {
+                    rebindTarget.run();
+                } else if ("selectSession".equals(msgType)) {
+                    String nextSid = WebServerProtocol.extractJsonField(text, "sessionId");
+                    synchronized (attachLock) {
+                        targetSessionId[0] = nextSid;
+                    }
+                    rebindTarget.run();
+                } else if ("inspectStyleTrace".equals(msgType)) {
+                    String sid = WebServerProtocol.extractJsonField(text, "sessionId");
+                    if (sid == null || sid.isBlank()) {
+                        synchronized (attachLock) {
+                            sid = attachedSessionId[0];
+                        }
+                    }
+                    String logicalId = WebServerProtocol.extractJsonField(text, "logicalId");
+                    String traceJson = sessionManager.inspectStyleTraceJson(sid, logicalId);
+                    sendWebSocketFrame(out, writeLock, 0x1, traceJson.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        } catch (Throwable ex) {
+            logError("DevTools WS connection error", ex);
+        } finally {
+            sessionSub.dispose();
+            synchronized (attachLock) {
+                if (frameSub[0] != null) frameSub[0].dispose();
+                if (syncSub[0] != null) syncSub[0].dispose();
+            }
+        }
+    }
+
+    private record WsFrame(int opcode, byte[] payload) {}
+
+    private static WsFrame readWebSocketFrame(InputStream in) throws IOException {
+        int b1 = in.read();
+        if (b1 == -1) return null;
+        int b2 = in.read();
+        if (b2 == -1) return null;
+
+        int opcode = b1 & 0x0F;
+        boolean masked = (b2 & 0x80) != 0;
+        long payloadLength = b2 & 0x7F;
+        if (payloadLength == 126) {
+            int hi = in.read();
+            int lo = in.read();
+            if (hi == -1 || lo == -1) return null;
+            payloadLength = ((hi & 0xFF) << 8) | (lo & 0xFF);
+        } else if (payloadLength == 127) {
+            payloadLength = 0;
+            for (int i = 0; i < 8; i++) {
+                int b = in.read();
+                if (b == -1) {
+                    payloadLength = -1;
+                    break;
+                }
+                payloadLength = (payloadLength << 8) | (b & 0xFF);
+            }
+        }
+        if (payloadLength < 0 || payloadLength > 10_485_760L) {
+            return null;
+        }
+
+        byte[] masks = new byte[4];
+        if (masked) {
+            for (int i = 0; i < 4; i++) {
+                int m = in.read();
+                if (m == -1) return null;
+                masks[i] = (byte) m;
+            }
+        }
+
+        byte[] payload = new byte[(int) payloadLength];
+        int read = 0;
+        while (read < payloadLength) {
+            int r = in.read(payload, read, (int) payloadLength - read);
+            if (r == -1) break;
+            read += r;
+        }
+        if (read < payloadLength) {
+            return null;
+        }
+
+        if (masked) {
+            for (int i = 0; i < payload.length; i++) {
+                payload[i] = (byte) (payload[i] ^ masks[i % 4]);
+            }
+        }
+        return new WsFrame(opcode, payload);
+    }
+
+    private static String extractQueryParam(String query, String key) {
+        if (query == null || query.isBlank() || key == null) return null;
+        String[] pairs = query.split("&");
+        for (String pair : pairs) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && key.equals(pair.substring(0, eq))) {
+                return URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
+
+    private static void appendJsonString(StringBuilder sb, String value) {
+        if (value == null) {
+            sb.append("\"\"");
+            return;
+        }
+        sb.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> sb.append(c);
+            }
+        }
+        sb.append('"');
     }
 
     private static void sendWebSocketFrame(OutputStream out, Object lock, int opcode, byte[] data) throws IOException {

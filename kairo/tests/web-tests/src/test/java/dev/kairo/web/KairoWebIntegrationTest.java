@@ -18,9 +18,12 @@ import dev.kairo.runtime.KairoRuntime;
 import dev.kairo.runtime.VirtualNode;
 import dev.kairo.state.State;
 import dev.kairo.xml.KairoXmlParser;
+import dev.kairo.xml.XmlDirectoryWatcher;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -229,6 +232,187 @@ final class KairoWebIntegrationTest {
 
         runtime.destroy();
         assertThat(webRenderer.mountedIds()).isEmpty();
+    }
+
+    @Test
+    void verifiesWebOfflineConnectivityProtocolAndPersistentSessionQueue(@TempDir Path tempDir) {
+        assertThat(WebServerProtocol.parseConnectivityOnline("{\"type\":\"connectivity\",\"online\":false}"))
+                .isEqualTo(Boolean.FALSE);
+        assertThat(WebServerProtocol.parseConnectivityOnline("{\"type\":\"connectivity\",\"online\":true}"))
+                .isEqualTo(Boolean.TRUE);
+
+        ResourceManager resources = ResourceManager.inMemory(Map.of(
+                "kairo/routes.xml", "<Routes start=\"home\"><Route name=\"home\" path=\"/\" view=\"home.xml\"/></Routes>",
+                "kairo/home.xml", "<Screen id=\"homeRoot\"><Text id=\"label\" value=\"Web Offline\"/></Screen>"
+        ));
+        WebSessionManager manager = new WebSessionManager(resources, tempDir);
+        WebSessionManager.Session session = manager.createSession("/", 1280, 800);
+        try {
+            List<String> flushed = new ArrayList<>();
+            session.runtime().offlineQueue().setActionExecutor(a -> flushed.add(a.actionType()));
+            session.runtime().setOnline(false);
+            session.runtime().offlineQueue().enqueue("web-1", "save_form", "{}");
+
+            String statusJson = WebServerProtocol.encodeSyncStatus(
+                    session.sessionId(),
+                    session.runtime().offlineQueue().snapshot()
+            );
+            assertThat(statusJson).contains("\"type\":\"syncStatus\"");
+            assertThat(statusJson).contains("\"online\":false");
+            assertThat(statusJson).contains("\"pendingCount\":1");
+            assertThat(Files.exists(tempDir.resolve("kairo-offline-queue.dat"))).isTrue();
+
+            session.runtime().setOnline(true);
+            assertThat(flushed).containsExactly("save_form");
+            assertThat(session.runtime().offlineQueue().getPendingActions()).isEmpty();
+        } finally {
+            session.destroy();
+        }
+    }
+
+    @Test
+    void verifiesWebSessionHotReloadUpdatesMountedDomAndPreservesSessionState(@TempDir Path tempDir) throws IOException {
+        Path homeXmlFile = tempDir.resolve("home.xml");
+        Path cssFile = tempDir.resolve("app.css");
+        Path routesFile = tempDir.resolve("routes.xml");
+
+        Files.write(routesFile, "<Routes start=\"home\"><Route name=\"home\" path=\"/\" view=\"home.xml\"/></Routes>".getBytes(StandardCharsets.UTF_8));
+        Files.write(cssFile, ".lbl { color: #FFFFFF; }".getBytes(StandardCharsets.UTF_8));
+        Files.write(homeXmlFile, "<Screen id=\"homeRoot\"><Text id=\"label\" class=\"lbl\" value=\"Before Reload\"/></Screen>".getBytes(StandardCharsets.UTF_8));
+
+        ResourceManager.Loader diskLoader = normalizedPath -> {
+            try {
+                Path target = tempDir.resolve(normalizedPath.startsWith("kairo/") ? normalizedPath.substring(6) : normalizedPath);
+                if (Files.isRegularFile(target)) {
+                    return java.util.Optional.of(new ResourceManager.LocalResource(normalizedPath, Files.readAllBytes(target), null));
+                }
+            } catch (IOException ignored) {}
+            return java.util.Optional.empty();
+        };
+
+        WebSessionManager manager = new WebSessionManager(new ResourceManager(diskLoader));
+        XmlDirectoryWatcher watcher = new XmlDirectoryWatcher(tempDir, manager.hotReloader());
+        watcher.primeBaseline();
+
+        WebSessionManager.Session session = manager.createSession("/", 1280, 800);
+        try {
+            assertThat(requireNode(session.runtime().currentTree(), "label").props().get("value"))
+                    .isEqualTo("Before Reload");
+
+            // Edit XML & CSS on disk and scan
+            Files.write(homeXmlFile, "<Screen id=\"homeRoot\"><Text id=\"label\" class=\"lbl\" value=\"After Hot Reload\"/></Screen>".getBytes(StandardCharsets.UTF_8));
+            Files.write(cssFile, ".lbl { color: #10B981; }".getBytes(StandardCharsets.UTF_8));
+
+            int changed = watcher.scanOnce();
+            assertThat(changed).isEqualTo(2);
+
+            VirtualNode updatedLabel = requireNode(session.runtime().currentTree(), "label");
+            assertThat(updatedLabel.props().get("value")).isEqualTo("After Hot Reload");
+            assertThat(updatedLabel.style().asMap().get("color")).isEqualTo("#10B981");
+            assertThat(session.renderer().drainPendingPatches()).isNotEmpty();
+        } finally {
+            session.destroy();
+        }
+    }
+
+    @Test
+    void verifiesDevToolsWebSocketStreamsLiveStateSnapshotsAndStyleTrace() throws Exception {
+        ResourceManager resources = ResourceManager.inMemory(Map.of(
+                "kairo/routes.xml", "<Routes start=\"home\"><Route name=\"home\" path=\"/\" view=\"home.xml\"/></Routes>",
+                "kairo/app.css", ".hero { color: #818CF8; }",
+                "kairo/home.xml", "<Screen id=\"homeRoot\"><Text id=\"title\" class=\"hero\" value=\"Initial Title\"/></Screen>"
+        ));
+
+        var server = new dev.kairo.platform.web.KairoWebServer(0, resources);
+        server.start();
+        try {
+            WebSessionManager.Session session = server.sessionManager().createSession("/", 1024, 768);
+            try {
+                // Verify HTTP endpoints: /devtools UI and /devtools/snapshot.json
+                var httpClient = java.net.http.HttpClient.newHttpClient();
+                var devtoolsHtmlResp = httpClient.send(
+                        java.net.http.HttpRequest.newBuilder()
+                                .uri(java.net.URI.create("http://127.0.0.1:" + server.port() + "/devtools"))
+                                .GET()
+                                .build(),
+                        java.net.http.HttpResponse.BodyHandlers.ofString()
+                );
+                assertThat(devtoolsHtmlResp.statusCode()).isEqualTo(200);
+                assertThat(devtoolsHtmlResp.body()).contains("Kairo DevTools");
+
+                var jsonResp = httpClient.send(
+                        java.net.http.HttpRequest.newBuilder()
+                                .uri(java.net.URI.create("http://127.0.0.1:" + server.port() + "/devtools/snapshot.json?sessionId=" + session.sessionId()))
+                                .GET()
+                                .build(),
+                        java.net.http.HttpResponse.BodyHandlers.ofString()
+                );
+                assertThat(jsonResp.statusCode()).isEqualTo(200);
+                assertThat(jsonResp.body()).contains("\"type\":\"inspectorSnapshot\"");
+                assertThat(jsonResp.body()).contains("Initial Title");
+
+                // Connect over WebSocket to /devtools and verify live push updates + styleTrace
+                java.util.concurrent.BlockingQueue<String> messages = new java.util.concurrent.LinkedBlockingQueue<>();
+                java.net.http.WebSocket devWs = httpClient.newWebSocketBuilder()
+                        .buildAsync(
+                                java.net.URI.create("ws://127.0.0.1:" + server.port() + "/devtools?sessionId=" + session.sessionId()),
+                                new java.net.http.WebSocket.Listener() {
+                                    private final StringBuilder buf = new StringBuilder();
+
+                                    @Override
+                                    public java.util.concurrent.CompletionStage<?> onText(
+                                            java.net.http.WebSocket webSocket,
+                                            CharSequence data,
+                                            boolean last) {
+                                        buf.append(data);
+                                        if (last) {
+                                            messages.add(buf.toString());
+                                            buf.setLength(0);
+                                        }
+                                        webSocket.request(1);
+                                        return null;
+                                    }
+                                }
+                        )
+                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+
+                String firstMsg = pollUntilContains(messages, "\"type\":\"inspectorSnapshot\"");
+                assertThat(firstMsg).contains("Initial Title");
+
+                // Request styleTrace for node "title"
+                devWs.sendText("{\"type\":\"inspectStyleTrace\",\"logicalId\":\"title\"}", true)
+                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                String traceMsg = pollUntilContains(messages, "\"type\":\"styleTrace\"");
+                assertThat(traceMsg).contains("#818CF8");
+
+                // Mutate mounted tree via hot reload and verify DevTools receives live updated snapshot
+                boolean reloaded = server.hotReloader().reloadXml(
+                        "home.xml",
+                        "<Screen id=\"homeRoot\"><Text id=\"title\" class=\"hero\" value=\"Live Mutated Title\"/></Screen>"
+                );
+                assertThat(reloaded).isTrue();
+                String liveUpdate = pollUntilContains(messages, "Live Mutated Title");
+                assertThat(liveUpdate).contains("\"type\":\"inspectorSnapshot\"");
+
+                devWs.sendClose(java.net.http.WebSocket.NORMAL_CLOSURE, "done").get(3, java.util.concurrent.TimeUnit.SECONDS);
+            } finally {
+                session.destroy();
+            }
+        } finally {
+            server.stop();
+        }
+    }
+
+    private static String pollUntilContains(java.util.concurrent.BlockingQueue<String> queue, String needle) throws InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            long remMs = Math.max(50L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
+            String msg = queue.poll(remMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (msg != null && msg.contains(needle)) {
+                return msg;
+            }
+        }
+        throw new AssertionError("Timed out waiting for DevTools WebSocket message containing: " + needle);
     }
 
     private static VirtualNode requireNode(VirtualNode root, String logicalId) {

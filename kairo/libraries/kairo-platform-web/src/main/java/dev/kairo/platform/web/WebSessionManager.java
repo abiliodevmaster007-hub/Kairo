@@ -1,5 +1,8 @@
 package dev.kairo.platform.web;
 
+import dev.kairo.async.FileOfflineActionStore;
+import dev.kairo.async.OfflineActionStore;
+import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.components.form.FormController;
@@ -8,20 +11,30 @@ import dev.kairo.components.list.KairoListDiff;
 import dev.kairo.components.navigation.NavigationComponents;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
+import dev.kairo.inspector.TreeInspector;
 import dev.kairo.layout.LayoutConstraints;
+import dev.kairo.lifecycle.Disposable;
 import dev.kairo.navigation.Router;
 import dev.kairo.renderer.web.WebRenderer;
 import dev.kairo.resources.ResourceManager;
 import dev.kairo.runtime.KairoRuntime;
+import dev.kairo.xml.XmlHotReloader;
 
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Manages per-tab KairoRuntime sessions, WebRenderer instances, and patch sequencing for Kairo Web.
+ * Manages per-tab KairoRuntime sessions, WebRenderer instances, patch sequencing,
+ * and TreeInspector access for Kairo Web and WebSocket DevTools.
  */
 public final class WebSessionManager {
     public static final class Session {
@@ -57,13 +70,22 @@ public final class WebSessionManager {
     }
 
     private final Map<String, Session> sessions = new LinkedHashMap<>();
+    private final CopyOnWriteArrayList<Runnable> sessionListeners = new CopyOnWriteArrayList<>();
     private final ResourceManager resourceManager;
+    private final Path offlineStoreDir;
     private final ComponentRegistry registry;
-    private final dev.kairo.ir.IRDocument cachedRoutesDoc;
-    private final CssStylesheet cachedStylesheet;
+    private final XmlHotReloader hotReloader = new XmlHotReloader();
+    private final TreeInspector inspector = new TreeInspector();
+    private volatile dev.kairo.ir.IRDocument cachedRoutesDoc;
+    private volatile CssStylesheet cachedStylesheet;
 
     public WebSessionManager(ResourceManager resourceManager) {
+        this(resourceManager, null);
+    }
+
+    public WebSessionManager(ResourceManager resourceManager, Path offlineStoreDir) {
         this.resourceManager = resourceManager;
+        this.offlineStoreDir = offlineStoreDir;
         this.registry = new ComponentRegistry();
         BasicComponents.registerAll(registry);
         InputComponents.registerAll(registry);
@@ -79,9 +101,14 @@ public final class WebSessionManager {
                 + ", css=" + (css != null ? css.length() + " chars" : "none"));
         this.cachedRoutesDoc = routesXml != null ? new dev.kairo.xml.KairoXmlParser().parseDocument("<routes.xml>", routesXml) : null;
         this.cachedStylesheet = css != null ? new KairoCssParser().parse(css) : CssStylesheet.empty();
+
+        this.hotReloader.addEventListener(event -> {
+            if (event == null) return;
+            onResourceHotReloaded(event);
+        });
     }
 
-    public synchronized Session createSession(String initialPath, int width, int height) {
+    public Session createSession(String initialPath, int width, int height) {
         long startNs = System.nanoTime();
         String sessionId = UUID.randomUUID().toString();
         String reconnectToken = UUID.randomUUID().toString();
@@ -90,14 +117,26 @@ public final class WebSessionManager {
         WebRenderer renderer = new WebRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
         runtime.setResourceManager(resourceManager);
+        runtime.attachHotReloader(hotReloader);
+        if (offlineStoreDir != null) {
+            OfflineActionStore store = new FileOfflineActionStore(offlineStoreDir.resolve("kairo-offline-queue.dat"));
+            runtime.setOfflineSyncQueue(new OfflineSyncQueue(store));
+        }
 
         int w = width > 0 ? width : 1280;
         int h = height > 0 ? height : 800;
         LayoutConstraints viewport = LayoutConstraints.fixed(w, h);
 
-        if (cachedRoutesDoc != null) {
+        dev.kairo.ir.IRDocument routesDocSnapshot;
+        CssStylesheet stylesheetSnapshot;
+        synchronized (this) {
+            routesDocSnapshot = this.cachedRoutesDoc;
+            stylesheetSnapshot = this.cachedStylesheet;
+        }
+
+        if (routesDocSnapshot != null) {
             try {
-                runtime.mountRoutes(cachedRoutesDoc, cachedStylesheet, viewport);
+                runtime.mountRoutes(routesDocSnapshot, stylesheetSnapshot, viewport);
                 logInfo("Session " + sessionId + " mounted initial route: "
                         + (runtime.navigation().currentEntry() != null ? runtime.navigation().currentEntry().routeName() : "<none>"));
                 if (initialPath != null && !initialPath.isBlank() && !"/".equals(initialPath)) {
@@ -113,9 +152,14 @@ public final class WebSessionManager {
         }
 
         Session session = new Session(sessionId, reconnectToken, runtime, renderer, resourceManager);
-        sessions.put(sessionId, session);
+        int activeCount;
+        synchronized (this) {
+            sessions.put(sessionId, session);
+            activeCount = sessions.size();
+        }
         long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-        logInfo("Session " + sessionId + " ready in " + elapsedMs + "ms (activeSessions=" + sessions.size() + ")");
+        logInfo("Session " + sessionId + " ready in " + elapsedMs + "ms (activeSessions=" + activeCount + ")");
+        notifySessionListeners();
         return session;
     }
 
@@ -123,12 +167,102 @@ public final class WebSessionManager {
         return sessions.get(sessionId);
     }
 
-    public synchronized void removeSession(String sessionId) {
-        Session s = sessions.remove(sessionId);
-        if (s != null) {
-            s.destroy();
-            logInfo("Session " + sessionId + " removed (activeSessions=" + sessions.size() + ")");
+    public synchronized Session latestSession() {
+        Session last = null;
+        for (Session s : sessions.values()) {
+            last = s;
         }
+        return last;
+    }
+
+    public synchronized List<String> listSessionIds() {
+        return Collections.unmodifiableList(new ArrayList<>(sessions.keySet()));
+    }
+
+    public Disposable addSessionListener(Runnable listener) {
+        Objects.requireNonNull(listener, "listener cannot be null");
+        sessionListeners.add(listener);
+        return () -> sessionListeners.remove(listener);
+    }
+
+    public void removeSession(String sessionId) {
+        Session removed;
+        int remaining;
+        synchronized (this) {
+            removed = sessions.remove(sessionId);
+            remaining = sessions.size();
+        }
+        if (removed != null) {
+            removed.destroy();
+            logInfo("Session " + sessionId + " removed (activeSessions=" + remaining + ")");
+            notifySessionListeners();
+        }
+    }
+
+    public TreeInspector inspector() {
+        return inspector;
+    }
+
+    public String inspectSessionSnapshotJson(String sessionId) {
+        Session target;
+        synchronized (this) {
+            target = (sessionId != null && !sessionId.isBlank()) ? sessions.get(sessionId) : latestSession();
+        }
+        if (target == null) {
+            return "{\"type\":\"inspectorSnapshot\",\"active\":false,\"sessionId\":null,\"stateEntries\":[],\"tree\":null}";
+        }
+        return inspector.snapshotJson(target.sessionId(), target.runtime(), target.renderer());
+    }
+
+    public String inspectStyleTraceJson(String sessionId, String logicalId) {
+        Session target;
+        synchronized (this) {
+            target = (sessionId != null && !sessionId.isBlank()) ? sessions.get(sessionId) : latestSession();
+        }
+        if (target == null) {
+            return "{\"type\":\"styleTrace\",\"found\":false,\"entries\":[],\"computed\":{}}";
+        }
+        return inspector.styleTraceJson(target.sessionId(), target.runtime(), logicalId);
+    }
+
+    public XmlHotReloader hotReloader() {
+        return hotReloader;
+    }
+
+    public synchronized boolean applyHotReload(String resourcePath, String content) {
+        return hotReloader.reloadResource(resourcePath, content);
+    }
+
+    private void notifySessionListeners() {
+        for (Runnable listener : sessionListeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+                // Listeners must not disrupt session lifecycle
+            }
+        }
+    }
+
+    private synchronized void onResourceHotReloaded(XmlHotReloader.ReloadEvent event) {
+        String fileName = event.fileName();
+        if (fileName == null) return;
+        if (resourceManager != null) {
+            try {
+                resourceManager.invalidate(fileName);
+                if (!fileName.startsWith("kairo/")) {
+                    resourceManager.invalidate("kairo/" + fileName);
+                }
+            } catch (RuntimeException ignored) {
+                // Ignore invalid paths outside standard resource root
+            }
+        }
+        String canonical = fileName.startsWith("kairo/") ? fileName.substring("kairo/".length()) : fileName;
+        if (event.kind() == XmlHotReloader.ResourceKind.XML && "routes.xml".equals(canonical) && event.document() != null) {
+            this.cachedRoutesDoc = event.document();
+        } else if (event.kind() == XmlHotReloader.ResourceKind.STYLESHEET) {
+            this.cachedStylesheet = new KairoCssParser().parse(event.source());
+        }
+        logInfo("Hot reload applied for '" + fileName + "' (activeSessions=" + sessions.size() + ")");
     }
 
     private static String resolveFirstAvailableText(ResourceManager rm, String[] candidates) {

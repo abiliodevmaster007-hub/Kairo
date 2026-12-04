@@ -1,5 +1,6 @@
 package dev.kairo.runtime;
 
+import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.navigation.NavigationArgs;
 import dev.kairo.navigation.NavigationController;
 import dev.kairo.resources.KairoI18n;
@@ -21,6 +22,7 @@ public abstract class KairoView<S> {
     private NavigationController navigationController;
     private NavigationArgs navigationArgs = NavigationArgs.empty();
     private KairoI18n i18n;
+    private OfflineSyncQueue offlineSyncQueue;
 
     protected S initialState() {
         return null;
@@ -71,9 +73,50 @@ public abstract class KairoView<S> {
         return i18n().t(key, args);
     }
 
+    protected final OfflineSyncQueue offlineQueue() {
+        if (offlineSyncQueue == null) {
+            offlineSyncQueue = new OfflineSyncQueue();
+        }
+        return offlineSyncQueue;
+    }
+
+    protected final OfflineSyncQueue.QueuedAction enqueueOffline(String actionType, String payload) {
+        return offlineQueue().enqueue(actionType, payload);
+    }
+
+    protected final OfflineSyncQueue.QueuedAction enqueueOffline(String id, String actionType, String payload) {
+        return offlineQueue().enqueue(id, actionType, payload);
+    }
+
+    protected final OfflineSyncQueue.QueuedAction enqueueOffline(
+            String id,
+            String actionType,
+            String payload,
+            String dedupeKey) {
+        return offlineQueue().enqueue(id, actionType, payload, dedupeKey);
+    }
+
+    protected final boolean isOnline() {
+        return offlineQueue().onlineState().get();
+    }
+
+    protected final int pendingSyncCount() {
+        return offlineQueue().pendingCountState().get();
+    }
+
+    protected final OfflineSyncQueue.SyncStatus syncStatus() {
+        return offlineQueue().syncStatusState().get();
+    }
+
     final void attachI18n(KairoI18n i18n) {
         if (i18n != null) {
             this.i18n = i18n;
+        }
+    }
+
+    final void attachOfflineSyncQueue(OfflineSyncQueue queue) {
+        if (queue != null) {
+            this.offlineSyncQueue = queue;
         }
     }
 
