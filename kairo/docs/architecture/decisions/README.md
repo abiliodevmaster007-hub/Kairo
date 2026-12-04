@@ -1,0 +1,11 @@
+# Architecture Decision Records (ADRs)
+
+Os **ADRs** registam as decisões estruturais irreversíveis ou de alto impacto do framework Kairo, preservando o contexto, as alternativas consideradas e as consequências para futuros contribuidores.
+
+| ID | Decisão | Estado |
+|---|---|---|
+| [ADR-001](./ADR-001-neutral-core-architecture.md) | Núcleo 100% neutro de plataforma validado por ArchUnit | Aceite |
+| [ADR-002](./ADR-002-kcss-dialect-without-web-quirks.md) | Dialeto KCSS estrito sem propriedades acopladas ao DOM Web | Aceite |
+| [ADR-003](./ADR-003-safe-introspection-and-expression-ast.md) | Introspeção explícita e AST restrita de expressões XML | Aceite |
+| [ADR-004](./ADR-004-virtual-list-windowing-and-recycling.md) | Diff incremental por `StableKey` e janela virtualizada em listas | Aceite |
+| [ADR-005](./ADR-005-offline-first-queue-and-devtools-protocol.md) | Fila offline-first durável e protocolo isolado `/devtools` | Aceite |

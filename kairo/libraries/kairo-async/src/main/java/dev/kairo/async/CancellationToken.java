@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class CancellationToken {
     public static final class AsyncCancelledException extends CancellationException {
+        private static final long serialVersionUID = 1L;
+
         public AsyncCancelledException(String message) {
             super(message);
         }

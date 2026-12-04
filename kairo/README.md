@@ -1,36 +1,50 @@
-# Kairo v1 — Framework de UI Declarativa Java-first
+# Kairo — Ecossistema de UI Declarativa Java-First
 
-Framework modular de UI declarativa em **Java 17** com pipeline completo `XML + .kcss + State -> Layout Neutro -> RenderPatch -> AndroidRenderer (Views/Canvas + JNI C++17)`.
+O **Kairo** é um framework modular de interfaces declarativas em **Java 17** onde constróis ecrãs e fluxos completos usando **XML + KCSS + Java** para **Android** e **Web** a partir de uma única base de código limpa e testável.
 
-## Regra Invariante de Arquitetura
+---
 
-Nenhum módulo neutro importa `android.*`, `androidx.*`, `javafx.*`, `javax.swing.*`, `org.jetbrains.skija.*`, `org.lwjgl.*` ou `org.reflections.*`.
-Apenas `:libraries:kairo-renderer-android` e `:libraries:kairo-platform-android` comunicam com o SDK Android e código nativo C++ através dos contratos opacos de `:libraries:kairo-renderer-api`.
+## Escolhe o Teu Caminho de Aprendizagem
 
-Esta fronteira é verificada automaticamente em `:tests:architecture-tests` com **ArchUnit** e no CI (`.github/workflows/ci.yml`).
+> **Não sabes por onde começar?**
+> - **Nunca usaste Kairo ou UI declarativa?** Começa pelo [Tutorial Iniciante](./docs/tutorials/beginner/first-counter-and-form.md) ou pela [Kairo Academy](./academy/README.md).
+> - **Queres resolver um problema prático agora (Login, Listas, Navegação)?** Vai direto ao [Kairo Cookbook](./docs/cookbook/README.md).
+> - **Queres dominar todas as funcionalidades em profundidade?** Lê o [Kairo Developer Manual](./docs/manual/README.md) (30 capítulos).
+> - **Queres contribuir para o próprio framework Kairo?** Consulta o [Kairo Contributor Manual](./docs/architecture/README.md).
 
-## Módulos (25 subprojetos Gradle)
+---
 
-- **Fundações & Contratos:** `kairo-annotations`, `kairo-core`, `kairo-renderer-api`
-- **Pipeline Declarativo:** `kairo-ir`, `kairo-xml`, `kairo-css-parser`, `kairo-style`
-- **Runtime Reativo & Layout:** `kairo-state`, `kairo-events`, `kairo-lifecycle`, `kairo-layout`, `kairo-runtime`
-- **Componentes 100% Independentes de Plataforma:** `kairo-components-api`, `kairo-components-basic`, `kairo-components-input`, `kairo-components-form`, `kairo-components-list`, `kairo-navigation`
-- **Serviços & Capabilities:** `kairo-async`, `kairo-resources`
-- **Fronteira Android + C++17 (Única camada com SDK Android / NDK):** `kairo-renderer-android` (`src/main/cpp/kairo_render_engine.cpp`), `kairo-platform-android`
-- **Qualidade & Tooling:** `kairo-inspector`, `kairo-testkit`, `tools/kairo-cli`
-- **Exemplos & Aceitação:** `examples/login-slice`, `examples/gallery` (`12` categorias ponta a ponta)
+## Mapa da Documentação
 
-## CLI & Verificação Rápida
+| Recurso | Finalidade | Público | Onde está |
+|---|---|---|---|
+| **Kairo Developer Manual** | Ensinar todas as funcionalidades em 30 capítulos progressivos | Desenvolvedores de apps | [docs/manual/](./docs/manual/README.md) |
+| **Kairo Cookbook** | Receitas completas (XML + KCSS + Java) para problemas reais | Desenvolvedores de apps | [docs/cookbook/](./docs/cookbook/README.md) |
+| **Kairo Academy** | 10 cursos progressivos com videoaulas, exercícios e projeto final | Iniciantes e devs | [academy/](./academy/README.md) |
+| **Tutoriais Passo a Passo** | Percursos guiados de nível Iniciante, Intermédio e Avançado | Todos | [docs/tutorials/](./docs/tutorials/README.md) |
+| **API Reference** | Contratos públicos de Widgets, Anotações, State e Runtime | Desenvolvedores de apps | [docs/api/](./docs/api/README.md) |
+| **Exemplos Oficiais** | Guia das apps `examples/login-slice` e `examples/gallery` | Todos | [docs/examples/](./docs/examples/README.md) |
+| **Kairo Contributor Manual** | Arquitetura interna, rendering, reatividade, ADRs e módulos | Contribuidores do core | [docs/architecture/](./docs/architecture/README.md) |
+
+---
+
+## Arranque Rápido
 
 ```bash
-./gradlew :tests:architecture-tests:test   # Prova fronteira neutra via ArchUnit
-./gradlew test                              # Corre todas as suites JVM e GalleryAcceptanceTest
-./gradlew :tools:kairo-cli:run --args="doctor --dir ."
-./gradlew :tools:kairo-cli:run --args="inspect examples/gallery"
+# 1. Validar ambiente e executar todos os testes na JVM
+./gradlew :tests:architecture-tests:test
+./gradlew test
+
+# 2. Correr o exemplo principal no browser com Hot Reload e DevTools
+./gradlew :tools:kairo-cli:run --args="web --dir examples/login-slice/src/main/res/kairo --port 8080"
+# App:      http://localhost:8080/
+# DevTools: http://localhost:8080/devtools
 ```
 
-## Documentação Complementar
+---
 
-- [Plano em 12 Etapas](docs/12_ETAPAS.md)
-- [Diário Completo de Construção (Etapas 01–12)](docs/DIARIO_ETAPAS.md)
-- [Contratos dos Componentes & Limitações v1](docs/COMPONENTES_CONTRATOS_v1.md)
+## Arquitetura Modular em Resumo
+
+- **Núcleo neutro (sem imports Android/Web):** `kairo-annotations`, `kairo-core`, `kairo-ir`, `kairo-xml`, `kairo-css-parser`, `kairo-style`, `kairo-layout`, `kairo-state`, `kairo-events`, `kairo-lifecycle`, `kairo-async`, `kairo-resources`, `kairo-navigation`, `kairo-components-*`, `kairo-runtime`, `kairo-inspector`, `kairo-testkit`.
+- **Fronteira de Plataforma:** `kairo-renderer-android` + `kairo-platform-android` (Android Views/Canvas + JNI C++17) e `kairo-renderer-web` + `kairo-platform-web` (Web + WebSocket DevTools).
+- **Documentação técnica histórica do projeto:** [Plano em 12 Etapas](docs/12_ETAPAS.md) · [Diário das Etapas](docs/DIARIO_ETAPAS.md) · [Contratos v1](docs/COMPONENTES_CONTRATOS_v1.md).

@@ -22,6 +22,7 @@ public final class KairoExpressionParser {
     );
 
     public static final class ExprParseException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
         private final String code;
 
         public ExprParseException(String code, String message) {

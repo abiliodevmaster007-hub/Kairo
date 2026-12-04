@@ -16,6 +16,8 @@ public final class TokenResolver {
     private static final Pattern TOKEN_FN = Pattern.compile("token\\(([^)]+)\\)");
 
     private static final class TokenCycleException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         TokenCycleException() {
             super(null, null, false, false);
         }

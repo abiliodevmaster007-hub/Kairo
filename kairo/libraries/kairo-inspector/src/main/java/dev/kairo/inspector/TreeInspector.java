@@ -744,9 +744,9 @@ public final class TreeInspector {
                     .append(",\"estimatedItemHeight\":").append(formatNum(vw.estimatedItemHeight()))
                     .append(",\"scrollOffsetY\":").append(formatNum(vw.scrollOffsetY()))
                     .append(",\"viewportHeight\":").append(formatNum(vw.viewportHeight()))
-                    .append(",\"topSpacerPx\":").append(formatNum(vw.topSpacerPx()))
-                    .append(",\"bottomSpacerPx\":").append(formatNum(vw.bottomSpacerPx()))
-                    .append(",\"totalContentHeightPx\":").append(formatNum(vw.totalContentHeightPx()))
+                    .append(",\"topSpacerHeight\":").append(formatNum(vw.topSpacerHeight()))
+                    .append(",\"bottomSpacerHeight\":").append(formatNum(vw.bottomSpacerHeight()))
+                    .append(",\"totalContentHeight\":").append(formatNum(vw.totalContentHeight()))
                     .append('}');
         }
 
