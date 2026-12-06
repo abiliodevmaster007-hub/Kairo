@@ -271,9 +271,8 @@ public final class OfflineSyncQueue {
         boolean shouldFlush;
         QueueSnapshot snap;
         synchronized (lock) {
-            boolean wasOffline = !this.online;
             this.online = online;
-            shouldFlush = online && wasOffline && !queue.isEmpty() && !flushing;
+            shouldFlush = online && !queue.isEmpty() && !flushing;
             snap = snapshotLocked();
         }
         publishReactiveState(snap);

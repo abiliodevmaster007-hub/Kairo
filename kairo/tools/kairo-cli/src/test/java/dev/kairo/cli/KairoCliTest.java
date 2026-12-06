@@ -131,4 +131,45 @@ final class KairoCliTest {
         assertThat(missingCode).isEqualTo(1);
         assertThat(errBuf.toString(StandardCharsets.UTF_8)).contains("No Android packaging module");
     }
+
+    @Test
+    void buildsAdbReverseAndIntentCommandsForAndroidDevBridge() throws Exception {
+        Path projectDir = tempDir.resolve("android-sample");
+        Path resKairo = projectDir.resolve("src/main/res/kairo");
+        Files.createDirectories(resKairo);
+        Files.writeString(
+                projectDir.resolve("build.gradle.kts"),
+                "android { defaultConfig { applicationId = \"com.acme.sample\" } }\n"
+        );
+
+        assertThat(AndroidDevBridgeCommand.resolveApplicationId(projectDir)).isEqualTo("com.acme.sample");
+        assertThat(dev.kairo.runtime.dev.KairoDevBridgeServer.resolveWatchRoot(projectDir))
+                .isEqualTo(resKairo.toAbsolutePath().normalize());
+
+        assertThat(AndroidDevBridgeCommand.buildAdbReverseCommand("adb", 18421))
+                .containsExactly("adb", "reverse", "tcp:18421", "tcp:18421");
+        assertThat(AndroidDevBridgeCommand.buildAdbReverseRemoveCommand("adb", 18421))
+                .containsExactly("adb", "reverse", "--remove", "tcp:18421");
+
+        java.util.List<String> launch = AndroidDevBridgeCommand.buildAdbLaunchCommand(
+                "adb",
+                "com.acme.sample",
+                "dev.kairo.platform.android.KairoMainActivity",
+                18421,
+                "secret-token"
+        );
+        assertThat(launch).containsExactly(
+                "adb", "shell", "am", "start", "-S", "-n",
+                "com.acme.sample/dev.kairo.platform.android.KairoMainActivity",
+                "--ez", dev.kairo.runtime.dev.DevBridgeProtocol.INTENT_EXTRA_ENABLED, "true",
+                "--es", dev.kairo.runtime.dev.DevBridgeProtocol.INTENT_EXTRA_HOST, "127.0.0.1",
+                "--ei", dev.kairo.runtime.dev.DevBridgeProtocol.INTENT_EXTRA_PORT, "18421",
+                "--es", dev.kairo.runtime.dev.DevBridgeProtocol.INTENT_EXTRA_TOKEN, "secret-token"
+        );
+
+        ByteArrayOutputStream helpOut = new ByteArrayOutputStream();
+        int helpCode = KairoCli.execute(new String[]{"help"}, new PrintStream(helpOut), new PrintStream(new ByteArrayOutputStream()));
+        assertThat(helpCode).isZero();
+        assertThat(helpOut.toString(StandardCharsets.UTF_8)).contains("kairo android-dev");
+    }
 }

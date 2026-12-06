@@ -106,4 +106,59 @@ final class XmlHotReloaderTest {
                 .containsExactlyInAnyOrder("fragments/tasks.xml", "app.kcss");
         assertThat(reloader.metrics().cssReloadsApplied()).isGreaterThanOrEqualTo(2L);
     }
+
+    @Test
+    void detectsDeletionsRenamesNewSubdirectoriesAndRootRecreation(@TempDir Path tempDir) throws IOException {
+        Path resRoot = tempDir.resolve("res-kairo");
+        Files.createDirectories(resRoot);
+        Path mainXml = resRoot.resolve("main.xml");
+        Files.write(mainXml, "<Screen id=\"main\"><Text id=\"t\" value=\"A\"/></Screen>".getBytes(StandardCharsets.UTF_8));
+
+        XmlHotReloader reloader = new XmlHotReloader();
+        List<XmlHotReloader.ReloadEvent> reloaded = new ArrayList<>();
+        List<XmlHotReloader.DeleteEvent> deleted = new ArrayList<>();
+        reloader.addEventListener(reloaded::add);
+        reloader.addDeleteListener(deleted::add);
+
+        XmlDirectoryWatcher watcher = new XmlDirectoryWatcher(resRoot, reloader, 20L);
+        assertThat(watcher.primeBaseline()).isEqualTo(1);
+        assertThat(watcher.snapshotTrackedFiles()).containsKey("main.xml");
+
+        // Create nested subdirectory and rename main.xml -> renamed.xml
+        Path subDir = resRoot.resolve("screens/nested");
+        Files.createDirectories(subDir);
+        Path nestedXml = subDir.resolve("profile.xml");
+        Files.write(nestedXml, "<Fragment id=\"prof\"><Text id=\"p\" value=\"Prof\"/></Fragment>".getBytes(StandardCharsets.UTF_8));
+        Path renamedXml = resRoot.resolve("renamed.xml");
+        Files.move(mainXml, renamedXml);
+
+        int changes = watcher.scanOnce();
+        assertThat(changes).isGreaterThanOrEqualTo(3);
+        assertThat(reloaded).extracting(XmlHotReloader.ReloadEvent::fileName)
+                .contains("screens/nested/profile.xml", "renamed.xml");
+        assertThat(deleted).extracting(XmlHotReloader.DeleteEvent::fileName)
+                .contains("main.xml");
+        assertThat(watcher.snapshotTrackedFiles())
+                .doesNotContainKey("main.xml")
+                .containsKeys("renamed.xml", "screens/nested/profile.xml");
+
+        // Delete and recreate watch root directory
+        deleted.clear();
+        reloaded.clear();
+        Files.deleteIfExists(nestedXml);
+        Files.deleteIfExists(subDir);
+        Files.deleteIfExists(resRoot.resolve("screens"));
+        Files.deleteIfExists(renamedXml);
+        Files.deleteIfExists(resRoot);
+
+        assertThat(watcher.scanOnce()).isGreaterThanOrEqualTo(2);
+        assertThat(deleted).extracting(XmlHotReloader.DeleteEvent::fileName)
+                .contains("renamed.xml", "screens/nested/profile.xml");
+
+        Files.createDirectories(resRoot);
+        Files.write(resRoot.resolve("recreated.xml"), "<Screen id=\"r\"><Text id=\"rt\" value=\"OK\"/></Screen>".getBytes(StandardCharsets.UTF_8));
+        assertThat(watcher.scanOnce()).isEqualTo(1);
+        assertThat(reloaded).extracting(XmlHotReloader.ReloadEvent::fileName)
+                .contains("recreated.xml");
+    }
 }

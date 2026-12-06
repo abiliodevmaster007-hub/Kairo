@@ -63,20 +63,20 @@ final class OfflineSyncRuntimeTest {
         KairoId bannerId = findNodeId(runtime.currentTree(), "syncBanner");
         KairoId saveBtnId = findNodeId(runtime.currentTree(), "btnSave");
 
-        assertThat(renderer.node(bannerId).props.get("value")).isEqualTo("Online · Pending: 0");
+        assertThat(renderer.findById(bannerId).props.get("value")).isEqualTo("Online · Pending: 0");
 
         runtime.setOnline(false);
-        assertThat(renderer.node(bannerId).props.get("value")).isEqualTo("Offline · Pending: 0");
+        assertThat(renderer.findById(bannerId).props.get("value")).isEqualTo("Offline · Pending: 0");
 
-        renderer.dispatchEvent(new CommonEvents.ClickEvent(saveBtnId));
+        renderer.dispatch(new CommonEvents.ClickEvent(saveBtnId));
         assertThat(queue.getPendingActions()).hasSize(1);
         assertThat(syncedPayloads).isEmpty();
-        assertThat(renderer.node(bannerId).props.get("value")).isEqualTo("Offline · Pending: 1");
+        assertThat(renderer.findById(bannerId).props.get("value")).isEqualTo("Offline · Pending: 1");
 
         runtime.setOnline(true);
         assertThat(syncedPayloads).containsExactly("save_draft:draft-v1");
         assertThat(queue.getPendingActions()).isEmpty();
-        assertThat(renderer.node(bannerId).props.get("value")).isEqualTo("Online · Pending: 0");
+        assertThat(renderer.findById(bannerId).props.get("value")).isEqualTo("Online · Pending: 0");
 
         runtime.destroy();
     }

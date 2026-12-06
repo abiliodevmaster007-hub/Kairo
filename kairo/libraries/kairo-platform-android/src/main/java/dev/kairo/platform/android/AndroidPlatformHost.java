@@ -333,7 +333,9 @@ public final class AndroidPlatformHost {
         if (filesDir != null) {
             File storeFile = new File(filesDir, "kairo-offline-queue.dat");
             OfflineSyncQueue persistentQueue = new OfflineSyncQueue(new FileOfflineActionStore(storeFile.toPath()));
-            persistentQueue.setOnline(connectivityCap.isOnline());
+            if (!connectivityCap.isOnline()) {
+                persistentQueue.setOnline(false);
+            }
             runtime.setOfflineSyncQueue(persistentQueue);
         } else {
             runtime.setOnline(connectivityCap.isOnline());

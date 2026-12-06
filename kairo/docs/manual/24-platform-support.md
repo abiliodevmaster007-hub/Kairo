@@ -15,7 +15,9 @@ Ao configurar pontos de entrada de execução ou integrar capacidades específic
 O `KairoWebServer` serve a aplicação sobre HTTP + WebSocket (`/ws`), gere sessões por separador no `WebSessionManager`, ativa reciclagem de nós DOM em listas virtualizadas, suporta buffer local de eventos offline e expõe o DevTools Inspector em `/devtools`.
 
 ### 2. Android Nativo (`kairo-platform-android`)
-O `AndroidPlatformHost` integra `KairoRuntime` com `Activity`, `Lifecycle`, `AndroidMainScheduler`, `AssetManager` (via `ResourceManager`), `Recycler` nativo de listas, monitorização de conectividade Android e persistência offline em disco via `FileOfflineActionStore`.
+O `AndroidPlatformHost` integra `KairoRuntime` com `Activity`, `Lifecycle`, `AndroidMainScheduler`, `AssetManager` (via `OverlayResourceLoader` + `ResourceManager`), `Recycler` nativo de listas, monitorização de conectividade Android e persistência offline em disco via `FileOfflineActionStore`.
+
+Em builds de debug (`ApplicationInfo.FLAG_DEBUGGABLE != 0`), o host e `KairoMainActivity` ativam ainda a `AndroidDevBridgeCapability` autenticada por token efémero de sessão via loopback (`adb reverse` para `127.0.0.1`) e o HUD colapsável `AndroidDevErrorOverlay` para mostrar diagnósticos XML/KCSS sem destruir o ecrã ativo. Em builds *release*, a ponte nunca é iniciada.
 
 ## Exemplos práticos
 Subir o servidor Web apontando para uma pasta de projeto:
@@ -24,6 +26,10 @@ ResourceManager rm = new ResourceManager(ResourceManager.Loader.classpath(App.cl
 KairoWebServer server = new KairoWebServer(3030, rm, Path.of(".kairo-offline"));
 server.enableHotReload(Path.of("src/main/res/kairo"));
 server.start();
+```
+E para iterar ao vivo numa app Android debug já instalada:
+```bash
+./gradlew :tools:kairo-cli:run --args="android-dev --dir packaging/kairo-android-apk"
 ```
 
 ## Erros comuns

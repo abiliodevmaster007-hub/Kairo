@@ -46,10 +46,25 @@ Opções disponíveis no comando `kairo web`:
 
 ---
 
-## 4. Erros comuns a evitar
+## 4. Hot Reload ao vivo no Android (`kairo android-dev`)
+
+Para testar alterações de `.xml` e `.kcss`/`.css` diretamente num emulador ou dispositivo Android USB sem recompilar o APK a cada gravação:
+
+```bash
+kairo android-dev --dir packaging/kairo-android-apk --port 18421
+```
+
+1. O CLI sobe um servidor WebSocket estritamente em `127.0.0.1`, configura `adb reverse tcp:18421 tcp:18421` e lança a `KairoMainActivity` em modo debug com um token efémero por sessão via `Intent`.
+2. Cada gravação ou remoção em `src/main/res/kairo/` atualiza o `OverlayResourceLoader` na app, invalida a cache do `ResourceManager` e aplica o diff preservando `@UIState`.
+3. Se gravares XML ou CSS com erro, a app mantém a última vista válida intacta, exibe o resumo colapsável no overlay de debug no topo (`Details` / `Dismiss`) e envia o diagnóstico de volta para a consola do CLI + Logcat (`KairoHotReload`).
+
+---
+
+## 5. Erros comuns a evitar
 
 | Problema | Causa provável | Como resolver |
 |---|---|---|
-| Alterações em `.java` não aparecem após gravar | O hot reload de ficheiros observa recursos declarativos (`.xml`/`.css`); alterações de código Java requerem recompilação | Reinicia o processo após compilar o `.java`. |
-| Erro de sintaxe no KCSS impede atualização | Propriedade Web proibida (`z-index`, `calc()`, `float`) ou chaveta em falta | Corrige o CSS segundo o diagnóstico mostrado na consola do CLI. |
+| Alterações em `.java` não aparecem após gravar | O hot reload de ficheiros observa recursos declarativos (`.xml`/`.kcss`/`.css`); alterações de código Java requerem recompilação | Reinicia o processo após compilar o `.java` (`kairo run` / restart Web). |
+| Erro de sintaxe no KCSS impede atualização | Propriedade Web proibida (`z-index`, `calc()`, `float`) ou chaveta em falta | Corrige o CSS segundo o diagnóstico mostrado na consola do CLI ou no overlay Android. |
+| Android não liga ao host durante `android-dev` | Dispositivo não ligado ao `adb`, build *release* (não debuggable) ou túnel `adb reverse` inativo | Confirma `adb devices`, instala build debug (`kairo apk` + `kairo run`) e volta a correr `kairo android-dev`. |
 | Campos sensíveis aparecem no `/devtools` | O campo não foi marcado como `sensitive="true"` | Marca inputs secretos com `sensitive="true"` no `FormField` ou `FieldState.sensitive(true)`. |

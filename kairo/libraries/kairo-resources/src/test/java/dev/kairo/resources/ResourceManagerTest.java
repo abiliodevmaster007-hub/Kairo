@@ -128,4 +128,47 @@ final class ResourceManagerTest {
         assertThat(manager.preload("ok.txt", "missing.png")).isEqualTo(1);
         assertThat(manager.invalidate("ok.txt")).isTrue();
     }
+
+    @Test
+    void overlayLoaderOverridesFallbackUnderCanonicalAndKairoPrefixedKeysAndRestoresOnRemoval() {
+        ResourceManager.Loader fallback = ResourceManager.inMemoryBuilder()
+                .putText("kairo/routes.xml", "<Routes start=\"home\"/>", "application/xml")
+                .putText("app.kcss", ".title { color: #111111; }", "text/kairo-style")
+                .build();
+        OverlayResourceLoader overlay = new OverlayResourceLoader(fallback);
+        ResourceManager manager = new ResourceManager(overlay);
+
+        assertThat(manager.resolveText("kairo/routes.xml").orElse("")).contains("<Routes start=\"home\"/>");
+        assertThat(manager.resolveText("app.kcss").orElse("")).contains("#111111");
+
+        // Putting canonical key overrides both canonical and kairo/ lookups
+        overlay.putOverrideText("routes.xml", "<Routes start=\"settings\"/>");
+        manager.invalidateVariants("routes.xml");
+
+        assertThat(manager.resolveText("routes.xml").orElse("")).contains("settings");
+        assertThat(manager.resolveText("kairo/routes.xml").orElse("")).contains("settings");
+        assertThat(overlay.loadFromFallbackOnly("kairo/routes.xml"))
+                .map(ResourceManager.LocalResource::asUtf8String)
+                .contains("<Routes start=\"home\"/>");
+
+        // Removing via kairo/-prefixed path removes the canonical override and restores fallback
+        assertThat(overlay.removeOverride("kairo/routes.xml")).isTrue();
+        manager.invalidateVariants("kairo/routes.xml");
+        assertThat(manager.resolveText("kairo/routes.xml").orElse("")).contains("<Routes start=\"home\"/>");
+
+        // Bulk replace swaps overrides atomically and clearOverrides restores base assets
+        overlay.replaceAllTextOverrides(java.util.Map.of(
+                "kairo/app.kcss", ".title { color: #22C55E; }",
+                "fragments/new.xml", "<Fragment id=\"newFrag\"/>"
+        ));
+        manager.clearCache();
+        assertThat(manager.resolveText("app.kcss").orElse("")).contains("#22C55E");
+        assertThat(manager.resolveText("kairo/app.kcss").orElse("")).contains("#22C55E");
+        assertThat(manager.resolveText("fragments/new.xml").orElse("")).contains("newFrag");
+
+        overlay.clearOverrides();
+        manager.clearCache();
+        assertThat(manager.resolveText("app.kcss").orElse("")).contains("#111111");
+        assertThat(manager.resolveText("fragments/new.xml")).isEmpty();
+    }
 }

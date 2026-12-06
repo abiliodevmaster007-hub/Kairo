@@ -36,6 +36,8 @@ Motor principal que liga XML IR, CSS/Temas, introspector, layout, árvore virtua
 - `router()` → `Router`
 - `i18n()` → `KairoI18n`
 - `dispatchEvent(KairoId nodeId, String eventName, UIEvent event)`
+- `attachHotReloader(XmlHotReloader)` / `attachHotReloader(XmlHotReloader, UiScheduler)` / `addHotReloadListener(Consumer<HotReloadOutcome>)`
+- `setBaseStylesheetPath(String)` / `hotReloadXml(viewPath, newXml)` / `hotReloadStylesheet(cssPath, cssSource)` / `hotReloadDeleted(resourcePath)`
 - `dispose()`
 
 ---
@@ -96,16 +98,17 @@ Fila durável e thread-safe para operações offline-first.
 - `t(String key, Object... args)` — substitui placeholders `{0}`, `{1}`, ...
 - `addLocaleListener(Runnable)` / `removeLocaleListener(Runnable)`
 
-### `ResourceManager`
+### `ResourceManager` e `OverlayResourceLoader`
 - Resolve exclusivamente recursos locais com normalização de caminhos e bloqueio de *path traversal* ou URIs remotas (`http://`, `https://`, `file://`).
 - `Loader.classpath(classLoader, basePrefix)` / `ResourceManager.inMemoryBuilder()` / `ResourceManager.inMemory(Map<String, String>)`
-- `resolve(String rawPath)` → `Optional<LocalResource>`
+- `OverlayResourceLoader(fallback)` — camada mutável *thread-safe* para sessões dev (Android Hot Reload) com suporte a `putOverrideText`, `removeOverride`, `replaceAllTextOverrides` e `loadFromFallbackOnly`.
+- `resolve(String rawPath)` → `Optional<LocalResource>` · `invalidateVariants(String rawPath)` → limpa chaves normais, canónicas e prefixadas `kairo/`.
 
 ---
 
 ## 7. `TreeInspector` e `XmlHotReloader` (`kairo-inspector` / `kairo-xml`)
 
-`TreeInspector` gera snapshots estruturados JSON para o endpoint `/devtools` (WebSocket e HTTP) e `/devtools/snapshot.json`, bem como traços de cascata KCSS (`styleTraceJson` / `dumpStyleTraceByLogicalId`). `XmlHotReloader` coordena recarregamento seguro em memória ou disco (`reload`, `reloadXml`, `reloadStylesheet`, `reloadResource`).
+`TreeInspector` gera snapshots estruturados JSON para o endpoint `/devtools` (WebSocket e HTTP) e `/devtools/snapshot.json`, bem como traços de cascata KCSS (`styleTraceJson` / `dumpStyleTraceByLogicalId`). `XmlHotReloader` e `XmlDirectoryWatcher` coordenam recarregamento seguro em memória ou disco (`reload`, `reloadXml`, `reloadStylesheet`, `reloadResource`, `deleteResource`, `DeleteEvent`, `reportExternalFailure`).
 
 - **Métodos principais (`TreeInspector`):**
   - `collectSnapshot(KairoRuntime runtime, Renderer renderer)` → `InspectorSnapshot`
@@ -115,3 +118,4 @@ Fila durável e thread-safe para operações offline-first.
   - Árvore virtual (`VirtualNode` com IDs, classes, `bounds`, `overflowPolicy`, `visualStates`, `props`, `style` e `StableKey`).
   - Estado mutável inspecionado (com redação automática de campos sensíveis via `SecretRedactor`).
   - Métricas de reconciliação e janela de listas virtualizadas (`virtualListWindow`: `startIndex`, `endIndex`, `totalItems`, `estimatedItemHeight`, `scrollOffsetY`, `viewportHeight`, `topSpacerHeight`, `bottomSpacerHeight`, `totalContentHeight`).
+- **Ponte Dev Android (`dev.kairo.runtime.dev.*`):** `KairoDevBridgeServer`, `KairoDevBridgeClient`, `KairoDevBridgeSession` e `DevBridgeProtocol` operam em Java puro sobre loopback RFC-6455 (`127.0.0.1`) com autenticação por token em tempo constante (`MessageDigest.isEqual`).

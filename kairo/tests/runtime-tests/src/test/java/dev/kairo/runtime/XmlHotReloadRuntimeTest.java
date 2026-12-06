@@ -59,10 +59,10 @@ final class XmlHotReloadRuntimeTest {
         runtime.mount(docV1, CssStylesheet.empty(), model, LayoutConstraints.fixed(390, 844));
 
         KairoId btnId = findNodeId(runtime.currentTree(), "btnInc");
-        renderer.dispatchEvent(new CommonEvents.ClickEvent(btnId));
-        renderer.dispatchEvent(new CommonEvents.ClickEvent(btnId));
+        renderer.dispatch(new CommonEvents.ClickEvent(btnId));
+        renderer.dispatch(new CommonEvents.ClickEvent(btnId));
         assertThat(model.count).isEqualTo(2);
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "counterText")).props.get("value"))
+        assertThat(renderer.findById(findNodeId(runtime.currentTree(), "counterText")).props.get("value"))
                 .isEqualTo("Count=2");
 
         // Hot-reload XML with an extra badge and updated button text while keeping live count == 2
@@ -78,11 +78,11 @@ final class XmlHotReloadRuntimeTest {
         reloader.reload("counter.xml", xmlV2);
 
         assertThat(model.count).isEqualTo(2);
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "hotBadge")).props.get("value"))
+        assertThat(renderer.findById(findNodeId(runtime.currentTree(), "hotBadge")).props.get("value"))
                 .isEqualTo("Live Reloaded");
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "counterText")).props.get("value"))
+        assertThat(renderer.findById(findNodeId(runtime.currentTree(), "counterText")).props.get("value"))
                 .isEqualTo("Count=2");
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "btnInc")).props.get("text"))
+        assertThat(renderer.findById(findNodeId(runtime.currentTree(), "btnInc")).props.get("text"))
                 .isEqualTo("Add One");
 
         // Broken binding/XML edit must be rejected cleanly without corrupting the live screen
@@ -143,8 +143,8 @@ final class XmlHotReloadRuntimeTest {
 
         runtime.mountRoutes(routesXml, new dev.kairo.css.KairoCssParser().parse(cssV1), LayoutConstraints.fixed(390, 844));
         KairoId fragBtn = findNodeId(runtime.currentTree(), "fragBtn");
-        renderer.dispatchEvent(new CommonEvents.ClickEvent(fragBtn));
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "fragCounter")).props.get("value"))
+        renderer.dispatch(new CommonEvents.ClickEvent(fragBtn));
+        assertThat(renderer.findById(findNodeId(runtime.currentTree(), "fragCounter")).props.get("value"))
                 .isEqualTo("Count=1");
 
         // Hot-reload fragment XML through reloader (keeping live @UIState count=1 inside fragment!)
@@ -159,13 +159,13 @@ final class XmlHotReloadRuntimeTest {
                 """;
         reloader.reload("fragments/counter.xml", fragXmlV2);
         assertThat(findNodeId(runtime.currentTree(), "fragTitle")).isNotNull();
-        assertThat(renderer.node(findNodeId(runtime.currentTree(), "fragCounter")).props.get("value"))
+        assertThat(renderer.findById(findNodeId(runtime.currentTree(), "fragCounter")).props.get("value"))
                 .isEqualTo("Count=1");
 
         // Hot-reload CSS stylesheet and verify style update patch is reflected
         reloader.reloadStylesheet("app.css", ".header { color: #38BDF8; }");
         KairoId headerId = findNodeId(runtime.currentTree(), "shellHeader");
-        assertThat(renderer.node(headerId).style.get("color")).isEqualTo("#38BDF8");
+        assertThat(renderer.findById(headerId).style.get("color")).isEqualTo("#38BDF8");
 
         runtime.destroy();
     }

@@ -21,18 +21,25 @@ Ao correr `kairo web`, abra `http://localhost:3030/devtools` noutra janela:
 - Clique em qualquer nó com `id` para inspecionar o **Style Trace** completo (especificidade, origem e estilo final calculado).
 - Acompanhe métricas de tempo por frame e estado da `OfflineSyncQueue`.
 
-### 3. API `TreeInspector` e `XmlHotReloader` em testes e CLI
+### 3. Hot Reload ao vivo no Android (`kairo android-dev`)
+Em emuladores ou dispositivos Android (apenas em builds *debug*):
+- Execute `kairo android-dev --dir packaging/kairo-android-apk` para iniciar a ponte loopback WebSocket via `adb reverse` com token de sessão efémero.
+- Alterações, criações, renomeações e remoções em `.xml`, `.kcss`, `.css` e subpastas são detetadas pelo `XmlDirectoryWatcher` e aplicadas na *UI thread* Android (`AndroidMainScheduler`) preservando `@UIState` e navegação ativos.
+- Erros de XML ou KCSS (inclusive `@import` inválidos ou propriedades web proibidas) são validados antes da aplicação, mantêm a última UI válida no ecrã, registam detalhe completo no Logcat (`KairoHotReload`) e abrem o overlay colapsável `AndroidDevErrorOverlay` no topo do ecrã (que desaparece automaticamente ao corrigir o ficheiro).
+
+### 4. API `TreeInspector` e `XmlHotReloader` em testes e CLI
 ```java
 TreeInspector inspector = new TreeInspector();
 String jsonSnapshot = inspector.snapshotJson(runtime, renderer);
 String trace = inspector.dumpStyleTraceByLogicalId(runtime, "submit");
 
-// Hot reload programático em memória (Web / testes):
+// Hot reload programático em memória (Web / Android / testes):
 boolean xmlOk = reloader.reloadXml("home.xml", "<Screen id=\"root\"><Text value=\"Atualizado\"/></Screen>");
 boolean cssOk = reloader.reloadStylesheet("app.css", ".lbl { color: #10B981; }");
+reloader.deleteResource("app.css"); // restaura recurso base se existir em fallback
 ```
 
-### 4. Mascaramento estrito (`SecretRedactor`)
+### 5. Mascaramento estrito (`SecretRedactor`)
 Qualquer propriedade ou estado cujo nome contenha `password`, `token`, `secret`, `pin`, `cvv`, `apiKey`, `bearer` (ou valores como tokens `Bearer `, `sk_live_`, `AIza`, `ghp_`, `eyJ`) é automaticamente substituído por `••••••`.
 
 ## Exemplos práticos

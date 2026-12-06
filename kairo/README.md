@@ -39,6 +39,9 @@ O **Kairo** é um framework modular de interfaces declarativas em **Java 17** on
 ./gradlew :tools:kairo-cli:run --args="web --dir examples/login-slice/src/main/res/kairo --port 8080"
 # App:      http://localhost:8080/
 # DevTools: http://localhost:8080/devtools
+
+# 3. Iterar em XML e KCSS ao vivo num emulador/dispositivo Android (debug build via adb reverse)
+./gradlew :tools:kairo-cli:run --args="android-dev --dir packaging/kairo-android-apk"
 ```
 
 ---

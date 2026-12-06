@@ -46,3 +46,11 @@ Em vez de varrer toda a API JVM por reflexão livre durante cada render:
   - O shell (`Screen`) permanece montado e preserva o seu controlador.
   - O fragmento anterior no slot recebe `onExit()`, o novo recebe `ensureInitialized()` + `onEnter(NavigationArgs)` e apenas a subárvore do slot é reconciliada.
 - Cada view montada partilha o mesmo `KairoI18n` e `OfflineSyncQueue` do runtime via `attachI18n(...)` e `attachOfflineSyncQueue(...)`.
+
+---
+
+## 5. Hot Reload, `@import` de KCSS e Ponte Dev Android (`dev.kairo.runtime.dev`)
+
+- `attachHotReloader(XmlHotReloader, UiScheduler)` garante execução segura na thread de UI (Android `MainLooper` ou executor Web) e trata tanto `ReloadEvent` como `DeleteEvent` (`hotReloadDeleted(...)` restaura automaticamente o recurso de *fallback* quando existir).
+- `hotReloadStylesheet(...)` valida sintaxe e propriedades permitidas via `KairoCssParser.parseWithDiagnostics(...)` **antes** de mutar o estilo ativo e resolve `@import` recursivos preservando a folha base (`rawBaseNavigationStylesheet`).
+- O subpacote neutro `dev.kairo.runtime.dev` fornece `DevBridgeProtocol` (RFC-6455 sem `java.util.Base64` para compatibilidade Android API 16+), `KairoDevBridgeServer` (`127.0.0.1` + validação de token em tempo constante), `KairoDevBridgeClient` e `KairoDevBridgeSession`.
