@@ -65,9 +65,16 @@ public final class TreeInspector {
             double treeConstructionMillis,
             double styleResolutionMillis,
             double layoutMillis,
+            double leafMeasureMillis,
+            double layoutMeasureMillis,
+            double layoutDistributeMillis,
+            double layoutOverflowMillis,
             double reconciliationMillis,
             double patchApplicationMillis,
             double totalMillis,
+            double p95TotalMillis,
+            int framesOver16Ms,
+            int leafMeasureCalls,
             int nodesRebuilt,
             int nodesCreated,
             int nodesChanged,
@@ -75,7 +82,45 @@ public final class TreeInspector {
             int nodesRemoved,
             int layoutNodesProcessed,
             int patchesEmitted
-    ) {}
+    ) {
+        public PerformanceSnapshot(
+                double treeConstructionMillis,
+                double styleResolutionMillis,
+                double layoutMillis,
+                double reconciliationMillis,
+                double patchApplicationMillis,
+                double totalMillis,
+                int nodesRebuilt,
+                int nodesCreated,
+                int nodesChanged,
+                int nodesMoved,
+                int nodesRemoved,
+                int layoutNodesProcessed,
+                int patchesEmitted) {
+            this(
+                    treeConstructionMillis,
+                    styleResolutionMillis,
+                    layoutMillis,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    reconciliationMillis,
+                    patchApplicationMillis,
+                    totalMillis,
+                    totalMillis,
+                    0,
+                    0,
+                    nodesRebuilt,
+                    nodesCreated,
+                    nodesChanged,
+                    nodesMoved,
+                    nodesRemoved,
+                    layoutNodesProcessed,
+                    patchesEmitted
+            );
+        }
+    }
 
     public record InspectorSnapshot(
             String runtimeState,
@@ -166,16 +211,18 @@ public final class TreeInspector {
     public String dumpPerformanceReport(KairoRuntime runtime) {
         if (runtime == null) return "<no runtime>";
         RuntimeMetrics m = runtime.lastMetrics();
+        RuntimeMetrics.FrameStatsSummary summary = runtime.metricsSummary();
         return String.format(
                 Locale.US,
                 """
                 Runtime Performance:
                   Tree construction:      %.3f ms
                   Style resolution:       %.3f ms
-                  Layout:                 %.3f ms
+                  Layout:                 %.3f ms (measure=%.3f ms, distribute=%.3f ms, overflow=%.3f ms)
+                  Leaf measure:           %.3f ms (%d calls)
                   Reconciliation:         %.3f ms
                   Patch application:      %.3f ms
-                  Total:                  %.3f ms
+                  Total:                  %.3f ms (p95=%.3f ms, >16.67ms=%d/%d)
                   Nodes rebuilt:          %d
                   Nodes created:          %d
                   Nodes changed:          %d
@@ -187,9 +234,17 @@ public final class TreeInspector {
                 m.treeConstructionMillis(),
                 m.styleResolutionMillis(),
                 m.layoutMillis(),
+                m.layoutMeasureMillis(),
+                m.layoutDistributeMillis(),
+                m.layoutOverflowMillis(),
+                m.leafMeasureMillis(),
+                m.leafMeasureCalls(),
                 m.reconciliationMillis(),
                 m.patchApplicationMillis(),
                 m.totalMillis(),
+                summary.p95TotalMillis(),
+                summary.framesOver16Ms(),
+                summary.frameCount(),
                 m.nodesRebuilt(),
                 m.nodesCreated(),
                 m.nodesChanged(),
@@ -279,13 +334,21 @@ public final class TreeInspector {
         }
 
         RuntimeMetrics m = runtime.lastMetrics();
+        RuntimeMetrics.FrameStatsSummary summary = runtime.metricsSummary();
         PerformanceSnapshot perf = new PerformanceSnapshot(
                 m.treeConstructionMillis(),
                 m.styleResolutionMillis(),
                 m.layoutMillis(),
+                m.leafMeasureMillis(),
+                m.layoutMeasureMillis(),
+                m.layoutDistributeMillis(),
+                m.layoutOverflowMillis(),
                 m.reconciliationMillis(),
                 m.patchApplicationMillis(),
                 m.totalMillis(),
+                summary.p95TotalMillis(),
+                summary.framesOver16Ms(),
+                m.leafMeasureCalls(),
                 m.nodesRebuilt(),
                 m.nodesCreated(),
                 m.nodesChanged(),
@@ -399,9 +462,16 @@ public final class TreeInspector {
                 .append("\"treeConstructionMillis\":").append(formatNum(p.treeConstructionMillis()))
                 .append(",\"styleResolutionMillis\":").append(formatNum(p.styleResolutionMillis()))
                 .append(",\"layoutMillis\":").append(formatNum(p.layoutMillis()))
+                .append(",\"leafMeasureMillis\":").append(formatNum(p.leafMeasureMillis()))
+                .append(",\"layoutMeasureMillis\":").append(formatNum(p.layoutMeasureMillis()))
+                .append(",\"layoutDistributeMillis\":").append(formatNum(p.layoutDistributeMillis()))
+                .append(",\"layoutOverflowMillis\":").append(formatNum(p.layoutOverflowMillis()))
                 .append(",\"reconciliationMillis\":").append(formatNum(p.reconciliationMillis()))
                 .append(",\"patchApplicationMillis\":").append(formatNum(p.patchApplicationMillis()))
                 .append(",\"totalMillis\":").append(formatNum(p.totalMillis()))
+                .append(",\"p95TotalMillis\":").append(formatNum(p.p95TotalMillis()))
+                .append(",\"framesOver16Ms\":").append(p.framesOver16Ms())
+                .append(",\"leafMeasureCalls\":").append(p.leafMeasureCalls())
                 .append(",\"nodesRebuilt\":").append(p.nodesRebuilt())
                 .append(",\"nodesCreated\":").append(p.nodesCreated())
                 .append(",\"nodesChanged\":").append(p.nodesChanged())

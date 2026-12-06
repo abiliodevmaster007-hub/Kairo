@@ -3,6 +3,10 @@ package dev.kairo.renderer.android;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -392,7 +396,12 @@ public final class KairoViewFactory {
      */
     public View createMeasureView(String componentType) {
         String type = componentType != null ? componentType : "View";
-        return measureViewCache.computeIfAbsent(type, t -> switch (t) {
+        View existing = measureViewCache.get(type);
+        if (existing != null) {
+            resetMeasureView(existing, type);
+            return existing;
+        }
+        View created = switch (type) {
             case "Text" -> new TextView(context);
             case "DrawerBadge" -> {
                 TextView badge = new TextView(context);
@@ -422,7 +431,7 @@ public final class KairoViewFactory {
             case "Select" -> new Spinner(context);
             case "Image", "TopBarLogo" -> {
                 ImageView iv = new ImageView(context);
-                iv.setScaleType("TopBarLogo".equals(t)
+                iv.setScaleType("TopBarLogo".equals(type)
                         ? ImageView.ScaleType.FIT_CENTER
                         : ImageView.ScaleType.CENTER_CROP);
                 yield iv;
@@ -430,7 +439,74 @@ public final class KairoViewFactory {
             case "Divider", "DrawerDivider" -> new View(context);
             case "Progress" -> new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             default -> new View(context);
-        });
+        };
+        measureViewCache.put(type, created);
+        return created;
+    }
+
+    private void resetMeasureView(View view, String componentType) {
+        view.setVisibility(View.VISIBLE);
+        view.setEnabled(true);
+        view.setContentDescription(null);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        view.setAlpha(1.0f);
+        view.setPadding(0, 0, 0, 0);
+        view.setBackground(null);
+
+        if (view instanceof CompoundButton cb) {
+            controlGuard.runFromModel(() -> {
+                cb.setChecked(false);
+                cb.setText("");
+            });
+            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
+            cb.setTypeface(Typeface.DEFAULT);
+            cb.setMaxLines(Integer.MAX_VALUE);
+            cb.setEllipsize(null);
+        } else if (view instanceof EditText et) {
+            imeBridge.applyModelText(et, "");
+            et.setHint("");
+            et.setFilters(new InputFilter[0]);
+            et.setMinLines(1);
+            et.setMaxLines(Integer.MAX_VALUE);
+            et.setEllipsize(null);
+            et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
+            et.setTypeface(Typeface.DEFAULT);
+            if ("TextArea".equals(componentType)) {
+                et.setSingleLine(false);
+                et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+                et.setGravity(android.view.Gravity.TOP | android.view.Gravity.LEFT);
+            } else {
+                et.setSingleLine(true);
+                et.setInputType(InputType.TYPE_CLASS_TEXT);
+                et.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.LEFT);
+            }
+        } else if (view instanceof TextView tv) {
+            tv.setText("");
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
+            tv.setTypeface(Typeface.DEFAULT);
+            tv.setMaxLines(Integer.MAX_VALUE);
+            tv.setEllipsize(null);
+            if ("Button".equals(componentType)) {
+                configureButtonBase((Button) tv);
+            } else if ("DrawerBadge".equals(componentType)) {
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setIncludeFontPadding(false);
+            } else {
+                tv.setGravity(android.view.Gravity.TOP | android.view.Gravity.LEFT);
+                tv.setIncludeFontPadding(true);
+            }
+        }
+        if (view instanceof ImageView iv) {
+            iv.setImageDrawable(null);
+            iv.setScaleType("TopBarLogo".equals(componentType)
+                    ? ImageView.ScaleType.FIT_CENTER
+                    : ImageView.ScaleType.CENTER_CROP);
+        }
+        if (view instanceof ProgressBar pb) {
+            pb.setIndeterminate(false);
+            pb.setMax(1000);
+            pb.setProgress(0);
+        }
     }
 
     private static void configureButtonBase(Button btn) {

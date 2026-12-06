@@ -47,5 +47,11 @@ final class RendererContractTest {
         assertThat(stats.backendName()).isEqualTo("neutral-stub");
         assertThat(stats.nativeAccelerated()).isFalse();
         assertThat(stats.mountedNodes()).isEqualTo(1);
+        assertThat(stats.leafMeasureCalls()).isZero();
+        assertThat(stats.lastLeafMeasureMicros()).isZero();
+
+        RenderEngineStats emptyStats = RenderEngineStats.empty("test-empty");
+        assertThat(emptyStats.leafMeasureCalls()).isZero();
+        assertThat(emptyStats.lastLeafMeasureMicros()).isZero();
     }
 }

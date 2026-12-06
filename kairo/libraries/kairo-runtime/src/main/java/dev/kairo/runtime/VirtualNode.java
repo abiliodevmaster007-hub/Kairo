@@ -35,15 +35,64 @@ public final class VirtualNode {
             Set<VisualState> visualStates,
             Map<String, String> eventHandlers,
             List<VirtualNode> children) {
+        this(
+                id,
+                componentType,
+                logicalId,
+                stableKey,
+                Map.copyOf(props),
+                style,
+                Set.copyOf(visualStates),
+                Map.copyOf(eventHandlers),
+                List.copyOf(children),
+                true
+        );
+    }
+
+    private VirtualNode(
+            KairoId id,
+            String componentType,
+            String logicalId,
+            StableKey stableKey,
+            Map<String, String> props,
+            ComputedStyle style,
+            Set<VisualState> visualStates,
+            Map<String, String> eventHandlers,
+            List<VirtualNode> children,
+            boolean trusted) {
         this.id = id;
         this.componentType = componentType;
         this.logicalId = logicalId;
         this.stableKey = stableKey;
-        this.props = Map.copyOf(props);
+        this.props = props;
         this.style = style;
-        this.visualStates = Set.copyOf(visualStates);
-        this.eventHandlers = Map.copyOf(eventHandlers);
-        this.children = List.copyOf(children);
+        this.visualStates = visualStates;
+        this.eventHandlers = eventHandlers;
+        this.children = children;
+    }
+
+    static VirtualNode ofTrusted(
+            KairoId id,
+            String componentType,
+            String logicalId,
+            StableKey stableKey,
+            Map<String, String> unmodifiableProps,
+            ComputedStyle style,
+            Set<VisualState> unmodifiableVisualStates,
+            Map<String, String> unmodifiableEventHandlers,
+            List<VirtualNode> unmodifiableChildren) {
+        return new VirtualNode(
+                id,
+                componentType,
+                logicalId,
+                stableKey,
+                unmodifiableProps,
+                style,
+                unmodifiableVisualStates,
+                unmodifiableEventHandlers,
+                unmodifiableChildren,
+                true
+        );
     }
 
     public KairoId id() { return id; }

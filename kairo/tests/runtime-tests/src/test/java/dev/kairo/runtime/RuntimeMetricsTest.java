@@ -71,8 +71,14 @@ final class RuntimeMetricsTest {
         assertThat(mountMetrics.nodesChanged()).isZero();
         assertThat(mountMetrics.nodesRemoved()).isZero();
         assertThat(mountMetrics.totalNanos()).isPositive();
+        assertThat(mountMetrics.leafMeasureCalls()).isEqualTo(2);
+        assertThat(mountMetrics.layoutMeasureNanos()).isGreaterThanOrEqualTo(0L);
+        assertThat(mountMetrics.layoutDistributeNanos()).isGreaterThanOrEqualTo(0L);
+        assertThat(mountMetrics.layoutOverflowNanos()).isGreaterThanOrEqualTo(0L);
+        assertThat(mountMetrics.leafMeasureNanos()).isLessThanOrEqualTo(mountMetrics.layoutMeasureNanos() + 1_000_000L);
 
         // Incremental text prop update: 0 created, 0 removed, 1 node changed (#headline)
+        // Only #headline changed props; #optionalBadge hits LayoutEngine's leaf cache (1 leaf measure call)
         title.set("Atualizado");
         RuntimeMetrics updateMetrics = runtime.lastMetrics();
         assertThat(updateMetrics.nodesRebuilt()).isEqualTo(4);
@@ -80,13 +86,23 @@ final class RuntimeMetricsTest {
         assertThat(updateMetrics.nodesChanged()).isEqualTo(1);
         assertThat(updateMetrics.nodesRemoved()).isZero();
         assertThat(updateMetrics.patchesEmitted()).isPositive();
+        assertThat(updateMetrics.leafMeasureCalls()).isEqualTo(1);
 
-        // Conditional removal: optionalBadge disappears -> 3 nodes rebuilt, 1 removed
+        // Conditional removal: optionalBadge disappears -> 3 nodes rebuilt, 1 removed; #headline unchanged -> 0 leaf calls
         showBadge.set(false);
         RuntimeMetrics removeMetrics = runtime.lastMetrics();
         assertThat(removeMetrics.nodesRebuilt()).isEqualTo(3);
         assertThat(removeMetrics.nodesRemoved()).isEqualTo(1);
+        assertThat(removeMetrics.leafMeasureCalls()).isZero();
         assertThat(runtime.metricsHistory()).hasSize(3);
+
+        RuntimeMetrics.FrameStatsSummary summary = runtime.metricsSummary();
+        assertThat(summary.frameCount()).isEqualTo(3);
+        assertThat(summary.totalLeafMeasureCalls()).isEqualTo(3L);
+        assertThat(summary.p95TotalMillis()).isGreaterThanOrEqualTo(summary.p50TotalMillis());
+        assertThat(summary.maxTotalMillis()).isGreaterThanOrEqualTo(summary.p95TotalMillis());
+        assertThat(runtime.styleCacheHits()).isGreaterThanOrEqualTo(6L);
+        assertThat(runtime.layoutLeafCacheHits()).isGreaterThanOrEqualTo(2L);
 
         // TreeInspector report surfaces metrics cleanly
         TreeInspector inspector = new TreeInspector();
@@ -95,6 +111,8 @@ final class RuntimeMetricsTest {
         assertThat(report).contains("Tree construction:");
         assertThat(report).contains("Style resolution:");
         assertThat(report).contains("Layout:");
+        assertThat(report).contains("Leaf measure:");
+        assertThat(report).contains("p95=");
         assertThat(report).contains("Reconciliation:");
         assertThat(report).contains("Patch application:");
         assertThat(report).contains("Nodes rebuilt:          3");
@@ -108,5 +126,6 @@ final class RuntimeMetricsTest {
 
         runtime.destroy();
         assertThat(runtime.lastMetrics()).isEqualTo(RuntimeMetrics.ZERO);
+        assertThat(runtime.metricsSummary().frameCount()).isZero();
     }
 }

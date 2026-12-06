@@ -23,8 +23,10 @@ import java.util.Set;
  */
 public final class Reconciler {
     public List<RenderPatch> diff(VirtualNode prev, VirtualNode next) {
+        if (prev == next) {
+            return List.of();
+        }
         List<RenderPatch> patches = new ArrayList<>();
-        if (prev == null && next == null) return patches;
         if (prev == null) {
             emitMountSubtree(next, patches);
             return patches;
@@ -56,15 +58,26 @@ public final class Reconciler {
     }
 
     private void reconcileNode(VirtualNode prev, VirtualNode next, List<RenderPatch> patches) {
-        for (var entry : next.props().entrySet()) {
-            String prevVal = prev.props().get(entry.getKey());
-            if (!Objects.equals(prevVal, entry.getValue())) {
-                patches.add(new RenderPatch.UpdateProp(next.id(), entry.getKey(), entry.getValue()));
-            }
+        if (prev == next) {
+            return;
         }
-        for (String prevKey : prev.props().keySet()) {
-            if (!prevKey.startsWith("__") && !next.props().containsKey(prevKey)) {
-                patches.add(new RenderPatch.UpdateProp(next.id(), prevKey, null));
+        Map<String, String> prevProps = prev.props();
+        Map<String, String> nextProps = next.props();
+        if (prevProps != nextProps) {
+            if (!nextProps.isEmpty()) {
+                for (Map.Entry<String, String> entry : nextProps.entrySet()) {
+                    String prevVal = prevProps.get(entry.getKey());
+                    if (!Objects.equals(prevVal, entry.getValue())) {
+                        patches.add(new RenderPatch.UpdateProp(next.id(), entry.getKey(), entry.getValue()));
+                    }
+                }
+            }
+            if (!prevProps.isEmpty()) {
+                for (String prevKey : prevProps.keySet()) {
+                    if (!prevKey.startsWith("__") && !nextProps.containsKey(prevKey)) {
+                        patches.add(new RenderPatch.UpdateProp(next.id(), prevKey, null));
+                    }
+                }
             }
         }
         if (!Objects.equals(prev.style(), next.style())) {
@@ -77,7 +90,11 @@ public final class Reconciler {
             patches.add(new RenderPatch.UpdateBounds(next.id(), next.bounds()));
         }
 
-        reconcileChildren(next.id(), prev.children(), next.children(), patches);
+        List<VirtualNode> prevChildren = prev.children();
+        List<VirtualNode> nextChildren = next.children();
+        if (!prevChildren.isEmpty() || !nextChildren.isEmpty()) {
+            reconcileChildren(next.id(), prevChildren, nextChildren, patches);
+        }
     }
 
     private void reconcileChildren(
@@ -96,6 +113,13 @@ public final class Reconciler {
         if (nextChildren.isEmpty()) {
             for (int i = prevChildren.size() - 1; i >= 0; i--) {
                 patches.add(new RenderPatch.RemoveNode(prevChildren.get(i).id()));
+            }
+            return;
+        }
+        int childCount = nextChildren.size();
+        if (prevChildren.size() == childCount && allMatchInPlace(prevChildren, nextChildren)) {
+            for (int i = 0; i < childCount; i++) {
+                reconcileNode(prevChildren.get(i), nextChildren.get(i), patches);
             }
             return;
         }
@@ -436,5 +460,32 @@ public final class Reconciler {
             }
         }
         return null;
+    }
+
+    private static boolean allMatchInPlace(List<VirtualNode> prevChildren, List<VirtualNode> nextChildren) {
+        int count = prevChildren.size();
+        for (int i = 0; i < count; i++) {
+            if (!matchesInPlace(prevChildren.get(i), nextChildren.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesInPlace(VirtualNode prev, VirtualNode next) {
+        if (prev == next) {
+            return true;
+        }
+        if (!prev.componentType().equals(next.componentType())) {
+            return false;
+        }
+        StableKey nextKey = next.stableKey();
+        if (nextKey != null) {
+            return nextKey.equals(prev.stableKey());
+        }
+        if (prev.stableKey() != null) {
+            return false;
+        }
+        return Objects.equals(prev.logicalId(), next.logicalId());
     }
 }

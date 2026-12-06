@@ -65,4 +65,55 @@ final class ReconcilerAndExprTest {
         assertThat(eval.evaluate("user.active", scope)).isEqualTo(false);
         enabled.dispose();
     }
+
+    @Test
+    void positionalFastPathMatchesMixedKeyedLogicalAndUnkeyedChildrenWithoutMoves() {
+        KairoId parentId = KairoId.next("col");
+        KairoId keyedId = KairoId.next("k1");
+        KairoId logicalIdNode = KairoId.next("l1");
+        KairoId anonId = KairoId.next("anon");
+
+        VirtualNode prev = new VirtualNode(
+                parentId,
+                "Column",
+                "col",
+                null,
+                Map.of(),
+                ComputedStyle.empty(),
+                Set.of(),
+                Map.of(),
+                List.of(
+                        new VirtualNode(keyedId, "Text", null, StableKey.of("k-1"), Map.of("value", "old", "hint", "remove-me"), ComputedStyle.empty(), Set.of(), Map.of(), List.of()),
+                        new VirtualNode(logicalIdNode, "Text", "header", null, Map.of("value", "H1"), ComputedStyle.empty(), Set.of(), Map.of(), List.of()),
+                        new VirtualNode(anonId, "Button", null, null, Map.of("text", "OK"), ComputedStyle.empty(), Set.of(), Map.of(), List.of())
+                )
+        );
+        VirtualNode next = new VirtualNode(
+                parentId,
+                "Column",
+                "col",
+                null,
+                Map.of(),
+                ComputedStyle.empty(),
+                Set.of(),
+                Map.of(),
+                List.of(
+                        new VirtualNode(keyedId, "Text", null, StableKey.of("k-1"), Map.of("value", "new"), ComputedStyle.empty(), Set.of(), Map.of(), List.of()),
+                        new VirtualNode(logicalIdNode, "Text", "header", null, Map.of("value", "H1"), ComputedStyle.empty(), Set.of(), Map.of(), List.of()),
+                        new VirtualNode(anonId, "Button", null, null, Map.of("text", "Save"), ComputedStyle.empty(), Set.of(), Map.of(), List.of())
+                )
+        );
+
+        Reconciler reconciler = new Reconciler();
+        assertThat(reconciler.diff(prev, prev)).isEmpty();
+
+        List<RenderPatch> patches = reconciler.diff(prev, next);
+        assertThat(patches).noneMatch(p -> p instanceof RenderPatch.CreateNode
+                || p instanceof RenderPatch.RemoveNode
+                || p instanceof RenderPatch.MoveChild
+                || p instanceof RenderPatch.InsertChild);
+        assertThat(patches).anyMatch(p -> p instanceof RenderPatch.UpdateProp up && up.id().equals(keyedId) && "value".equals(up.property()) && "new".equals(up.value()));
+        assertThat(patches).anyMatch(p -> p instanceof RenderPatch.UpdateProp up && up.id().equals(keyedId) && "hint".equals(up.property()) && up.value() == null);
+        assertThat(patches).anyMatch(p -> p instanceof RenderPatch.UpdateProp up && up.id().equals(anonId) && "text".equals(up.property()) && "Save".equals(up.value()));
+    }
 }

@@ -19,7 +19,7 @@ Ao correr `kairo web`, abra `http://localhost:3030/devtools` noutra janela:
 - Veja em tempo real o estado `@UIState`, `State<T>`, `Derived<T>` e fragmentos de `<Slot>`.
 - Explore a árvore virtual com coordenadas `bounds`, propriedades, políticas de overflow e janelas virtualizadas (`virtualListWindow`: `startIndex`, `endIndex`, `topSpacerHeight`, `bottomSpacerHeight`, `totalContentHeight`).
 - Clique em qualquer nó com `id` para inspecionar o **Style Trace** completo (especificidade, origem e estilo final calculado).
-- Acompanhe métricas de tempo por frame e estado da `OfflineSyncQueue`.
+- Acompanhe métricas granulares por frame (`Total / p95 Frame`, sub-fases de layout `measure/distribute/overflow`, `Leaf Measurer` com contagem de chamadas e orçamento > 16,67 ms) e estado da `OfflineSyncQueue`.
 
 ### 3. Hot Reload ao vivo no Android (`kairo android-dev`)
 Em emuladores ou dispositivos Android (apenas em builds *debug*):

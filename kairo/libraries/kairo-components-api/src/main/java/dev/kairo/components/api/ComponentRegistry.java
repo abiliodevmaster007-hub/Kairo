@@ -48,8 +48,16 @@ public final class ComponentRegistry {
         return Optional.ofNullable(descriptors.get(tag));
     }
 
+    public ComponentDescriptor findOrNull(String tag) {
+        return descriptors.get(tag);
+    }
+
     public Optional<CustomComponentExpander> findExpander(String tag) {
         return Optional.ofNullable(customExpanders.get(tag));
+    }
+
+    public CustomComponentExpander findExpanderOrNull(String tag) {
+        return customExpanders.get(tag);
     }
 
     public Map<String, ComponentDescriptor> all() {

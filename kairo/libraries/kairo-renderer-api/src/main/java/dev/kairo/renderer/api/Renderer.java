@@ -64,6 +64,8 @@ public interface Renderer {
                 mountedIds().size(),
                 0,
                 0L,
+                0L,
+                0L,
                 0L
         );
     }

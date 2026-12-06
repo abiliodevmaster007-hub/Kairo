@@ -38,7 +38,10 @@ Motor principal que liga XML IR, CSS/Temas, introspector, layout, árvore virtua
 - `dispatchEvent(KairoId nodeId, String eventName, UIEvent event)`
 - `attachHotReloader(XmlHotReloader)` / `attachHotReloader(XmlHotReloader, UiScheduler)` / `addHotReloadListener(Consumer<HotReloadOutcome>)`
 - `setBaseStylesheetPath(String)` / `hotReloadXml(viewPath, newXml)` / `hotReloadStylesheet(cssPath, cssSource)` / `hotReloadDeleted(resourcePath)`
-- `dispose()`
+- `lastMetrics()` → `RuntimeMetrics` (inclui `leafMeasureMillis()`, `layoutMeasureMillis()`, `layoutDistributeMillis()`, `layoutOverflowMillis()`, `leafMeasureCalls()`)
+- `metricsHistory()` → `List<RuntimeMetrics>` · `metricsSummary()` → `RuntimeMetrics.FrameStatsSummary` (`p50TotalMillis`, `p95TotalMillis`, `maxTotalMillis`, `avgLeafMeasureMillis`, `totalLeafMeasureCalls`, `framesOver16Ms`)
+- `styleCacheHits()` · `layoutLeafCacheHits()` → Contadores incrementais das caches LRU de cascata KCSS e de medição de folhas
+- `dispose()` / `destroy()`
 
 ---
 
@@ -117,5 +120,5 @@ Fila durável e thread-safe para operações offline-first.
 - **Campos serializados no snapshot:**
   - Árvore virtual (`VirtualNode` com IDs, classes, `bounds`, `overflowPolicy`, `visualStates`, `props`, `style` e `StableKey`).
   - Estado mutável inspecionado (com redação automática de campos sensíveis via `SecretRedactor`).
-  - Métricas de reconciliação e janela de listas virtualizadas (`virtualListWindow`: `startIndex`, `endIndex`, `totalItems`, `estimatedItemHeight`, `scrollOffsetY`, `viewportHeight`, `topSpacerHeight`, `bottomSpacerHeight`, `totalContentHeight`).
+  - Métricas de reconciliação, sub-fases de layout e medição de folhas (`performance`: `leafMeasureMillis`, `layoutMeasureMillis`, `layoutDistributeMillis`, `layoutOverflowMillis`, `leafMeasureCalls`, `p95TotalMillis`, `framesOver16Ms`), `RenderEngineStats` (`leafMeasureCalls`, `lastLeafMeasureMicros`) e janela de listas virtualizadas (`virtualListWindow`: `startIndex`, `endIndex`, `totalItems`, `estimatedItemHeight`, `scrollOffsetY`, `viewportHeight`, `topSpacerHeight`, `bottomSpacerHeight`, `totalContentHeight`).
 - **Ponte Dev Android (`dev.kairo.runtime.dev.*`):** `KairoDevBridgeServer`, `KairoDevBridgeClient`, `KairoDevBridgeSession` e `DevBridgeProtocol` operam em Java puro sobre loopback RFC-6455 (`127.0.0.1`) com autenticação por token em tempo constante (`MessageDigest.isEqual`).

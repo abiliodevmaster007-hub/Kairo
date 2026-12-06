@@ -64,7 +64,6 @@ public final class WebRenderer implements Renderer {
     private final Map<KairoId, WebNode> nodes = new LinkedHashMap<>();
     private final Map<String, Queue<WebNode>> nodePools = new LinkedHashMap<>();
     private final List<RenderPatch> pendingPatches = new ArrayList<>();
-    private final List<RenderPatch> allAppliedPatches = new ArrayList<>();
     private KairoId rootId;
     private Consumer<UIEvent> eventSink = ignored -> {};
     private Consumer<List<RenderPatch>> patchListener = ignored -> {};
@@ -97,107 +96,109 @@ public final class WebRenderer implements Renderer {
         return new Capabilities(true, true, true, "web-dom");
     }
 
+    private final LayoutEngine.LeafMeasurer cachedLeafMeasurer = (node, constraints) -> {
+        String type = node.componentType();
+        ComputedStyle style = node.style();
+        Map<String, String> props = node.props();
+
+        double fontSize = parsePx(style != null ? style.get("font-size") : null, 14.0);
+        ComputedStyle.EdgeInsets padding = ComputedStyle.EdgeInsets.parse(
+                style != null && style.get("padding") != null
+                        ? style.get("padding")
+                        : (props != null ? props.get("padding") : null)
+        );
+        double border = parsePx(style != null ? style.get("border-width") : null, 0.0);
+        double borderTotal = border > 0 ? border * 2.0 : 0.0;
+
+        if ("Button".equals(type)
+                || "TopBarAction".equals(type)
+                || "TopBarBack".equals(type)
+                || "NavItem".equals(type)
+                || "DrawerItem".equals(type)
+                || "DrawerSubItem".equals(type)
+                || "FloatActionButton".equals(type)) {
+            String text = props != null
+                    ? props.getOrDefault("text", props.getOrDefault("value", ""))
+                    : "";
+            double padH = padding.horizontal() > 0 ? padding.horizontal() : 20.0;
+            double padV = padding.vertical() > 0 ? padding.vertical() : 16.0;
+            double charW = fontSize * 0.58;
+            double textW = text.isEmpty() ? fontSize : Math.max(fontSize * 0.85, text.length() * charW);
+            double w = textW + padH + borderTotal;
+            double h = Math.max(fontSize * 1.35 + padV + borderTotal, 28.0);
+            return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), w), h);
+        }
+
+        if ("Checkbox".equals(type) || "Switch".equals(type)) {
+            String label = props != null
+                    ? props.getOrDefault("label", props.getOrDefault("text", props.getOrDefault("value", "")))
+                    : "";
+            double controlW = "Switch".equals(type) ? 34.0 : 22.0;
+            double charW = fontSize * 0.58;
+            double textW = label.isEmpty() ? 0.0 : (8.0 + label.length() * charW);
+            double w = controlW + textW + padding.horizontal();
+            double h = Math.max(26.0, fontSize * 1.45 + padding.vertical());
+            return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), w), h);
+        }
+
+        if ("Input".equals(type) || "TextArea".equals(type) || "Select".equals(type)) {
+            double defaultH = "TextArea".equals(type) ? 84.0 : 40.0;
+            double w = Double.isFinite(constraints.maxWidth()) ? constraints.maxWidth() : 220.0;
+            return new LayoutEngine.MeasuredSize(w, defaultH);
+        }
+
+        if ("Text".equals(type) || "TopBarTitle".equals(type) || "DrawerBadge".equals(type)) {
+            String text = props != null
+                    ? props.getOrDefault("value", props.getOrDefault("text", ""))
+                    : "";
+            double padH = padding.horizontal();
+            double padV = padding.vertical();
+            double charW = fontSize * 0.56;
+            double lineH = fontSize * 1.38;
+
+            double singleLineW = text.isEmpty() ? 0.0 : Math.max(fontSize * 0.65, text.length() * charW);
+            double maxW = constraints.maxWidth();
+            double availTextW = Double.isFinite(maxW) ? Math.max(20.0, maxW - padH - borderTotal) : Double.POSITIVE_INFINITY;
+
+            int lines = 1;
+            if (!text.isEmpty()) {
+                String[] explicitLines = text.split("\n", -1);
+                lines = 0;
+                double longestLineW = 0.0;
+                for (String line : explicitLines) {
+                    double lineW = Math.max(fontSize * 0.65, line.length() * charW);
+                    longestLineW = Math.max(longestLineW, lineW);
+                    if (Double.isFinite(availTextW) && lineW > availTextW) {
+                        lines += Math.max(1, (int) Math.ceil(lineW / availTextW));
+                    } else {
+                        lines += 1;
+                    }
+                }
+                singleLineW = longestLineW;
+            }
+
+            double w = Double.isFinite(maxW)
+                    ? Math.min(maxW, (lines > 1 ? maxW : singleLineW + padH + borderTotal))
+                    : (singleLineW + padH + borderTotal);
+            double h = Math.max(lineH + padV + borderTotal, lines * lineH + padV + borderTotal);
+            return new LayoutEngine.MeasuredSize(w, h);
+        }
+
+        if ("Image".equals(type) || "TopBarLogo".equals(type)) {
+            return new LayoutEngine.MeasuredSize(32, 32);
+        }
+        if ("Divider".equals(type) || "DrawerDivider".equals(type)) {
+            return new LayoutEngine.MeasuredSize(constraints.maxWidth(), 1);
+        }
+        if ("Progress".equals(type)) {
+            return new LayoutEngine.MeasuredSize(constraints.maxWidth(), 6);
+        }
+        return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), 120), 40);
+    };
+
     @Override
     public LayoutEngine.LeafMeasurer leafMeasurer() {
-        return (node, constraints) -> {
-            String type = node.componentType();
-            ComputedStyle style = node.style();
-            Map<String, String> props = node.props();
-
-            double fontSize = parsePx(style != null ? style.get("font-size") : null, 14.0);
-            ComputedStyle.EdgeInsets padding = ComputedStyle.EdgeInsets.parse(
-                    style != null && style.get("padding") != null
-                            ? style.get("padding")
-                            : (props != null ? props.get("padding") : null)
-            );
-            double border = parsePx(style != null ? style.get("border-width") : null, 0.0);
-            double borderTotal = border > 0 ? border * 2.0 : 0.0;
-
-            if ("Button".equals(type)
-                    || "TopBarAction".equals(type)
-                    || "TopBarBack".equals(type)
-                    || "NavItem".equals(type)
-                    || "DrawerItem".equals(type)
-                    || "DrawerSubItem".equals(type)
-                    || "FloatActionButton".equals(type)) {
-                String text = props != null
-                        ? props.getOrDefault("text", props.getOrDefault("value", ""))
-                        : "";
-                double padH = padding.horizontal() > 0 ? padding.horizontal() : 20.0;
-                double padV = padding.vertical() > 0 ? padding.vertical() : 16.0;
-                double charW = fontSize * 0.58;
-                double textW = text.isEmpty() ? fontSize : Math.max(fontSize * 0.85, text.length() * charW);
-                double w = textW + padH + borderTotal;
-                double h = Math.max(fontSize * 1.35 + padV + borderTotal, 28.0);
-                return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), w), h);
-            }
-
-            if ("Checkbox".equals(type) || "Switch".equals(type)) {
-                String label = props != null
-                        ? props.getOrDefault("label", props.getOrDefault("text", props.getOrDefault("value", "")))
-                        : "";
-                double controlW = "Switch".equals(type) ? 34.0 : 22.0;
-                double charW = fontSize * 0.58;
-                double textW = label.isEmpty() ? 0.0 : (8.0 + label.length() * charW);
-                double w = controlW + textW + padding.horizontal();
-                double h = Math.max(26.0, fontSize * 1.45 + padding.vertical());
-                return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), w), h);
-            }
-
-            if ("Input".equals(type) || "TextArea".equals(type) || "Select".equals(type)) {
-                double defaultH = "TextArea".equals(type) ? 84.0 : 40.0;
-                double w = Double.isFinite(constraints.maxWidth()) ? constraints.maxWidth() : 220.0;
-                return new LayoutEngine.MeasuredSize(w, defaultH);
-            }
-
-            if ("Text".equals(type) || "TopBarTitle".equals(type) || "DrawerBadge".equals(type)) {
-                String text = props != null
-                        ? props.getOrDefault("value", props.getOrDefault("text", ""))
-                        : "";
-                double padH = padding.horizontal();
-                double padV = padding.vertical();
-                double charW = fontSize * 0.56;
-                double lineH = fontSize * 1.38;
-
-                double singleLineW = text.isEmpty() ? 0.0 : Math.max(fontSize * 0.65, text.length() * charW);
-                double maxW = constraints.maxWidth();
-                double availTextW = Double.isFinite(maxW) ? Math.max(20.0, maxW - padH - borderTotal) : Double.POSITIVE_INFINITY;
-
-                int lines = 1;
-                if (!text.isEmpty()) {
-                    String[] explicitLines = text.split("\n", -1);
-                    lines = 0;
-                    double longestLineW = 0.0;
-                    for (String line : explicitLines) {
-                        double lineW = Math.max(fontSize * 0.65, line.length() * charW);
-                        longestLineW = Math.max(longestLineW, lineW);
-                        if (Double.isFinite(availTextW) && lineW > availTextW) {
-                            lines += Math.max(1, (int) Math.ceil(lineW / availTextW));
-                        } else {
-                            lines += 1;
-                        }
-                    }
-                    singleLineW = longestLineW;
-                }
-
-                double w = Double.isFinite(maxW)
-                        ? Math.min(maxW, (lines > 1 ? maxW : singleLineW + padH + borderTotal))
-                        : (singleLineW + padH + borderTotal);
-                double h = Math.max(lineH + padV + borderTotal, lines * lineH + padV + borderTotal);
-                return new LayoutEngine.MeasuredSize(w, h);
-            }
-
-            if ("Image".equals(type) || "TopBarLogo".equals(type)) {
-                return new LayoutEngine.MeasuredSize(32, 32);
-            }
-            if ("Divider".equals(type) || "DrawerDivider".equals(type)) {
-                return new LayoutEngine.MeasuredSize(constraints.maxWidth(), 1);
-            }
-            if ("Progress".equals(type)) {
-                return new LayoutEngine.MeasuredSize(constraints.maxWidth(), 6);
-            }
-            return new LayoutEngine.MeasuredSize(Math.min(constraints.maxWidth(), 120), 40);
-        };
+        return cachedLeafMeasurer;
     }
 
     private static double parsePx(String raw, double fallback) {
@@ -221,7 +222,6 @@ public final class WebRenderer implements Renderer {
         nodes.clear();
         nodePools.clear();
         pendingPatches.clear();
-        allAppliedPatches.clear();
         recycledAllocations = 0L;
         freshAllocations = 0L;
         this.rootId = rootId;
@@ -277,7 +277,6 @@ public final class WebRenderer implements Renderer {
             }
         }
         pendingPatches.addAll(patchBatch);
-        allAppliedPatches.addAll(patchBatch);
         patchListener.accept(patchBatch);
     }
 

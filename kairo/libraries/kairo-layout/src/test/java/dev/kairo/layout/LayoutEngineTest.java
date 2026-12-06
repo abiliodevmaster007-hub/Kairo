@@ -113,4 +113,77 @@ final class LayoutEngineTest {
         assertThat(cb.x()).isEqualTo(100.0);
         assertThat(cb.y()).isEqualTo(80.0);
     }
+
+    @Test
+    void bypassesLeafMeasurerForDeterministicFixedAndPercentLeaves() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger(0);
+        LayoutEngine.LeafMeasurer countingMeasurer = (node, constraints) -> {
+            calls.incrementAndGet();
+            return new LayoutEngine.MeasuredSize(999, 999);
+        };
+
+        KairoId rootId = KairoId.next("root");
+        KairoId fixedId = KairoId.next("fixed");
+        KairoId pctId = KairoId.next("pct");
+        KairoId autoId = KairoId.next("auto");
+
+        var fixedLeaf = new LayoutEngine.LayoutNode(fixedId, "Text", LayoutEngine.Axis.VERTICAL,
+                new ComputedStyle(Map.of("width", "120", "height", "40")), Map.of("text", "Fixed"), List.of());
+        var pctLeaf = new LayoutEngine.LayoutNode(pctId, "Box", LayoutEngine.Axis.VERTICAL,
+                new ComputedStyle(Map.of("width", "50%", "height", "25%")), Map.of(), List.of());
+        var autoLeaf = new LayoutEngine.LayoutNode(autoId, "Text", LayoutEngine.Axis.VERTICAL,
+                ComputedStyle.empty(), Map.of("text", "Auto"), List.of());
+
+        var root = new LayoutEngine.LayoutNode(rootId, "Column", LayoutEngine.Axis.VERTICAL,
+                ComputedStyle.empty(), Map.of(), List.of(fixedLeaf, pctLeaf, autoLeaf));
+
+        LayoutEngine.LayoutResult res = engine.compute(root, LayoutConstraints.fixed(400, 200), countingMeasurer);
+
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(res.metrics().leafMeasureCalls()).isEqualTo(1);
+        assertThat(res.boundsByNode().get(fixedId).width()).isEqualTo(120.0);
+        assertThat(res.boundsByNode().get(fixedId).height()).isEqualTo(40.0);
+        assertThat(res.boundsByNode().get(pctId).width()).isEqualTo(200.0);
+        assertThat(res.boundsByNode().get(pctId).height()).isEqualTo(50.0);
+    }
+
+    @Test
+    void cachesLeafMeasurementsAcrossFramesAndResetsOnInvalidationOrNewMeasurer() {
+        var callsA = new java.util.concurrent.atomic.AtomicInteger(0);
+        LayoutEngine.LeafMeasurer measurerA = (node, constraints) -> {
+            callsA.incrementAndGet();
+            return new LayoutEngine.MeasuredSize(140, 32);
+        };
+        var callsB = new java.util.concurrent.atomic.AtomicInteger(0);
+        LayoutEngine.LeafMeasurer measurerB = (node, constraints) -> {
+            callsB.incrementAndGet();
+            return new LayoutEngine.MeasuredSize(180, 48);
+        };
+
+        KairoId rootId = KairoId.next("col");
+        KairoId textId = KairoId.next("txt");
+        var leaf = new LayoutEngine.LayoutNode(textId, "Text", LayoutEngine.Axis.VERTICAL,
+                new ComputedStyle(Map.of("font-size", "16px")), Map.of("text", "Olá"), List.of());
+        var root = new LayoutEngine.LayoutNode(rootId, "Column", LayoutEngine.Axis.VERTICAL,
+                ComputedStyle.empty(), Map.of(), List.of(leaf));
+
+        LayoutConstraints viewport = LayoutConstraints.fixed(360, 640);
+
+        LayoutEngine.LayoutResult frame1 = engine.compute(root, viewport, measurerA);
+        LayoutEngine.LayoutResult frame2 = engine.compute(root, viewport, measurerA);
+        assertThat(callsA.get()).isEqualTo(1);
+        assertThat(frame1.metrics().leafMeasureCalls()).isEqualTo(1);
+        assertThat(frame2.metrics().leafMeasureCalls()).isZero();
+        assertThat(engine.leafCacheHits()).isEqualTo(1L);
+        assertThat(frame2.boundsByNode().get(textId).height()).isEqualTo(32.0);
+
+        engine.invalidateLeafCache();
+        LayoutEngine.LayoutResult frame3 = engine.compute(root, viewport, measurerA);
+        assertThat(callsA.get()).isEqualTo(2);
+        assertThat(frame3.metrics().leafMeasureCalls()).isEqualTo(1);
+
+        LayoutEngine.LayoutResult frame4 = engine.compute(root, viewport, measurerB);
+        assertThat(callsB.get()).isEqualTo(1);
+        assertThat(frame4.boundsByNode().get(textId).height()).isEqualTo(48.0);
+    }
 }

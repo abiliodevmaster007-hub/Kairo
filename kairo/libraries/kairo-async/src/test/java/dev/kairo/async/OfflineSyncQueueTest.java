@@ -169,6 +169,7 @@ final class OfflineSyncQueueTest {
         assertThat(restarted.getPendingActions().get(0).payload()).isEqualTo("bio=kairo");
 
         assertThat(restarted.isOnline()).isTrue();
+        assertThat(restarted.isOnline()).isTrue();
         List<String> flushed = new ArrayList<>();
         restarted.setActionExecutor(action -> flushed.add(action.actionType() + ":" + action.payload()));
         restarted.setOnline(true);

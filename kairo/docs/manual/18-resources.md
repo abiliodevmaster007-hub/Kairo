@@ -34,6 +34,8 @@ No XML:
 
 Em sessões de desenvolvimento com Hot Reload (ex.: Android via `OverlayResourceLoader`), uma camada mutável em memória sobrepõe os recursos editados ao vivo tanto pela chave canónica (`"routes.xml"`) como com o prefixo empacotado (`"kairo/routes.xml"`), restaurando automaticamente o recurso de base (*fallback*) quando o ficheiro é apagado e invalidando variantes via `resourceManager.invalidateVariants(path)`.
 
+Em sessões de desenvolvimento com Hot Reload (ex.: Android via `OverlayResourceLoader`), uma camada mutável em memória sobrepõe os recursos editados ao vivo tanto pela chave canónica (`"routes.xml"`) como com o prefixo empacotado (`"kairo/routes.xml"`), restaurando automaticamente o recurso de base (*fallback*) quando o ficheiro é apagado e invalidando variantes via `resourceManager.invalidateVariants(path)`.
+
 ### 2. Internacionalização (`KairoI18n`)
 Registe pacotes de traduções no `onInitialize()`:
 ```java

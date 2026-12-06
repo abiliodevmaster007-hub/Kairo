@@ -171,4 +171,81 @@ final class StyleEngineTest {
         assertThat(margin).isEqualTo(new ComputedStyle.EdgeInsets(8, 16, 12, 20));
         assertThat(margin.horizontal()).isEqualTo(36.0);
     }
+
+    @Test
+    void cachesRepeatedResolutionsAndIgnoresNonInheritedParentChanges() {
+        styleEngine.clearCaches();
+        CssStylesheet sheet = cssParser.parse("""
+                Theme { --ink: #F8FAFC; }
+                .label { color: token(--ink); font-size: 16px; }
+                """);
+        ThemeRegistry registry = new ThemeRegistry();
+        var ctx = new StyleEngine.StyleContext(
+                "Text", "title", List.of("label"), EnumSet.noneOf(VisualState.class), List.of()
+        );
+
+        ComputedStyle parentA = new ComputedStyle(Map.of("background", "#111111", "padding", "12", "font-family", "Inter"));
+        ComputedStyle parentB = new ComputedStyle(Map.of("background", "#222222", "padding", "24", "font-family", "Inter"));
+        ComputedStyle parentInheritedChanged = new ComputedStyle(Map.of("background", "#222222", "font-family", "Roboto"));
+
+        StyleResolutionResult first = styleEngine.resolveWithTrace(
+                sheet, ctx, parentA, registry, "dark", Map.of(), "font-weight: bold", ViewportCapabilities.DEFAULT
+        );
+        StyleResolutionResult second = styleEngine.resolveWithTrace(
+                sheet, ctx, parentB, registry, "dark", Map.of(), "font-weight: bold", ViewportCapabilities.DEFAULT
+        );
+        StyleResolutionResult third = styleEngine.resolveWithTrace(
+                sheet, ctx, parentInheritedChanged, registry, "dark", Map.of(), "font-weight: bold", ViewportCapabilities.DEFAULT
+        );
+
+        assertThat(first.style().get("font-family")).isEqualTo("Inter");
+        assertThat(second.style()).isEqualTo(first.style());
+        assertThat(third.style().get("font-family")).isEqualTo("Roboto");
+        assertThat(styleEngine.cacheHits()).isEqualTo(1L);
+        assertThat(styleEngine.cacheMisses()).isEqualTo(2L);
+    }
+
+    @Test
+    void invalidatesDescendantBucketsAndHandlesDuplicateClassesWithoutDuplicateTrace() {
+        CssStylesheet sheet = cssParser.parse("""
+                .card Text.headline { color: #38BDF8; }
+                Text.headline.accent { font-weight: bold; }
+                Text#mainTitle.headline:focused { background: #1E293B; }
+                """);
+
+        var cardAncestor = new StyleEngine.StyleContext(
+                "Box", "cardBox", List.of("card"), EnumSet.noneOf(VisualState.class), List.of()
+        );
+        var plainAncestor = new StyleEngine.StyleContext(
+                "Box", "plainBox", List.of("plain"), EnumSet.noneOf(VisualState.class), List.of()
+        );
+        var inCardTarget = new StyleEngine.StyleContext(
+                "Text", "mainTitle", List.of("headline", "accent", "headline"),
+                EnumSet.of(VisualState.FOCUSED), List.of(cardAncestor)
+        );
+        var outsideCardTarget = new StyleEngine.StyleContext(
+                "Text", "mainTitle", List.of("headline", "accent", "headline"),
+                EnumSet.of(VisualState.FOCUSED), List.of(plainAncestor)
+        );
+
+        StyleResolutionResult insideRes = styleEngine.resolveWithTrace(
+                sheet, inCardTarget, ComputedStyle.empty(),
+                new ThemeRegistry(), "dark", Map.of(), null, ViewportCapabilities.DEFAULT
+        );
+        StyleResolutionResult outsideRes = styleEngine.resolveWithTrace(
+                sheet, outsideCardTarget, ComputedStyle.empty(),
+                new ThemeRegistry(), "dark", Map.of(), null, ViewportCapabilities.DEFAULT
+        );
+
+        assertThat(insideRes.style().get("color")).isEqualTo("#38BDF8");
+        assertThat(insideRes.style().get("font-weight")).isEqualTo("bold");
+        assertThat(insideRes.style().get("background")).isEqualTo("#1E293B");
+        assertThat(outsideRes.style().get("color")).isNull();
+        assertThat(outsideRes.style().get("font-weight")).isEqualTo("bold");
+        assertThat(outsideRes.style().get("background")).isEqualTo("#1E293B");
+        long headlineTraces = insideRes.trace().stream()
+                .filter(e -> "Text.headline.accent".equals(e.selectorOrLabel()))
+                .count();
+        assertThat(headlineTraces).isEqualTo(1L);
+    }
 }

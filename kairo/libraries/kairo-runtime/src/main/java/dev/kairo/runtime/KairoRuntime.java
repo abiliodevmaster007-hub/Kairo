@@ -180,8 +180,13 @@ public final class KairoRuntime {
             long treeBuildNanos,
             long styleNanos,
             long layoutNanos,
+            long leafMeasureNanos,
+            long layoutMeasureNanos,
+            long layoutDistributeNanos,
+            long layoutOverflowNanos,
             int nodesRebuilt,
-            int layoutNodesProcessed
+            int layoutNodesProcessed,
+            int leafMeasureCalls
     ) {}
 
     private record SlotFragmentMount(
@@ -519,6 +524,7 @@ public final class KairoRuntime {
             this.rootIR = document.root();
             this.componentDefinitions = document.componentDefinitions();
             this.bindingCache.clear();
+            this.layoutEngine.invalidateLeafCache();
             recompute();
             return notifyHotReloadOutcome(HotReloadOutcome.applied(activeRootViewPath != null ? activeRootViewPath : "<document>"));
         }
@@ -646,6 +652,7 @@ public final class KairoRuntime {
         CssStylesheet parsedSheet = parsedResult.stylesheet();
         hotReloadedStylesheets.put(canonical, parsedSheet);
         hotReloadedStylesheets.put(normalized, parsedSheet);
+        layoutEngine.invalidateLeafCache();
 
         applyStylesheetChangeToMountedState(canonical, parsedSheet, true);
         return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
@@ -668,6 +675,7 @@ public final class KairoRuntime {
         parsedDocumentCache.remove(canonical);
         hotReloadedStylesheets.remove(canonical);
         hotReloadedStylesheets.remove(normalized);
+        layoutEngine.invalidateLeafCache();
 
         XmlHotReloader.ResourceKind kind = XmlHotReloader.classifyResource(normalized);
         if (resourceManager != null) {
@@ -829,6 +837,7 @@ public final class KairoRuntime {
             ViewSource existing = registeredViews.get(canonical);
             registeredViews.put(canonical, new ViewSource(xml, existing != null ? existing.stylesheet() : null));
         }
+        layoutEngine.invalidateLeafCache();
     }
 
     private static String canonicalViewKey(String raw) {
@@ -1319,6 +1328,7 @@ public final class KairoRuntime {
             styleTraces.clear();
             nodeContexts.clear();
             bindingCache.clear();
+            layoutEngine.invalidateLeafCache();
             dirtySources.clear();
             disposeSlotSubscriptions();
             disposeOfflineQueueSubscriptions();
@@ -1459,6 +1469,8 @@ public final class KairoRuntime {
         stableNodeIds.clear();
         scrollOffsets.clear();
         virtualListWindows.clear();
+        layoutEngine.invalidateLeafCache();
+        styleEngine.clearCaches();
         activeRootDocument = null;
         rootIR = null;
         componentDefinitions = Map.of();
@@ -1959,6 +1971,18 @@ public final class KairoRuntime {
         return List.copyOf(metricsHistory);
     }
 
+    public RuntimeMetrics.FrameStatsSummary metricsSummary() {
+        return RuntimeMetrics.summarize(metricsHistory);
+    }
+
+    public long styleCacheHits() {
+        return styleEngine.cacheHits();
+    }
+
+    public long layoutLeafCacheHits() {
+        return layoutEngine.leafCacheHits();
+    }
+
     public dev.kairo.layout.OverflowPolicy.OverflowInfo overflowInfo(KairoId nodeId) {
         return lastLayoutResult != null ? lastLayoutResult.overflowDetails().get(nodeId) : null;
     }
@@ -2319,6 +2343,7 @@ public final class KairoRuntime {
             return;
         }
         bindingCache.clear();
+        layoutEngine.invalidateLeafCache();
         if (lifecycleScope.isMounted()
                 && (runtimeState == RuntimeState.MOUNTED || runtimeState == RuntimeState.RECONCILING)) {
             State.transaction(() -> {
@@ -2579,7 +2604,12 @@ public final class KairoRuntime {
                         treeBuildNanos,
                         styleNanosAcc[0],
                         0L,
+                        0L,
+                        0L,
+                        0L,
+                        0L,
                         nodesRebuilt,
+                        0,
                         0
                 );
             }
@@ -2590,6 +2620,9 @@ public final class KairoRuntime {
             applyBounds(built, layoutResult.boundsByNode());
             long layoutNanos = Math.max(0L, System.nanoTime() - layoutStart);
             int layoutNodesProcessed = layoutResult.boundsByNode().size();
+            LayoutEngine.LayoutMetrics lm = layoutResult.metrics() != null
+                    ? layoutResult.metrics()
+                    : LayoutEngine.LayoutMetrics.ZERO;
             renderGeneration = targetGeneration;
             dirtySources.removeAll(dirtySnapshot);
             return new FrameBuildResult(
@@ -2603,8 +2636,13 @@ public final class KairoRuntime {
                     treeBuildNanos,
                     styleNanosAcc[0],
                     layoutNanos,
+                    lm.leafMeasureNanos(),
+                    lm.measureNanos(),
+                    lm.distributeNanos(),
+                    lm.overflowNanos(),
                     nodesRebuilt,
-                    layoutNodesProcessed
+                    layoutNodesProcessed,
+                    lm.leafMeasureCalls()
             );
         } catch (RuntimeException ex) {
             for (String newKey : createdIdKeys) {
@@ -2717,9 +2755,17 @@ public final class KairoRuntime {
                 totalNanos,
                 frame.nodesRebuilt(),
                 frame.layoutNodesProcessed(),
-                patches
+                patches,
+                frame.leafMeasureNanos(),
+                frame.layoutMeasureNanos(),
+                frame.layoutDistributeNanos(),
+                frame.layoutOverflowNanos(),
+                frame.leafMeasureCalls()
         );
         this.lastMetrics = metrics;
+        if (this.metricsHistory.size() >= 4096) {
+            this.metricsHistory.remove(0);
+        }
         this.metricsHistory.add(metrics);
     }
 
@@ -2796,71 +2842,118 @@ public final class KairoRuntime {
         }
         KairoId id = idEntry.id;
 
-        Map<String, String> props = new LinkedHashMap<>();
-        registry.find(ir.componentType()).ifPresent(desc -> props.putAll(desc.defaultProperties()));
-        props.putAll(ir.properties());
-        props.remove("if");
-        props.remove("when");
-        props.remove("for");
-        props.remove("__forVar");
+        ComponentDescriptor componentDesc = registry.findOrNull(ir.componentType());
+        Map<String, String> defaultProps = componentDesc != null ? componentDesc.defaultProperties() : Map.of();
+        Map<String, String> irProps = ir.properties();
+        Map<String, BindingSpec> irBindings = ir.bindings();
+
+        Map<String, String> mutableProps = null;
+        if (!defaultProps.isEmpty() || !irProps.isEmpty() || !irBindings.isEmpty()) {
+            int estimatedProps = defaultProps.size() + irProps.size() + irBindings.size();
+            mutableProps = new LinkedHashMap<>(Math.max(4, estimatedProps * 2));
+            if (!defaultProps.isEmpty()) {
+                mutableProps.putAll(defaultProps);
+            }
+            if (!irProps.isEmpty()) {
+                mutableProps.putAll(irProps);
+                mutableProps.remove("if");
+                mutableProps.remove("when");
+                mutableProps.remove("for");
+                mutableProps.remove("__forVar");
+            }
+        }
 
         boolean isListComponent = "List".equals(ir.componentType());
         Object evaluatedListItems = null;
 
-        Map<String, ExpressionEvaluator.WritableBinding> writableBindings = new LinkedHashMap<>();
-        for (BindingSpec binding : ir.bindings().values()) {
-            String propName = binding.targetProperty();
-            if ("if".equals(propName) || "when".equals(propName) || "for".equals(propName)) {
-                continue;
-            }
-            Object evaluated = evaluateCachedBinding(idKey + "::" + propName, binding.expression(), scope, dirtySnapshot);
-            if (isListComponent && "items".equals(propName)) {
-                evaluatedListItems = evaluated;
-                if (evaluated instanceof List<?> list && list.size() > 32) {
-                    props.put(propName, "[list:" + list.size() + "]");
+        Map<String, ExpressionEvaluator.WritableBinding> writableBindings = null;
+        if (!irBindings.isEmpty()) {
+            for (BindingSpec binding : irBindings.values()) {
+                String propName = binding.targetProperty();
+                if ("if".equals(propName) || "when".equals(propName) || "for".equals(propName)) {
+                    continue;
+                }
+                Object evaluated = evaluateCachedBinding(idKey + "::" + propName, binding.expression(), scope, dirtySnapshot);
+                if (isListComponent && "items".equals(propName)) {
+                    evaluatedListItems = evaluated;
+                    if (evaluated instanceof List<?> list && list.size() > 32) {
+                        mutableProps.put(propName, "[list:" + list.size() + "]");
+                    } else {
+                        mutableProps.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
+                    }
                 } else {
-                    props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
+                    mutableProps.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
                 }
-            } else {
-                props.put(propName, evaluated == null ? "" : String.valueOf(evaluated));
-            }
 
-            ExpressionEvaluator.WritableBinding resolvedWritable =
-                    evaluator.resolveWritableBinding(binding.expression(), scope);
-            if (resolvedWritable != null && isTwoWayEligibleProperty(ir.componentType(), propName, binding.twoWay())) {
-                writableBindings.put(propName, resolvedWritable);
-            }
-            if (binding.twoWay()) {
-                props.put("__bind:" + propName, binding.expression());
+                ExpressionEvaluator.WritableBinding resolvedWritable =
+                        evaluator.resolveWritableBinding(binding.expression(), scope);
+                if (resolvedWritable != null && isTwoWayEligibleProperty(ir.componentType(), propName, binding.twoWay())) {
+                    if (writableBindings == null) {
+                        writableBindings = new LinkedHashMap<>(4);
+                    }
+                    writableBindings.put(propName, resolvedWritable);
+                }
+                if (binding.twoWay()) {
+                    mutableProps.put("__bind:" + propName, binding.expression());
+                }
             }
         }
 
-        synchronizeTextAndEnabledProps(ir, props);
+        if (mutableProps != null) {
+            synchronizeTextAndEnabledProps(ir, mutableProps);
+        }
+        Map<String, String> props = mutableProps == null || mutableProps.isEmpty()
+                ? Map.of()
+                : Collections.unmodifiableMap(mutableProps);
 
-        Map<String, ActionBinding> resolvedEvents = new LinkedHashMap<>();
-        for (Map.Entry<String, String> ev : ir.eventHandlers().entrySet()) {
-            String eventName = ev.getKey();
-            String handlerExpr = ev.getValue();
-            if (eventRedirects != null && eventRedirects.containsKey(handlerExpr)) {
-                ActionBinding redirected = eventRedirects.get(handlerExpr);
-                if (redirected != null) {
-                    resolvedEvents.put(eventName, redirected);
+        Map<String, ActionBinding> resolvedEvents = null;
+        if (!ir.eventHandlers().isEmpty()) {
+            resolvedEvents = new LinkedHashMap<>(Math.max(4, ir.eventHandlers().size() * 2));
+            for (Map.Entry<String, String> ev : ir.eventHandlers().entrySet()) {
+                String eventName = ev.getKey();
+                String handlerExpr = ev.getValue();
+                if (eventRedirects != null && eventRedirects.containsKey(handlerExpr)) {
+                    ActionBinding redirected = eventRedirects.get(handlerExpr);
+                    if (redirected != null) {
+                        resolvedEvents.put(eventName, redirected);
+                    }
+                } else if (eventRedirects == null || eventRedirects.isEmpty() || !handlerExpr.equals(eventName)) {
+                    resolvedEvents.put(eventName, new ActionBinding(handlerExpr, scope));
                 }
-            } else if (eventRedirects == null || eventRedirects.isEmpty() || !handlerExpr.equals(eventName)) {
-                resolvedEvents.put(eventName, new ActionBinding(handlerExpr, scope));
             }
         }
 
-        Set<VisualState> states = EnumSet.noneOf(VisualState.class);
+        EnumSet<VisualState> mutableStates = null;
         if ("true".equalsIgnoreCase(props.get("disabled")) || "false".equalsIgnoreCase(props.get("enabled"))) {
-            states.add(VisualState.DISABLED);
+            mutableStates = EnumSet.of(VisualState.DISABLED);
         }
-        if ("true".equalsIgnoreCase(props.get("error"))) states.add(VisualState.ERROR);
-        if ("true".equalsIgnoreCase(props.get("checked"))) states.add(VisualState.CHECKED);
-        if ("true".equalsIgnoreCase(props.get("selected"))) states.add(VisualState.SELECTED);
-        if (Objects.equals(focusedNodeId, id)) states.add(VisualState.FOCUSED);
-        if (pressedNodeIds.contains(id)) states.add(VisualState.PRESSED);
-        if (Objects.equals(hoveredNodeId, id)) states.add(VisualState.HOVER);
+        if ("true".equalsIgnoreCase(props.get("error"))) {
+            if (mutableStates == null) mutableStates = EnumSet.of(VisualState.ERROR);
+            else mutableStates.add(VisualState.ERROR);
+        }
+        if ("true".equalsIgnoreCase(props.get("checked"))) {
+            if (mutableStates == null) mutableStates = EnumSet.of(VisualState.CHECKED);
+            else mutableStates.add(VisualState.CHECKED);
+        }
+        if ("true".equalsIgnoreCase(props.get("selected"))) {
+            if (mutableStates == null) mutableStates = EnumSet.of(VisualState.SELECTED);
+            else mutableStates.add(VisualState.SELECTED);
+        }
+        if (Objects.equals(focusedNodeId, id)) {
+            if (mutableStates == null) mutableStates = EnumSet.of(VisualState.FOCUSED);
+            else mutableStates.add(VisualState.FOCUSED);
+        }
+        if (pressedNodeIds.contains(id)) {
+            if (mutableStates == null) mutableStates = EnumSet.of(VisualState.PRESSED);
+            else mutableStates.add(VisualState.PRESSED);
+        }
+        if (Objects.equals(hoveredNodeId, id)) {
+            if (mutableStates == null) mutableStates = EnumSet.of(VisualState.HOVER);
+            else mutableStates.add(VisualState.HOVER);
+        }
+        Set<VisualState> states = mutableStates == null
+                ? Set.of()
+                : Collections.unmodifiableSet(mutableStates);
 
         long styleStart = System.nanoTime();
         StyleEngine.StyleContext styleCtx = StyleEngine.StyleContext.from(ir, states, ancestors);
@@ -2878,117 +2971,38 @@ public final class KairoRuntime {
         ComputedStyle style = styleResult.style();
         targetStyleTraces.put(id, styleResult);
 
-        List<StyleEngine.StyleContext> childAncestors = new ArrayList<>(ancestors);
-        childAncestors.add(styleCtx);
-
-        List<VirtualNode> children = new ArrayList<>();
         SlotFragmentMount slotMount = "Slot".equals(ir.componentType())
                 ? activeSlotFragments.get(props.getOrDefault("name", "default"))
                 : null;
-        if (slotMount != null && slotMount.document() != null && slotMount.document().root() != null) {
-            String slotName = props.getOrDefault("name", "default");
-            String routeKey = slotMount.routeName() != null ? slotMount.routeName() : slotMount.viewPath();
-            String fragmentNamespace = idNamespace + "slot:" + slotName + ":" + routeKey + "::";
-            String fragmentPathKey = pathKey + "/slot:" + slotName + ":" + routeKey;
-            ExpressionEvaluator.EvaluationScope fragmentScope =
-                    ExpressionEvaluator.EvaluationScope.forModel(slotMount.model(), this::lookupUiStateToken, i18n, i18nPulse);
-            CssStylesheet fragmentSheet = slotMount.stylesheet() != null ? slotMount.stylesheet() : activeStylesheet;
-            VirtualNode fragmentNode = buildNode(
-                    slotMount.document().root(),
-                    fragmentScope,
-                    Map.of(),
-                    fragmentNamespace,
-                    id,
-                    fragmentPathKey,
-                    style,
-                    childAncestors,
-                    fragmentSheet,
-                    slotMount.document().componentDefinitions(),
-                    targetGeneration,
-                    targetNodeIndex,
-                    targetParentByNode,
-                    targetStyleTraces,
-                    targetNodeContexts,
-                    targetVirtualListWindows,
-                    createdIdKeys,
-                    dirtySnapshot,
-                    styleNanosAcc
-            );
-            if (fragmentNode != null) {
-                children.add(fragmentNode);
-            }
-        } else {
-            for (int i = 0; i < ir.children().size(); i++) {
-                NodeIR childIR = ir.children().get(i);
-                if ("Item".equals(childIR.componentType())
-                        || childIR.bindings().containsKey("for")
-                        || childIR.properties().containsKey("for")) {
-                    expandForDirective(
-                            childIR,
-                            scope,
-                            eventRedirects,
-                            idNamespace,
-                            id,
-                            ir.componentType(),
-                            props,
-                            style,
-                            pathKey + "/item-" + i,
-                            childAncestors,
-                            activeStylesheet,
-                            activeComponentDefs,
-                            targetGeneration,
-                            targetNodeIndex,
-                            targetParentByNode,
-                            targetStyleTraces,
-                            targetNodeContexts,
-                            targetVirtualListWindows,
-                            createdIdKeys,
-                            dirtySnapshot,
-                            styleNanosAcc,
-                            children
-                    );
-                    continue;
-                }
-                if (isListComponent && "template".equals(childIR.componentType())) {
-                    expandListTemplate(
-                            ir,
-                            childIR,
-                            evaluatedListItems,
-                            scope,
-                            eventRedirects,
-                            idNamespace,
-                            id,
-                            props,
-                            style,
-                            pathKey + "/tpl-" + i,
-                            childAncestors,
-                            activeStylesheet,
-                            activeComponentDefs,
-                            targetGeneration,
-                            targetNodeIndex,
-                            targetParentByNode,
-                            targetStyleTraces,
-                            targetNodeContexts,
-                            targetVirtualListWindows,
-                            createdIdKeys,
-                            dirtySnapshot,
-                            styleNanosAcc,
-                            children
-                    );
-                    continue;
-                }
-                String childKeyHint = childIR.stableKeyExpr() != null ? childIR.stableKeyExpr() : String.valueOf(i);
-                VirtualNode childNode = buildNode(
-                        childIR,
-                        scope,
-                        eventRedirects,
-                        idNamespace,
+        boolean hasSlotFragment = slotMount != null && slotMount.document() != null && slotMount.document().root() != null;
+        boolean hasRawChildren = !ir.children().isEmpty();
+
+        List<VirtualNode> mutableChildren = null;
+        if (hasSlotFragment || hasRawChildren) {
+            List<StyleEngine.StyleContext> childAncestors = new ArrayList<>(ancestors.size() + 1);
+            childAncestors.addAll(ancestors);
+            childAncestors.add(styleCtx);
+
+            if (hasSlotFragment) {
+                mutableChildren = new ArrayList<>(1);
+                String slotName = props.getOrDefault("name", "default");
+                String routeKey = slotMount.routeName() != null ? slotMount.routeName() : slotMount.viewPath();
+                String fragmentNamespace = idNamespace + "slot:" + slotName + ":" + routeKey + "::";
+                String fragmentPathKey = pathKey + "/slot:" + slotName + ":" + routeKey;
+                ExpressionEvaluator.EvaluationScope fragmentScope =
+                        ExpressionEvaluator.EvaluationScope.forModel(slotMount.model(), this::lookupUiStateToken, i18n, i18nPulse);
+                CssStylesheet fragmentSheet = slotMount.stylesheet() != null ? slotMount.stylesheet() : activeStylesheet;
+                VirtualNode fragmentNode = buildNode(
+                        slotMount.document().root(),
+                        fragmentScope,
+                        Map.of(),
+                        fragmentNamespace,
                         id,
-                        pathKey + "/" + childKeyHint + ":" + childIR.componentType(),
+                        fragmentPathKey,
                         style,
                         childAncestors,
-                        activeStylesheet,
-                        activeComponentDefs,
+                        fragmentSheet,
+                        slotMount.document().componentDefinitions(),
                         targetGeneration,
                         targetNodeIndex,
                         targetParentByNode,
@@ -2999,19 +3013,114 @@ public final class KairoRuntime {
                         dirtySnapshot,
                         styleNanosAcc
                 );
-                if (childNode != null) {
-                    children.add(childNode);
+                if (fragmentNode != null) {
+                    mutableChildren.add(fragmentNode);
+                }
+            } else {
+                mutableChildren = new ArrayList<>(ir.children().size());
+                for (int i = 0; i < ir.children().size(); i++) {
+                    NodeIR childIR = ir.children().get(i);
+                    if ("Item".equals(childIR.componentType())
+                            || childIR.bindings().containsKey("for")
+                            || childIR.properties().containsKey("for")) {
+                        expandForDirective(
+                                childIR,
+                                scope,
+                                eventRedirects,
+                                idNamespace,
+                                id,
+                                ir.componentType(),
+                                props,
+                                style,
+                                pathKey + "/item-" + i,
+                                childAncestors,
+                                activeStylesheet,
+                                activeComponentDefs,
+                                targetGeneration,
+                                targetNodeIndex,
+                                targetParentByNode,
+                                targetStyleTraces,
+                                targetNodeContexts,
+                                targetVirtualListWindows,
+                                createdIdKeys,
+                                dirtySnapshot,
+                                styleNanosAcc,
+                                mutableChildren
+                        );
+                        continue;
+                    }
+                    if (isListComponent && "template".equals(childIR.componentType())) {
+                        expandListTemplate(
+                                ir,
+                                childIR,
+                                evaluatedListItems,
+                                scope,
+                                eventRedirects,
+                                idNamespace,
+                                id,
+                                props,
+                                style,
+                                pathKey + "/tpl-" + i,
+                                childAncestors,
+                                activeStylesheet,
+                                activeComponentDefs,
+                                targetGeneration,
+                                targetNodeIndex,
+                                targetParentByNode,
+                                targetStyleTraces,
+                                targetNodeContexts,
+                                targetVirtualListWindows,
+                                createdIdKeys,
+                                dirtySnapshot,
+                                styleNanosAcc,
+                                mutableChildren
+                        );
+                        continue;
+                    }
+                    String childKeyHint = childIR.stableKeyExpr() != null ? childIR.stableKeyExpr() : String.valueOf(i);
+                    VirtualNode childNode = buildNode(
+                            childIR,
+                            scope,
+                            eventRedirects,
+                            idNamespace,
+                            id,
+                            pathKey + "/" + childKeyHint + ":" + childIR.componentType(),
+                            style,
+                            childAncestors,
+                            activeStylesheet,
+                            activeComponentDefs,
+                            targetGeneration,
+                            targetNodeIndex,
+                            targetParentByNode,
+                            targetStyleTraces,
+                            targetNodeContexts,
+                            targetVirtualListWindows,
+                            createdIdKeys,
+                            dirtySnapshot,
+                            styleNanosAcc
+                    );
+                    if (childNode != null) {
+                        mutableChildren.add(childNode);
+                    }
                 }
             }
         }
 
-        VirtualNode node = new VirtualNode(
-                id, ir.componentType(), ir.logicalId(), stableKey, props, style, states, ir.eventHandlers(), children);
+        List<VirtualNode> children = (mutableChildren == null || mutableChildren.isEmpty())
+                ? List.of()
+                : Collections.unmodifiableList(mutableChildren);
+        Map<String, String> eventHandlers = ir.eventHandlers().isEmpty() ? Map.of() : ir.eventHandlers();
+
+        VirtualNode node = VirtualNode.ofTrusted(
+                id, ir.componentType(), ir.logicalId(), stableKey, props, style, states, eventHandlers, children);
         targetNodeIndex.put(id, node);
         if (parentId != null) {
             targetParentByNode.put(id, parentId);
         }
-        targetNodeContexts.put(id, new NodeRuntimeContext(writableBindings, resolvedEvents));
+        targetNodeContexts.put(id, new NodeRuntimeContext(
+                writableBindings == null ? Map.of() : Collections.unmodifiableMap(writableBindings),
+                resolvedEvents == null ? Map.of() : Collections.unmodifiableMap(resolvedEvents)
+        ));
         return node;
     }
 
@@ -3832,12 +3941,15 @@ public final class KairoRuntime {
         if (depth > 16) {
             throw new IllegalStateException("Custom component expansion exceeded max depth (16) for <" + ir.componentType() + ">");
         }
-        var expanderOpt = registry.findExpander(ir.componentType());
-        if (!expanderOpt.isPresent()) {
+        ComponentRegistry.CustomComponentExpander expander = registry.findExpanderOrNull(ir.componentType());
+        if (expander == null) {
             return ir;
         }
         Map<String, String> mergedProps = new LinkedHashMap<>();
-        registry.find(ir.componentType()).ifPresent(desc -> mergedProps.putAll(desc.defaultProperties()));
+        ComponentDescriptor customDesc = registry.findOrNull(ir.componentType());
+        if (customDesc != null && !customDesc.defaultProperties().isEmpty()) {
+            mergedProps.putAll(customDesc.defaultProperties());
+        }
         mergedProps.putAll(ir.properties());
         for (BindingSpec binding : ir.bindings().values()) {
             if (!"if".equals(binding.targetProperty())
@@ -3859,7 +3971,7 @@ public final class KairoRuntime {
                 ir.sourceLocation()
         );
         Map<String, NodeIR> slots = SlotProjection.extractSlots(normalized);
-        NodeIR expanded = expanderOpt.get().expand(normalized, slots);
+        NodeIR expanded = expander.expand(normalized, slots);
         NodeIR projected = SlotProjection.projectSlots(expanded, slots);
         if (projected == null) return null;
 
@@ -3922,18 +4034,24 @@ public final class KairoRuntime {
     }
 
     private LayoutEngine.LayoutNode toLayoutNode(VirtualNode node) {
-        LayoutEngine.Axis axis = registry.find(node.componentType())
-                .map(ComponentDescriptor::layoutAxis)
-                .map(hint -> switch (hint) {
-                    case HORIZONTAL -> LayoutEngine.Axis.HORIZONTAL;
-                    case OVERLAY -> LayoutEngine.Axis.OVERLAY;
-                    default -> LayoutEngine.Axis.VERTICAL;
-                })
-                .orElse(LayoutEngine.Axis.VERTICAL);
+        ComponentDescriptor descriptor = registry.findOrNull(node.componentType());
+        LayoutEngine.Axis axis = LayoutEngine.Axis.VERTICAL;
+        if (descriptor != null) {
+            axis = switch (descriptor.layoutAxis()) {
+                case HORIZONTAL -> LayoutEngine.Axis.HORIZONTAL;
+                case OVERLAY -> LayoutEngine.Axis.OVERLAY;
+                default -> LayoutEngine.Axis.VERTICAL;
+            };
+        }
 
-        List<LayoutEngine.LayoutNode> children = new ArrayList<>(node.children().size());
-        for (VirtualNode child : node.children()) {
-            children.add(toLayoutNode(child));
+        List<VirtualNode> nodeChildren = node.children();
+        if (nodeChildren.isEmpty()) {
+            return new LayoutEngine.LayoutNode(
+                    node.id(), node.componentType(), axis, node.style(), node.props(), List.of());
+        }
+        List<LayoutEngine.LayoutNode> children = new ArrayList<>(nodeChildren.size());
+        for (int i = 0; i < nodeChildren.size(); i++) {
+            children.add(toLayoutNode(nodeChildren.get(i)));
         }
         return new LayoutEngine.LayoutNode(node.id(), node.componentType(), axis, node.style(), node.props(), children);
     }

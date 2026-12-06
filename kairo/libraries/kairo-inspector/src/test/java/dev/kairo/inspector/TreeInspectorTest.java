@@ -171,6 +171,8 @@ final class TreeInspectorTest {
         TreeInspector inspector = new TreeInspector();
         TreeInspector.InspectorSnapshot initialSnap = inspector.collectSnapshot(runtime, renderer);
         assertThat(initialSnap.consistent()).isTrue();
+        assertThat(initialSnap.performance().leafMeasureCalls()).isEqualTo(2);
+        assertThat(initialSnap.performance().p95TotalMillis()).isGreaterThanOrEqualTo(0.0);
         assertThat(initialSnap.stateEntries())
                 .anySatisfy(e -> {
                     assertThat(e.name()).isEqualTo("username");
@@ -184,6 +186,11 @@ final class TreeInspectorTest {
         String json = inspector.snapshotJson("sess-1", runtime, renderer);
         assertThat(json).contains("\"type\":\"inspectorSnapshot\"");
         assertThat(json).contains("\"sessionId\":\"sess-1\"");
+        assertThat(json).contains("\"leafMeasureMillis\":");
+        assertThat(json).contains("\"layoutMeasureMillis\":");
+        assertThat(json).contains("\"p95TotalMillis\":");
+        assertThat(json).contains("\"framesOver16Ms\":");
+        assertThat(json).contains("\"leafMeasureCalls\":2");
         assertThat(json).contains("\"username\"");
         assertThat(json).contains("\"maria\"");
         assertThat(json).contains(SecretRedactor.REDACTED_MASK);

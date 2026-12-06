@@ -41,9 +41,20 @@ final class MeasurePass {
         LayoutSize hSpec = LayoutStyleReader.size(node, "height", new LayoutSize.Auto());
 
         if (node.children().isEmpty()) {
-            LayoutEngine.MeasuredSize leaf = leafMeasurer.measureLeaf(node, nodeConstraints);
-            double w = resolveMeasuredDimension(wSpec, leaf.width(), incoming.maxWidth(), minW, maxW);
-            double h = resolveMeasuredDimension(hSpec, leaf.height(), incoming.maxHeight(), minH, maxH);
+            boolean deterministicW = wSpec instanceof LayoutSize.Fixed
+                    || (wSpec instanceof LayoutSize.Percent && Double.isFinite(incoming.maxWidth()));
+            boolean deterministicH = hSpec instanceof LayoutSize.Fixed
+                    || (hSpec instanceof LayoutSize.Percent && Double.isFinite(incoming.maxHeight()));
+            double w;
+            double h;
+            if (deterministicW && deterministicH) {
+                w = resolveMeasuredDimension(wSpec, 0.0, incoming.maxWidth(), minW, maxW);
+                h = resolveMeasuredDimension(hSpec, 0.0, incoming.maxHeight(), minH, maxH);
+            } else {
+                LayoutEngine.MeasuredSize leaf = leafMeasurer.measureLeaf(node, nodeConstraints);
+                w = resolveMeasuredDimension(wSpec, leaf.width(), incoming.maxWidth(), minW, maxW);
+                h = resolveMeasuredDimension(hSpec, leaf.height(), incoming.maxHeight(), minH, maxH);
+            }
             LayoutEngine.MeasuredSize result = new LayoutEngine.MeasuredSize(
                     nodeConstraints.clampWidth(w),
                     nodeConstraints.clampHeight(h)

@@ -67,12 +67,14 @@ public final class FakeRenderer implements Renderer {
         return new Capabilities(true, true, true, "fake-testkit");
     }
 
+    private final LayoutEngine.LeafMeasurer cachedLeafMeasurer = (node, constraints) -> new LayoutEngine.MeasuredSize(
+            Math.min(constraints.maxWidth(), 180),
+            "TextArea".equals(node.componentType()) ? 120 : 44
+    );
+
     @Override
     public LayoutEngine.LeafMeasurer leafMeasurer() {
-        return (node, constraints) -> new LayoutEngine.MeasuredSize(
-                Math.min(constraints.maxWidth(), 180),
-                "TextArea".equals(node.componentType()) ? 120 : 44
-        );
+        return cachedLeafMeasurer;
     }
 
     @Override

@@ -1,6 +1,7 @@
 package dev.kairo.components.api;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +42,7 @@ public final class ComponentDescriptor {
     private final List<PropertyDescriptor> properties;
     private final List<EventDescriptor> events;
     private final List<String> slots;
+    private final Map<String, String> cachedDefaultProperties;
 
     public ComponentDescriptor(
             String tag,
@@ -70,6 +72,15 @@ public final class ComponentDescriptor {
         this.properties = List.copyOf(properties);
         this.events = List.copyOf(events);
         this.slots = List.copyOf(slots);
+        Map<String, String> defaults = new LinkedHashMap<>();
+        for (PropertyDescriptor p : this.properties) {
+            if (p.defaultValue() != null) {
+                defaults.put(p.name(), p.defaultValue());
+            }
+        }
+        this.cachedDefaultProperties = defaults.isEmpty()
+                ? Map.of()
+                : Collections.unmodifiableMap(defaults);
     }
 
     public static Builder builder(String tag) {
@@ -94,13 +105,7 @@ public final class ComponentDescriptor {
     }
 
     public Map<String, String> defaultProperties() {
-        var defaults = new LinkedHashMap<String, String>();
-        for (PropertyDescriptor p : properties) {
-            if (p.defaultValue() != null) {
-                defaults.put(p.name(), p.defaultValue());
-            }
-        }
-        return defaults;
+        return cachedDefaultProperties;
     }
 
     public static final class Builder {

@@ -59,12 +59,15 @@ public final class KairoRenderEngine {
     private final KairoNativeEngine nativeEngine = new KairoNativeEngine();
 
     private final Map<KairoId, NodeRecord> nodes = new LinkedHashMap<>();
+    private final BatchUndoJournal<NodeRecord> undoJournal = new BatchUndoJournal<>();
     private KairoId rootNodeId;
     private Consumer<UIEvent> eventSink = ignored -> {};
 
     private long totalPatchesApplied;
     private int lastPatchBatchSize;
     private long lastFrameDurationMicros;
+    private long totalLeafMeasureCalls;
+    private long lastLeafMeasureMicros;
 
     public KairoRenderEngine(Context context, ResourceManager resourceManager) {
         Objects.requireNonNull(context, "androidContext cannot be null");
@@ -88,8 +91,9 @@ public final class KairoRenderEngine {
         return nativeEngine.isActive();
     }
 
-    public LayoutEngine.LeafMeasurer leafMeasurer() {
-        return (node, constraints) -> {
+    private final LayoutEngine.LeafMeasurer cachedLeafMeasurer = (node, constraints) -> {
+        long startNs = System.nanoTime();
+        try {
             View view = viewFactory.createMeasureView(node.componentType());
             if (node.props() != null) {
                 for (Map.Entry<String, String> entry : node.props().entrySet()) {
@@ -123,7 +127,14 @@ public final class KairoRenderEngine {
                 measuredH = 16.0;
             }
             return new LayoutEngine.MeasuredSize(measuredW, measuredH);
-        };
+        } finally {
+            totalLeafMeasureCalls++;
+            lastLeafMeasureMicros = Math.max(0L, (System.nanoTime() - startNs) / 1_000L);
+        }
+    };
+
+    public LayoutEngine.LeafMeasurer leafMeasurer() {
+        return cachedLeafMeasurer;
     }
 
     public AndroidRenderer.AndroidViewHandle mountRoot(
@@ -144,18 +155,6 @@ public final class KairoRenderEngine {
         return new AndroidRenderer.AndroidViewHandle(rootId, componentType, rootView);
     }
 
-    private record NodeSnapshot(
-            KairoId id,
-            String componentType,
-            View view,
-            KairoId parentId,
-            Map<String, String> props,
-            List<KairoId> childIds,
-            ComputedStyle style,
-            LayoutBounds bounds,
-            Set<VisualState> visualStates
-    ) {}
-
     public void applyBatch(List<RenderPatch> patchBatch) {
         if (patchBatch == null || patchBatch.isEmpty()) {
             lastPatchBatchSize = 0;
@@ -163,13 +162,12 @@ public final class KairoRenderEngine {
         }
         RenderPatchBatchValidator.validate(patchBatch);
 
-        Map<KairoId, NodeSnapshot> snapshot = captureSnapshot();
-        KairoId prevRootId = this.rootNodeId;
-
+        undoJournal.beginBatch(this.rootNodeId);
         List<NodeRecord> removedForPool = new ArrayList<>();
         long startNs = System.nanoTime();
         try {
-            for (RenderPatch patch : patchBatch) {
+            for (int i = 0; i < patchBatch.size(); i++) {
+                RenderPatch patch = patchBatch.get(i);
                 if (patch instanceof RenderPatch.CreateNode create) {
                     handleCreateNode(create);
                 } else if (patch instanceof RenderPatch.UpdateProp prop) {
@@ -196,84 +194,132 @@ public final class KairoRenderEngine {
             totalPatchesApplied += patchBatch.size();
             lastFrameDurationMicros = Math.max(1L, (System.nanoTime() - startNs) / 1_000L);
         } catch (RuntimeException ex) {
-            restoreSnapshot(snapshot, prevRootId);
+            rollbackBatch();
             throw ex;
+        } finally {
+            undoJournal.reset();
         }
     }
 
-    private Map<KairoId, NodeSnapshot> captureSnapshot() {
-        Map<KairoId, NodeSnapshot> snapshot = new LinkedHashMap<>(nodes.size());
-        for (NodeRecord rec : nodes.values()) {
-            snapshot.put(rec.id, new NodeSnapshot(
-                    rec.id,
-                    rec.componentType,
-                    rec.view,
-                    rec.parentId,
-                    new LinkedHashMap<>(rec.props),
-                    new ArrayList<>(rec.childIds),
-                    rec.style,
-                    rec.bounds,
-                    Set.copyOf(rec.visualStates)
-            ));
-        }
-        return snapshot;
-    }
-
-    private void restoreSnapshot(
-            Map<KairoId, NodeSnapshot> snapshot,
-            KairoId prevRootId) {
-        for (KairoId currentId : new ArrayList<>(nodes.keySet())) {
-            if (!snapshot.containsKey(currentId)) {
-                viewFactory.cleanupNode(currentId);
+    private void rollbackBatch() {
+        List<KairoId> createdIds = undoJournal.createdIds();
+        for (int i = createdIds.size() - 1; i >= 0; i--) {
+            KairoId createdId = createdIds.get(i);
+            NodeRecord createdRec = nodes.remove(createdId);
+            if (createdRec != null && createdRec.view.getParent() instanceof ViewGroup vg) {
+                if (vg instanceof KairoLayoutHostGroup host) {
+                    host.clearChildBounds(createdRec.view);
+                }
+                vg.removeView(createdRec.view);
             }
-        }
-        rootContainer.removeAllViews();
-        nodes.clear();
-        this.rootNodeId = prevRootId;
-        nativeEngine.clear();
-        if (prevRootId != null) {
-            nativeEngine.setRoot(prevRootId.value());
+            viewFactory.cleanupNode(createdId);
+            nativeEngine.removeNode(createdId.value());
         }
 
-        for (NodeSnapshot snap : snapshot.values()) {
-            ViewGroup host = resolveChildHost(snap.view());
-            if (host != null) {
-                host.removeAllViews();
+        for (BatchUndoJournal.NodeUndo<NodeRecord> entry : undoJournal.existingEntries()) {
+            NodeRecord rec = entry.record;
+            nodes.put(rec.id, rec);
+
+            if (entry.hasParentUndo) {
+                rec.parentId = entry.origParentId;
             }
-            NodeRecord restored = new NodeRecord(snap.id(), snap.componentType(), snap.view());
-            restored.parentId = snap.parentId();
-            restored.props.putAll(snap.props());
-            restored.childIds.addAll(snap.childIds());
-            restored.style = snap.style();
-            restored.bounds = snap.bounds();
-            restored.visualStates = snap.visualStates();
-            nodes.put(restored.id, restored);
-        }
-
-        NodeRecord rootRec = prevRootId != null ? nodes.get(prevRootId) : null;
-        if (rootRec != null) {
-            rootContainer.addView(rootRec.view);
-            rootContainer.setChildBounds(rootRec.view, resolveRelativeBounds(rootRec));
-        }
-
-        for (NodeRecord rec : nodes.values()) {
-            ViewGroup host = resolveChildHost(rec.view);
-            if (host != null) {
-                for (KairoId childId : rec.childIds) {
-                    NodeRecord child = nodes.get(childId);
-                    if (child != null) {
-                        host.addView(child.view);
-                        if (host instanceof KairoLayoutHostGroup group) {
-                            group.setChildBounds(child.view, resolveRelativeBounds(child));
+            if (entry.hasChildIdsUndo) {
+                rec.childIds.clear();
+                rec.childIds.addAll(entry.origChildIds);
+            }
+            if (entry.hasStyleUndo) {
+                rec.style = entry.origStyle;
+            }
+            if (entry.hasBoundsUndo) {
+                rec.bounds = entry.origBounds;
+            }
+            if (entry.hasVisualStatesUndo) {
+                rec.visualStates = entry.origVisualStates;
+            }
+            if (entry.hasPropsUndo) {
+                if (entry.fullPropsSnapshot != null) {
+                    for (String currentKey : new ArrayList<>(rec.props.keySet())) {
+                        if (!entry.fullPropsSnapshot.containsKey(currentKey)) {
+                            viewFactory.applyProperty(rec.id, rec.view, rec.componentType, currentKey, null);
+                        }
+                    }
+                    rec.props.clear();
+                    rec.props.putAll(entry.fullPropsSnapshot);
+                    for (Map.Entry<String, String> prop : rec.props.entrySet()) {
+                        viewFactory.applyProperty(rec.id, rec.view, rec.componentType, prop.getKey(), prop.getValue());
+                    }
+                } else if (entry.propUndo != null) {
+                    for (Map.Entry<String, String> propDelta : entry.propUndo.entrySet()) {
+                        String key = propDelta.getKey();
+                        String origVal = propDelta.getValue();
+                        if (origVal == BatchUndoJournal.MISSING_PROP_SENTINEL) {
+                            rec.props.remove(key);
+                            viewFactory.applyProperty(rec.id, rec.view, rec.componentType, key, null);
+                        } else {
+                            rec.props.put(key, origVal);
+                            viewFactory.applyProperty(rec.id, rec.view, rec.componentType, key, origVal);
                         }
                     }
                 }
             }
-            for (Map.Entry<String, String> prop : rec.props.entrySet()) {
-                viewFactory.applyProperty(rec.id, rec.view, rec.componentType, prop.getKey(), prop.getValue());
+        }
+
+        this.rootNodeId = undoJournal.prevRootId();
+        if (this.rootNodeId != null) {
+            nativeEngine.setRoot(this.rootNodeId.value());
+            NodeRecord rootRec = nodes.get(this.rootNodeId);
+            if (rootRec != null && rootRec.view.getParent() != rootContainer) {
+                if (rootRec.view.getParent() instanceof ViewGroup oldParent) {
+                    if (oldParent instanceof KairoLayoutHostGroup oldHost) {
+                        oldHost.clearChildBounds(rootRec.view);
+                    }
+                    oldParent.removeView(rootRec.view);
+                }
+                rootContainer.addView(rootRec.view);
+                rootContainer.setChildBounds(rootRec.view, resolveRelativeBounds(rootRec));
             }
-            syncVisuals(rec);
-            syncNativeChildren(rec);
+        }
+
+        for (BatchUndoJournal.NodeUndo<NodeRecord> entry : undoJournal.existingEntries()) {
+            NodeRecord rec = entry.record;
+            if (entry.hasChildIdsUndo) {
+                ViewGroup host = resolveChildHost(rec.view);
+                if (host != null) {
+                    host.removeAllViews();
+                    for (int i = 0; i < rec.childIds.size(); i++) {
+                        NodeRecord child = nodes.get(rec.childIds.get(i));
+                        if (child != null) {
+                            if (child.view.getParent() instanceof ViewGroup wrongParent && wrongParent != host) {
+                                if (wrongParent instanceof KairoLayoutHostGroup wrongHost) {
+                                    wrongHost.clearChildBounds(child.view);
+                                }
+                                wrongParent.removeView(child.view);
+                            }
+                            host.addView(child.view);
+                            if (host instanceof KairoLayoutHostGroup group) {
+                                group.setChildBounds(child.view, resolveRelativeBounds(child));
+                            }
+                        }
+                    }
+                }
+                syncNativeChildren(rec);
+            }
+            if (entry.wasRemoved || entry.hasPropsUndo || entry.hasStyleUndo || entry.hasVisualStatesUndo) {
+                syncVisuals(rec);
+                if (entry.hasBoundsUndo) {
+                    applyBoundsToParentHostAndNative(rec);
+                }
+            } else if (entry.hasBoundsUndo) {
+                applyBoundsToParentHostAndNative(rec);
+            }
+            if (entry.hasBoundsUndo && !rec.childIds.isEmpty()) {
+                for (int i = 0; i < rec.childIds.size(); i++) {
+                    NodeRecord child = nodes.get(rec.childIds.get(i));
+                    if (child != null) {
+                        applyBoundsToParentHostAndNative(child);
+                    }
+                }
+            }
         }
     }
 
@@ -317,7 +363,9 @@ public final class KairoRenderEngine {
                 nodes.size(),
                 lastPatchBatchSize,
                 totalPatchesApplied,
-                lastFrameDurationMicros
+                lastFrameDurationMicros,
+                totalLeafMeasureCalls,
+                lastLeafMeasureMicros
         );
     }
 
@@ -335,6 +383,14 @@ public final class KairoRenderEngine {
             View view = viewFactory.createView(create.id(), create.componentType(), eventSink);
             rec = new NodeRecord(create.id(), create.componentType(), view);
             nodes.put(create.id(), rec);
+            undoJournal.recordCreated(create.id());
+        } else {
+            undoJournal.recordStyleUndo(rec.id, rec, rec.style);
+            for (String key : create.props().keySet()) {
+                String prevVal = rec.props.get(key);
+                boolean hadKey = prevVal != null || rec.props.containsKey(key);
+                undoJournal.recordPropUndo(rec.id, rec, key, hadKey, prevVal);
+            }
         }
         rec.style = create.style() != null ? create.style() : ComputedStyle.empty();
         for (Map.Entry<String, String> entry : create.props().entrySet()) {
@@ -347,6 +403,12 @@ public final class KairoRenderEngine {
     private void handleUpdateProp(RenderPatch.UpdateProp prop) {
         NodeRecord rec = nodes.get(prop.id());
         if (rec == null) return;
+        String prevVal = rec.props.get(prop.property());
+        boolean hadKey = prevVal != null || rec.props.containsKey(prop.property());
+        if (prop.value() == null ? !hadKey : prop.value().equals(prevVal)) {
+            return;
+        }
+        undoJournal.recordPropUndo(rec.id, rec, prop.property(), hadKey, prevVal);
         if (prop.value() == null) {
             rec.props.remove(prop.property());
         } else {
@@ -361,26 +423,44 @@ public final class KairoRenderEngine {
     private void handleUpdateStyle(RenderPatch.UpdateStyle stylePatch) {
         NodeRecord rec = nodes.get(stylePatch.id());
         if (rec == null) return;
-        rec.style = stylePatch.style() != null ? stylePatch.style() : ComputedStyle.empty();
+        ComputedStyle nextStyle = stylePatch.style() != null ? stylePatch.style() : ComputedStyle.empty();
+        if (Objects.equals(rec.style, nextStyle)) {
+            return;
+        }
+        undoJournal.recordStyleUndo(rec.id, rec, rec.style);
+        rec.style = nextStyle;
         syncVisuals(rec);
     }
 
     private void handleUpdateVisualStates(RenderPatch.UpdateVisualStates vsPatch) {
         NodeRecord rec = nodes.get(vsPatch.id());
         if (rec == null) return;
-        rec.visualStates = vsPatch.states() != null ? Set.copyOf(vsPatch.states()) : Set.of();
+        Set<VisualState> incoming = vsPatch.states() != null ? vsPatch.states() : Set.of();
+        if (Objects.equals(rec.visualStates, incoming)) {
+            return;
+        }
+        undoJournal.recordVisualStatesUndo(rec.id, rec, rec.visualStates);
+        rec.visualStates = incoming.isEmpty() ? Set.of() : Set.copyOf(incoming);
         syncVisuals(rec);
     }
 
     private void handleUpdateBounds(RenderPatch.UpdateBounds boundsPatch) {
         NodeRecord rec = nodes.get(boundsPatch.id());
         if (rec == null) return;
-        rec.bounds = boundsPatch.bounds() != null ? boundsPatch.bounds() : LayoutBounds.ZERO;
+        LayoutBounds nextBounds = boundsPatch.bounds() != null ? boundsPatch.bounds() : LayoutBounds.ZERO;
+        LayoutBounds prevBounds = rec.bounds;
+        if (nextBounds.equals(prevBounds)) {
+            return;
+        }
+        undoJournal.recordBoundsUndo(rec.id, rec, prevBounds);
+        rec.bounds = nextBounds;
         applyBoundsToParentHostAndNative(rec);
-        for (int i = 0; i < rec.childIds.size(); i++) {
-            NodeRecord child = nodes.get(rec.childIds.get(i));
-            if (child != null) {
-                applyBoundsToParentHostAndNative(child);
+        if (!rec.childIds.isEmpty() && BatchUndoJournal.shouldPropagateBoundsToChildren(prevBounds, nextBounds)) {
+            for (int i = 0; i < rec.childIds.size(); i++) {
+                NodeRecord child = nodes.get(rec.childIds.get(i));
+                if (child != null) {
+                    applyBoundsToParentHostAndNative(child);
+                }
             }
         }
     }
@@ -390,9 +470,13 @@ public final class KairoRenderEngine {
         NodeRecord child = nodes.get(insert.childId());
         if (parent == null || child == null) return;
 
+        undoJournal.recordStructureUndo(parent.id, parent, parent.parentId, parent.childIds);
+        undoJournal.recordParentPointerUndo(child.id, child, child.parentId);
+
         if (child.parentId != null && !Objects.equals(child.parentId, parent.id)) {
             NodeRecord prevParent = nodes.get(child.parentId);
             if (prevParent != null) {
+                undoJournal.recordStructureUndo(prevParent.id, prevParent, prevParent.parentId, prevParent.childIds);
                 prevParent.childIds.remove(child.id);
                 syncNativeChildren(prevParent);
             }
@@ -423,6 +507,9 @@ public final class KairoRenderEngine {
         NodeRecord child = nodes.get(move.childId());
         if (parent == null || child == null) return;
 
+        undoJournal.recordStructureUndo(parent.id, parent, parent.parentId, parent.childIds);
+        undoJournal.recordParentPointerUndo(child.id, child, child.parentId);
+
         child.parentId = parent.id;
         ViewGroup container = resolveChildHost(parent.view);
         if (container != null) {
@@ -441,6 +528,26 @@ public final class KairoRenderEngine {
     private void handleRemoveNode(RenderPatch.RemoveNode remove, List<NodeRecord> removedForPool) {
         KairoId targetId = remove.id();
         NodeRecord rec = nodes.get(targetId);
+        boolean detachedFromDirectParent = false;
+        if (rec != null && rec.parentId != null) {
+            NodeRecord parentRec = nodes.get(rec.parentId);
+            if (parentRec != null && parentRec.childIds.contains(targetId)) {
+                undoJournal.recordStructureUndo(parentRec.id, parentRec, parentRec.parentId, parentRec.childIds);
+                parentRec.childIds.remove(targetId);
+                syncNativeChildren(parentRec);
+                detachedFromDirectParent = true;
+            }
+        }
+        if (!detachedFromDirectParent && !Objects.equals(targetId, this.rootNodeId)) {
+            for (NodeRecord parentRec : nodes.values()) {
+                if (parentRec.childIds.contains(targetId)) {
+                    undoJournal.recordStructureUndo(parentRec.id, parentRec, parentRec.parentId, parentRec.childIds);
+                    parentRec.childIds.remove(targetId);
+                    syncNativeChildren(parentRec);
+                }
+            }
+        }
+        snapshotSubtreeBeforeRemove(targetId);
         if (rec != null) {
             rec.parentId = null;
             if (rec.view.getParent() instanceof ViewGroup vg) {
@@ -450,13 +557,28 @@ public final class KairoRenderEngine {
                 vg.removeView(rec.view);
             }
         }
-        for (NodeRecord parentRec : nodes.values()) {
-            if (parentRec.childIds.remove(targetId)) {
-                syncNativeChildren(parentRec);
-            }
-        }
         removeSubtreeRecords(targetId, removedForPool);
         nativeEngine.removeNode(targetId.value());
+    }
+
+    private void snapshotSubtreeBeforeRemove(KairoId id) {
+        NodeRecord rec = nodes.get(id);
+        if (rec == null) {
+            return;
+        }
+        undoJournal.recordFullRemoveUndo(
+                rec.id,
+                rec,
+                rec.parentId,
+                rec.childIds,
+                rec.props,
+                rec.style,
+                rec.bounds,
+                rec.visualStates
+        );
+        for (int i = 0; i < rec.childIds.size(); i++) {
+            snapshotSubtreeBeforeRemove(rec.childIds.get(i));
+        }
     }
 
     private void removeSubtreeRecords(KairoId id, List<NodeRecord> removedForPool) {
@@ -469,8 +591,8 @@ public final class KairoRenderEngine {
             } else if (rec.view instanceof ViewGroup vg) {
                 vg.removeAllViews();
             }
-            for (KairoId childId : List.copyOf(rec.childIds)) {
-                removeSubtreeRecords(childId, removedForPool);
+            for (int i = 0; i < rec.childIds.size(); i++) {
+                removeSubtreeRecords(rec.childIds.get(i), removedForPool);
             }
             rec.childIds.clear();
             removedForPool.add(rec);

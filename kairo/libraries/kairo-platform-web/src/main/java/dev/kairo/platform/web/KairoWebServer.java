@@ -1063,9 +1063,10 @@ public final class KairoWebServer {
                         const sync = snap.offlineSync || {};
                         addCard('Runtime', (snap.runtimeState || '-') + (snap.consistent ? ' (OK)' : ' (DRIFT)'));
                         addCard('Theme / Locale', (snap.theme || '-') + ' / ' + (snap.locale || '-'));
-                        addCard('Total Frame', (perf.totalMillis || 0) + ' ms');
+                        addCard('Total / p95 Frame', (perf.totalMillis || 0) + ' / ' + (perf.p95TotalMillis || 0) + ' ms');
                         addCard('Patches / Nodes', (snap.totalPatches || 0) + ' / ' + (snap.mountedNodes || 0));
                         addCard('Style / Layout', (perf.styleResolutionMillis || 0) + ' / ' + (perf.layoutMillis || 0) + ' ms');
+                        addCard('Leaf Measurer', (perf.leafMeasureMillis || 0) + ' ms (' + (perf.leafMeasureCalls || 0) + ' calls)');
                         addCard('Offline Queue', (sync.online === false ? 'OFFLINE' : (sync.status || 'IDLE')) + ' (' + (sync.pendingCount || 0) + ' pending)');
 
                         stateRows.innerHTML = '';
