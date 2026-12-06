@@ -174,8 +174,23 @@ public final class ResourceManager {
         return loadedCount;
     }
 
+    public Loader loader() {
+        return loader;
+    }
+
     public boolean invalidate(String rawPath) {
         return cache.invalidate(validateAndNormalize(rawPath));
+    }
+
+    public void invalidateVariants(String rawPath) {
+        if (rawPath == null || rawPath.trim().isEmpty()) {
+            return;
+        }
+        String normalized = validateAndNormalize(rawPath);
+        String canonical = OverlayResourceLoader.canonicalKey(normalized);
+        cache.invalidate(normalized);
+        cache.invalidate(canonical);
+        cache.invalidate("kairo/" + canonical);
     }
 
     public void clearCache() {

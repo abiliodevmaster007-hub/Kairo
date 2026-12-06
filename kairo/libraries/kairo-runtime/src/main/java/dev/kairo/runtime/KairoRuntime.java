@@ -40,6 +40,7 @@ import dev.kairo.runtime.introspection.UIModelIntrospector;
 import dev.kairo.state.ReactiveSource;
 import dev.kairo.state.State;
 import dev.kairo.state.TwoWayLoopGuard;
+import dev.kairo.state.UiScheduler;
 import dev.kairo.style.ComputedStyle;
 import dev.kairo.style.StyleEngine;
 import dev.kairo.style.StyleResolutionResult;
@@ -63,8 +64,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -273,7 +276,9 @@ public final class KairoRuntime {
     private boolean recomputeQueued;
     private ResourceManager resourceManager;
     private ViewSourceResolver viewSourceResolver;
+    private CssStylesheet rawBaseNavigationStylesheet = CssStylesheet.empty();
     private CssStylesheet defaultNavigationStylesheet = CssStylesheet.empty();
+    private String baseNavigationStylesheetPath;
     private LayoutConstraints navigationViewport = LayoutConstraints.fixed(390, 844);
     private boolean navigationHostActive;
     private boolean mountingFromNavigation;
@@ -281,11 +286,13 @@ public final class KairoRuntime {
     private Disposable navigationSubscription;
     private String activeShellViewPath;
     private String activeRootViewPath;
+    private IRDocument activeRootDocument;
     private final Map<String, SlotFragmentMount> activeSlotFragments = new LinkedHashMap<>();
     private final Map<String, CssStylesheet> hotReloadedStylesheets = new LinkedHashMap<>();
     private final List<Disposable> slotDisposables = new ArrayList<>();
     private final List<Disposable> offlineQueueDisposables = new ArrayList<>();
     private final List<Runnable> hotReloaderDetachHooks = new ArrayList<>();
+    private final CopyOnWriteArrayList<Consumer<HotReloadOutcome>> hotReloadOutcomeListeners = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<Runnable> frameListeners = new CopyOnWriteArrayList<>();
     private OfflineSyncQueue offlineSyncQueue = new OfflineSyncQueue();
 
@@ -412,54 +419,110 @@ public final class KairoRuntime {
         }
     }
 
+    public Disposable addHotReloadListener(Consumer<HotReloadOutcome> listener) {
+        if (listener == null) {
+            return () -> {};
+        }
+        hotReloadOutcomeListeners.add(listener);
+        return () -> hotReloadOutcomeListeners.remove(listener);
+    }
+
     public void attachHotReloader(XmlHotReloader reloader) {
+        attachHotReloader(reloader, Runnable::run);
+    }
+
+    public void attachHotReloader(XmlHotReloader reloader, UiScheduler uiScheduler) {
+        Executor dispatcher = uiScheduler != null ? uiScheduler::execute : Runnable::run;
+        attachHotReloader(reloader, dispatcher);
+    }
+
+    public void attachHotReloader(XmlHotReloader reloader, Executor uiDispatcher) {
         if (reloader == null || runtimeState == RuntimeState.DISPOSED) {
             return;
         }
+        Executor dispatcher = uiDispatcher != null ? uiDispatcher : Runnable::run;
         Consumer<XmlHotReloader.ReloadEvent> listener = event -> {
-            if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed() || event == null) {
+            if (event == null || runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
                 return;
             }
-            if (event.kind() == XmlHotReloader.ResourceKind.XML) {
-                hotReloadXml(event.fileName(), event.source());
-            } else if (event.kind() == XmlHotReloader.ResourceKind.STYLESHEET) {
-                hotReloadStylesheet(event.fileName(), event.source());
+            dispatcher.execute(() -> {
+                if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+                    return;
+                }
+                HotReloadOutcome outcome = null;
+                if (event.kind() == XmlHotReloader.ResourceKind.XML) {
+                    outcome = hotReloadXml(event.fileName(), event.source());
+                } else if (event.kind() == XmlHotReloader.ResourceKind.STYLESHEET) {
+                    outcome = hotReloadStylesheet(event.fileName(), event.source());
+                }
+                if (outcome != null && !outcome.applied()) {
+                    reloader.reportExternalFailure(
+                            outcome.targetPath(),
+                            event.kind(),
+                            outcome.diagnostics(),
+                            outcome.errorMessage()
+                    );
+                }
+            });
+        };
+        Consumer<XmlHotReloader.DeleteEvent> deleteListener = event -> {
+            if (event == null || runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+                return;
             }
+            dispatcher.execute(() -> {
+                if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+                    return;
+                }
+                HotReloadOutcome outcome = hotReloadDeleted(event.fileName());
+                if (outcome != null && !outcome.applied()) {
+                    reloader.reportExternalFailure(
+                            outcome.targetPath(),
+                            event.kind(),
+                            outcome.diagnostics(),
+                            outcome.errorMessage()
+                    );
+                }
+            });
         };
         reloader.addEventListener(listener);
-        hotReloaderDetachHooks.add(() -> reloader.removeEventListener(listener));
+        reloader.addDeleteListener(deleteListener);
+        hotReloaderDetachHooks.add(() -> {
+            reloader.removeEventListener(listener);
+            reloader.removeDeleteListener(deleteListener);
+        });
     }
 
     public HotReloadOutcome hotReloadDocument(IRDocument document) {
         if (document == null) {
-            return HotReloadOutcome.rejected("<null>", "IRDocument cannot be null", new Diagnostic.Bag());
+            return notifyHotReloadOutcome(HotReloadOutcome.rejected("<null>", "IRDocument cannot be null", new Diagnostic.Bag()));
         }
         if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
             throw new IllegalStateException("Cannot hot reload on a destroyed KairoRuntime");
         }
         if (document.diagnostics().hasErrors()) {
-            return HotReloadOutcome.rejected(
+            return notifyHotReloadOutcome(HotReloadOutcome.rejected(
                     "<document>",
                     firstDiagnosticError(document.diagnostics()),
                     document.diagnostics()
-            );
+            ));
         }
         if (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted()) {
             Diagnostic.Bag validation = validate(document, this.model);
             if (validation.hasErrors()) {
-                return HotReloadOutcome.rejected(
+                return notifyHotReloadOutcome(HotReloadOutcome.rejected(
                         activeRootViewPath != null ? activeRootViewPath : "<document>",
                         firstDiagnosticError(validation),
                         validation
-                );
+                ));
             }
+            this.activeRootDocument = document;
             this.rootIR = document.root();
             this.componentDefinitions = document.componentDefinitions();
             this.bindingCache.clear();
             recompute();
-            return HotReloadOutcome.applied(activeRootViewPath != null ? activeRootViewPath : "<document>");
+            return notifyHotReloadOutcome(HotReloadOutcome.applied(activeRootViewPath != null ? activeRootViewPath : "<document>"));
         }
-        return HotReloadOutcome.applied("<unmounted>");
+        return notifyHotReloadOutcome(HotReloadOutcome.applied("<unmounted>"));
     }
 
     public HotReloadOutcome hotReloadXml(String viewPath, String newXml) {
@@ -467,7 +530,7 @@ public final class KairoRuntime {
             throw new IllegalStateException("Cannot hot reload XML on a destroyed KairoRuntime");
         }
         if (viewPath == null || viewPath.isBlank() || newXml == null) {
-            return HotReloadOutcome.rejected(String.valueOf(viewPath), "viewPath and XML source cannot be null or blank", new Diagnostic.Bag());
+            return notifyHotReloadOutcome(HotReloadOutcome.rejected(String.valueOf(viewPath), "viewPath and XML source cannot be null or blank", new Diagnostic.Bag()));
         }
 
         String normalized = normalizeViewPath(viewPath);
@@ -475,7 +538,7 @@ public final class KairoRuntime {
 
         IRDocument parsed = xmlParser.parseDocument(normalized, newXml);
         if (parsed.diagnostics().hasErrors()) {
-            return HotReloadOutcome.rejected(normalized, firstDiagnosticError(parsed.diagnostics()), parsed.diagnostics());
+            return notifyHotReloadOutcome(HotReloadOutcome.rejected(normalized, firstDiagnosticError(parsed.diagnostics()), parsed.diagnostics()));
         }
 
         if ("routes.xml".equals(canonical) && navigationHostActive) {
@@ -484,15 +547,15 @@ public final class KairoRuntime {
             }
             Diagnostic.Bag semDiag = new SemanticIRValidator().validate(parsed, registry);
             if (semDiag.hasErrors()) {
-                return HotReloadOutcome.rejected(normalized, firstDiagnosticError(semDiag), semDiag);
+                return notifyHotReloadOutcome(HotReloadOutcome.rejected(normalized, firstDiagnosticError(semDiag), semDiag));
             }
             Diagnostic.Bag routeErrors = new Diagnostic.Bag();
             navigation.registerRoutes(parsed, routeErrors);
             if (routeErrors.hasErrors()) {
-                return HotReloadOutcome.rejected(normalized, firstDiagnosticError(routeErrors), routeErrors);
+                return notifyHotReloadOutcome(HotReloadOutcome.rejected(normalized, firstDiagnosticError(routeErrors), routeErrors));
             }
             invalidateResourceAndCache(normalized, canonical, parsed, newXml);
-            return HotReloadOutcome.applied(normalized);
+            return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
         }
 
         boolean mounted = (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted());
@@ -510,7 +573,7 @@ public final class KairoRuntime {
             if (matchedMount != null) {
                 Diagnostic.Bag fragDiag = validate(parsed, matchedMount.model());
                 if (fragDiag.hasErrors()) {
-                    return HotReloadOutcome.rejected(normalized, firstDiagnosticError(fragDiag), fragDiag);
+                    return notifyHotReloadOutcome(HotReloadOutcome.rejected(normalized, firstDiagnosticError(fragDiag), fragDiag));
                 }
                 invalidateResourceAndCache(normalized, canonical, parsed, newXml);
                 CssStylesheet updatedFragSheet = resolveEffectiveStylesheet(parsed, new ViewSource(newXml), matchedMount.viewPath());
@@ -527,7 +590,7 @@ public final class KairoRuntime {
                 ));
                 bindingCache.clear();
                 recompute();
-                return HotReloadOutcome.applied(normalized);
+                return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
             }
 
             boolean matchesShell = activeShellViewPath != null && canonical.equals(canonicalViewKey(activeShellViewPath));
@@ -537,9 +600,10 @@ public final class KairoRuntime {
             if (matchesShell || matchesRoot || matchesDirectSingleMount) {
                 Diagnostic.Bag rootDiag = validate(parsed, this.model);
                 if (rootDiag.hasErrors()) {
-                    return HotReloadOutcome.rejected(normalized, firstDiagnosticError(rootDiag), rootDiag);
+                    return notifyHotReloadOutcome(HotReloadOutcome.rejected(normalized, firstDiagnosticError(rootDiag), rootDiag));
                 }
                 invalidateResourceAndCache(normalized, canonical, parsed, newXml);
+                this.activeRootDocument = parsed;
                 this.rootIR = parsed.root();
                 this.componentDefinitions = parsed.componentDefinitions();
                 if (matchesShell || matchesRoot) {
@@ -547,13 +611,13 @@ public final class KairoRuntime {
                 }
                 bindingCache.clear();
                 recompute();
-                return HotReloadOutcome.applied(normalized);
+                return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
             }
         }
 
         // Not currently visible on screen (or unmounted): update cache/registry so next navigation picks it up.
         invalidateResourceAndCache(normalized, canonical, parsed, newXml);
-        return HotReloadOutcome.applied(normalized);
+        return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
     }
 
     public HotReloadOutcome hotReloadStylesheet(String cssPath, String cssSource) {
@@ -561,27 +625,109 @@ public final class KairoRuntime {
             throw new IllegalStateException("Cannot hot reload stylesheet on a destroyed KairoRuntime");
         }
         if (cssPath == null || cssPath.isBlank() || cssSource == null) {
-            return HotReloadOutcome.rejected(String.valueOf(cssPath), "cssPath and CSS source cannot be null or blank", new Diagnostic.Bag());
+            return notifyHotReloadOutcome(HotReloadOutcome.rejected(String.valueOf(cssPath), "cssPath and CSS source cannot be null or blank", new Diagnostic.Bag()));
         }
         String normalized = normalizeViewPath(cssPath);
         String canonical = canonicalViewKey(normalized);
-        if (resourceManager != null) {
-            resourceManager.invalidate(normalized);
-            resourceManager.invalidate(canonical);
-            resourceManager.invalidate("kairo/" + canonical);
+
+        KairoCssParser.ParseResult parsedResult = cssParser.parseWithDiagnostics(normalized, cssSource);
+        if (parsedResult.diagnostics().hasErrors()) {
+            return notifyHotReloadOutcome(HotReloadOutcome.rejected(
+                    normalized,
+                    firstDiagnosticError(parsedResult.diagnostics()),
+                    parsedResult.diagnostics()
+            ));
         }
 
-        CssStylesheet parsedSheet = cssParser.parse(cssSource);
+        if (resourceManager != null) {
+            resourceManager.invalidateVariants(normalized);
+        }
+
+        CssStylesheet parsedSheet = parsedResult.stylesheet();
         hotReloadedStylesheets.put(canonical, parsedSheet);
         hotReloadedStylesheets.put(normalized, parsedSheet);
 
+        applyStylesheetChangeToMountedState(canonical, parsedSheet, true);
+        return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
+    }
+
+    public HotReloadOutcome hotReloadDeleted(String resourcePath) {
+        if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
+            throw new IllegalStateException("Cannot process deleted resource on a destroyed KairoRuntime");
+        }
+        if (resourcePath == null || resourcePath.isBlank()) {
+            return notifyHotReloadOutcome(HotReloadOutcome.applied("<empty>"));
+        }
+        String normalized = normalizeViewPath(resourcePath);
+        String canonical = canonicalViewKey(normalized);
+
+        if (resourceManager != null) {
+            resourceManager.invalidateVariants(normalized);
+        }
+        parsedDocumentCache.remove(normalized);
+        parsedDocumentCache.remove(canonical);
+        hotReloadedStylesheets.remove(canonical);
+        hotReloadedStylesheets.remove(normalized);
+
+        XmlHotReloader.ResourceKind kind = XmlHotReloader.classifyResource(normalized);
+        if (resourceManager != null) {
+            String fallbackText = resolveResourceTextWithFallback(canonical);
+            if (fallbackText != null) {
+                if (kind == XmlHotReloader.ResourceKind.XML) {
+                    return hotReloadXml(normalized, fallbackText);
+                }
+                if (kind == XmlHotReloader.ResourceKind.STYLESHEET) {
+                    return hotReloadStylesheet(normalized, fallbackText);
+                }
+            }
+        }
+
+        if (kind == XmlHotReloader.ResourceKind.STYLESHEET) {
+            applyStylesheetChangeToMountedState(canonical, null, false);
+        }
+        return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
+    }
+
+    private void applyStylesheetChangeToMountedState(String canonicalCssKey, CssStylesheet parsedSheet, boolean isUpdate) {
+        boolean isExplicitBase = baseNavigationStylesheetPath != null
+                && canonicalCssKey.equals(canonicalViewKey(baseNavigationStylesheetPath));
+        boolean isImportedByBase = isStylesheetImported(rawBaseNavigationStylesheet, baseNavigationStylesheetPath, canonicalCssKey, new HashSet<>());
+        boolean isImportedByActiveViews = isStylesheetReferencedByActiveViews(canonicalCssKey);
+        boolean shouldReplaceBase = isExplicitBase
+                || (isUpdate && parsedSheet != null && !isImportedByBase && !isImportedByActiveViews);
+
+        if (shouldReplaceBase) {
+            this.rawBaseNavigationStylesheet = parsedSheet;
+            if (baseNavigationStylesheetPath == null) {
+                baseNavigationStylesheetPath = canonicalCssKey;
+            }
+        } else if (!isUpdate && isExplicitBase) {
+            this.rawBaseNavigationStylesheet = CssStylesheet.empty();
+        }
+
+        CssStylesheet resolvedBase = resolveStylesheetWithImports(
+                rawBaseNavigationStylesheet != null ? rawBaseNavigationStylesheet : CssStylesheet.empty(),
+                baseNavigationStylesheetPath,
+                new HashSet<>()
+        );
+        if (resolvedBase == null) {
+            resolvedBase = CssStylesheet.empty();
+        }
+
         if (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted()) {
             if (defaultNavigationStylesheet == null || navigationHostActive || activeShellViewPath != null || activeRootViewPath != null) {
-                this.defaultNavigationStylesheet = parsedSheet;
-                this.stylesheet = parsedSheet;
+                this.defaultNavigationStylesheet = resolvedBase;
             } else {
-                this.stylesheet = parsedSheet;
+                this.defaultNavigationStylesheet = resolvedBase;
             }
+
+            String rootOrShellPath = activeShellViewPath != null ? activeShellViewPath : activeRootViewPath;
+            if (activeRootDocument != null && rootOrShellPath != null) {
+                this.stylesheet = resolveEffectiveStylesheet(activeRootDocument, new ViewSource(null, null), rootOrShellPath);
+            } else {
+                this.stylesheet = resolvedBase;
+            }
+
             for (Map.Entry<String, SlotFragmentMount> entry : new ArrayList<>(activeSlotFragments.entrySet())) {
                 SlotFragmentMount cur = entry.getValue();
                 CssStylesheet updatedFragSheet = resolveEffectiveStylesheet(
@@ -603,15 +749,75 @@ public final class KairoRuntime {
             }
             bindingCache.clear();
             recompute();
+        } else {
+            this.defaultNavigationStylesheet = resolvedBase;
         }
-        return HotReloadOutcome.applied(normalized);
+    }
+
+    private boolean isStylesheetReferencedByActiveViews(String canonicalCssKey) {
+        if (activeRootDocument != null && isDocumentReferencingStylesheet(activeRootDocument, activeShellViewPath != null ? activeShellViewPath : activeRootViewPath, canonicalCssKey)) {
+            return true;
+        }
+        for (SlotFragmentMount mount : activeSlotFragments.values()) {
+            if (isDocumentReferencingStylesheet(mount.document(), mount.viewPath(), canonicalCssKey)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isDocumentReferencingStylesheet(IRDocument doc, String viewPath, String canonicalCssKey) {
+        if (doc == null || doc.styleImports().isEmpty()) {
+            return false;
+        }
+        String parentDir = parentDirectory(viewPath != null ? normalizeViewPath(viewPath) : "");
+        for (String imp : doc.styleImports()) {
+            String resolved = resolveImportCandidateKey(imp, parentDir);
+            if (canonicalCssKey.equals(resolved)) {
+                return true;
+            }
+            CssStylesheet childSheet = lookupStylesheetForImport(imp, parentDir);
+            if (isStylesheetImported(childSheet, resolved, canonicalCssKey, new HashSet<>())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isStylesheetImported(CssStylesheet sheet, String sheetPath, String targetCanonical, Set<String> visited) {
+        if (sheet == null || sheet.imports().isEmpty() || targetCanonical == null) {
+            return false;
+        }
+        String parentDir = parentDirectory(sheetPath != null ? normalizeViewPath(sheetPath) : "");
+        for (String imp : sheet.imports()) {
+            String candidateKey = resolveImportCandidateKey(imp, parentDir);
+            if (targetCanonical.equals(candidateKey)) {
+                return true;
+            }
+            if (visited.add(candidateKey)) {
+                CssStylesheet nested = lookupStylesheetForImport(imp, parentDir);
+                if (isStylesheetImported(nested, candidateKey, targetCanonical, visited)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private HotReloadOutcome notifyHotReloadOutcome(HotReloadOutcome outcome) {
+        for (Consumer<HotReloadOutcome> listener : hotReloadOutcomeListeners) {
+            try {
+                listener.accept(outcome);
+            } catch (RuntimeException ignored) {
+                // Keep hot reload pipeline resilient
+            }
+        }
+        return outcome;
     }
 
     private void invalidateResourceAndCache(String normalized, String canonical, IRDocument parsed, String xml) {
         if (resourceManager != null) {
-            resourceManager.invalidate(normalized);
-            resourceManager.invalidate(canonical);
-            resourceManager.invalidate("kairo/" + canonical);
+            resourceManager.invalidateVariants(normalized);
         }
         parsedDocumentCache.put(normalized, new ParsedDocumentEntry(xml, parsed));
         parsedDocumentCache.put(canonical, new ParsedDocumentEntry(xml, parsed));
@@ -727,6 +933,12 @@ public final class KairoRuntime {
         return combined;
     }
 
+    public void setBaseStylesheetPath(String stylesheetPath) {
+        this.baseNavigationStylesheetPath = stylesheetPath != null && !stylesheetPath.trim().isEmpty()
+                ? canonicalViewKey(stylesheetPath)
+                : null;
+    }
+
     public void mountRoutes(String routesXml, CssStylesheet defaultStylesheet, LayoutConstraints viewport) {
         IRDocument routesDoc = xmlParser.parseDocument("<routes.xml>", routesXml);
         mountRoutes(routesDoc, defaultStylesheet, viewport);
@@ -751,7 +963,12 @@ public final class KairoRuntime {
         if (routeErrors.hasErrors()) {
             throw new IllegalStateException(formatDiagnostics("Kairo route definition error:", routeErrors));
         }
-        this.defaultNavigationStylesheet = defaultStylesheet != null ? defaultStylesheet : CssStylesheet.empty();
+        this.rawBaseNavigationStylesheet = defaultStylesheet != null ? defaultStylesheet : CssStylesheet.empty();
+        this.defaultNavigationStylesheet = resolveStylesheetWithImports(
+                this.rawBaseNavigationStylesheet,
+                this.baseNavigationStylesheetPath,
+                new HashSet<>()
+        );
         this.navigationViewport = viewport != null ? viewport : this.navigationViewport;
         this.navigationHostActive = true;
         if (!navigation.startInitial()) {
@@ -763,7 +980,12 @@ public final class KairoRuntime {
         if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
             throw new IllegalStateException("Cannot mount navigation on a destroyed KairoRuntime");
         }
-        this.defaultNavigationStylesheet = defaultStylesheet != null ? defaultStylesheet : CssStylesheet.empty();
+        this.rawBaseNavigationStylesheet = defaultStylesheet != null ? defaultStylesheet : CssStylesheet.empty();
+        this.defaultNavigationStylesheet = resolveStylesheetWithImports(
+                this.rawBaseNavigationStylesheet,
+                this.baseNavigationStylesheetPath,
+                new HashSet<>()
+        );
         this.navigationViewport = viewport != null ? viewport : this.navigationViewport;
         this.navigationHostActive = true;
         if (!navigation.start(initialRouteOrPath)) {
@@ -794,16 +1016,19 @@ public final class KairoRuntime {
     }
 
     public void mount(IRDocument document, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
+        this.activeRootDocument = document;
         Map<String, ComponentDefinition> defs = document != null ? document.componentDefinitions() : Map.of();
         NodeIR docRoot = document != null ? document.root() : null;
         mountInternal(docRoot, defs, stylesheet, model, viewport);
     }
 
     public void mount(NodeIR rootIR, CssStylesheet stylesheet, ScreenModel model, LayoutConstraints viewport) {
+        this.activeRootDocument = null;
         mountInternal(rootIR, Map.of(), stylesheet, model, viewport);
     }
 
     public void mount(NodeIR rootIR, CssStylesheet stylesheet, Object model, LayoutConstraints viewport) {
+        this.activeRootDocument = null;
         mountInternal(rootIR, Map.of(), stylesheet, model, viewport);
     }
 
@@ -833,7 +1058,12 @@ public final class KairoRuntime {
             this.navigationViewport = viewport;
         }
         if (stylesheet != null && !mountingFromNavigation) {
-            this.defaultNavigationStylesheet = stylesheet;
+            this.rawBaseNavigationStylesheet = stylesheet;
+            this.defaultNavigationStylesheet = resolveStylesheetWithImports(
+                    stylesheet,
+                    this.baseNavigationStylesheetPath,
+                    new HashSet<>()
+            );
         }
         if (model instanceof KairoView<?> kv) {
             kv.attachI18n(this.i18n);
@@ -1221,12 +1451,15 @@ public final class KairoRuntime {
         navigation.dispose();
         registeredViews.clear();
         parsedDocumentCache.clear();
+        hotReloadedStylesheets.clear();
+        hotReloadOutcomeListeners.clear();
         viewSourceResolver = null;
         resourceManager = null;
         navigationHostActive = false;
         stableNodeIds.clear();
         scrollOffsets.clear();
         virtualListWindows.clear();
+        activeRootDocument = null;
         rootIR = null;
         componentDefinitions = Map.of();
         stylesheet = null;
@@ -1471,32 +1704,103 @@ public final class KairoRuntime {
             return source.stylesheet();
         }
         CssStylesheet base = defaultNavigationStylesheet != null ? defaultNavigationStylesheet : CssStylesheet.empty();
-        if (doc.styleImports().isEmpty() || resourceManager == null) {
+        if (doc == null || doc.styleImports().isEmpty() || resourceManager == null) {
             return base;
         }
         List<CssStylesheet> toMerge = new ArrayList<>();
         toMerge.add(base);
-        String parentDir = parentDirectory(normalizeViewPath(viewPath));
+        String parentDir = parentDirectory(viewPath != null ? normalizeViewPath(viewPath) : "");
+        Set<String> visited = new HashSet<>();
         for (String styleImport : doc.styleImports()) {
-            String normalizedImport = normalizeViewPath(styleImport);
-            String canonicalImport = canonicalViewKey(normalizedImport);
-            CssStylesheet hot = hotReloadedStylesheets.get(canonicalImport);
-            if (hot != null) {
-                toMerge.add(hot);
-                continue;
-            }
-            String cssText = resolveResourceTextWithFallback(normalizedImport);
-            if (cssText == null && !parentDir.isEmpty()) {
-                cssText = resolveResourceTextWithFallback(parentDir + "/" + normalizedImport);
-            }
-            if (cssText != null) {
-                toMerge.add(cssParser.parse(cssText));
+            String candidateKey = resolveImportCandidateKey(styleImport, parentDir);
+            CssStylesheet imported = lookupStylesheetForImport(styleImport, parentDir);
+            if (imported != null) {
+                CssStylesheet expanded = resolveStylesheetWithImports(imported, candidateKey, visited);
+                if (expanded != null) {
+                    toMerge.add(expanded);
+                }
             }
         }
         if (toMerge.size() == 1) {
             return base;
         }
         return mergeStylesheets(toMerge);
+    }
+
+    private CssStylesheet resolveStylesheetWithImports(CssStylesheet rootSheet, String sheetPath, Set<String> visited) {
+        if (rootSheet == null) {
+            return CssStylesheet.empty();
+        }
+        if (rootSheet.imports().isEmpty()) {
+            return rootSheet;
+        }
+        List<CssStylesheet> ordered = new ArrayList<>();
+        String parentDir = parentDirectory(sheetPath != null ? normalizeViewPath(sheetPath) : "");
+        for (String imp : rootSheet.imports()) {
+            String candidateKey = resolveImportCandidateKey(imp, parentDir);
+            if (candidateKey.isEmpty() || !visited.add(candidateKey)) {
+                continue;
+            }
+            CssStylesheet imported = lookupStylesheetForImport(imp, parentDir);
+            if (imported != null) {
+                ordered.add(resolveStylesheetWithImports(imported, candidateKey, visited));
+            }
+        }
+        if (ordered.isEmpty()) {
+            return rootSheet;
+        }
+        ordered.add(rootSheet);
+        return mergeStylesheets(ordered);
+    }
+
+    private String resolveImportCandidateKey(String rawImport, String parentDir) {
+        if (rawImport == null || rawImport.trim().isEmpty()) {
+            return "";
+        }
+        String normalizedImport = normalizeViewPath(rawImport);
+        String canonicalImport = canonicalViewKey(normalizedImport);
+        if (hotReloadedStylesheets.containsKey(canonicalImport)) {
+            return canonicalImport;
+        }
+        if (resourceManager != null && resolveResourceTextWithFallback(canonicalImport) != null) {
+            return canonicalImport;
+        }
+        if (parentDir != null && !parentDir.isEmpty()) {
+            String relative = canonicalViewKey(normalizeViewPath(parentDir + "/" + normalizedImport));
+            if (hotReloadedStylesheets.containsKey(relative)) {
+                return relative;
+            }
+            if (resourceManager != null && resolveResourceTextWithFallback(relative) != null) {
+                return relative;
+            }
+        }
+        return canonicalImport;
+    }
+
+    private CssStylesheet lookupStylesheetForImport(String rawImport, String parentDir) {
+        String normalizedImport = normalizeViewPath(rawImport);
+        String canonicalImport = canonicalViewKey(normalizedImport);
+        CssStylesheet hot = hotReloadedStylesheets.get(canonicalImport);
+        if (hot != null) {
+            return hot;
+        }
+        String relCandidate = (parentDir != null && !parentDir.isEmpty())
+                ? canonicalViewKey(normalizeViewPath(parentDir + "/" + normalizedImport))
+                : null;
+        if (relCandidate != null) {
+            CssStylesheet hotRel = hotReloadedStylesheets.get(relCandidate);
+            if (hotRel != null) {
+                return hotRel;
+            }
+        }
+        if (resourceManager == null) {
+            return null;
+        }
+        String cssText = resolveResourceTextWithFallback(canonicalImport);
+        if (cssText == null && relCandidate != null) {
+            cssText = resolveResourceTextWithFallback(relCandidate);
+        }
+        return cssText != null ? cssParser.parse(cssText) : null;
     }
 
     private static CssStylesheet mergeStylesheets(List<CssStylesheet> sheets) {

@@ -36,6 +36,7 @@ public final class KairoCli {
                 case "doctor" -> handleDoctor(workDir, out);
                 case "inspect" -> handleInspect(args, workDir, out, err);
                 case "apk" -> handleApk(args, workDir, out, err);
+                case "android-dev" -> handleAndroidDev(args, workDir, out, err);
                 case "web" -> handleWeb(args, workDir, out, err);
                 case "build" -> new GradleRunner().execute(GradleRunner.Action.BUILD, workDir, out, err);
                 case "run" -> new GradleRunner().execute(GradleRunner.Action.RUN, workDir, out, err);
@@ -61,6 +62,35 @@ public final class KairoCli {
         boolean release = hasFlag(args, "--release");
         GradleRunner.Action action = release ? GradleRunner.Action.APK_RELEASE : GradleRunner.Action.APK;
         return new GradleRunner().execute(action, workDir, out, err);
+    }
+
+    private static int handleAndroidDev(String[] args, Path workDir, PrintStream out, PrintStream err) {
+        String portStr = resolveOptionValue(args, "--port");
+        int port = portStr != null ? Integer.parseInt(portStr) : dev.kairo.runtime.dev.DevBridgeProtocol.DEFAULT_PORT;
+        String pkg = resolveOptionValue(args, "--package");
+        if (pkg == null || pkg.isBlank()) {
+            pkg = AndroidDevBridgeCommand.resolveApplicationId(workDir);
+        }
+        String activity = resolveOptionValue(args, "--activity");
+        if (activity == null || activity.isBlank()) {
+            activity = "dev.kairo.platform.android.KairoMainActivity";
+        }
+        String adb = AndroidDevBridgeCommand.resolveAdbExecutable(resolveOptionValue(args, "--adb"));
+        boolean useAdb = !hasFlag(args, "--no-adb");
+        boolean launchActivity = !hasFlag(args, "--no-launch");
+        Path watchDir = dev.kairo.runtime.dev.KairoDevBridgeServer.resolveWatchRoot(workDir);
+
+        AndroidDevBridgeCommand.LaunchConfig config = new AndroidDevBridgeCommand.LaunchConfig(
+                workDir,
+                watchDir,
+                port,
+                pkg,
+                activity,
+                adb,
+                useAdb,
+                launchActivity
+        );
+        return new AndroidDevBridgeCommand().execute(config, out, err);
     }
 
     private static int handleCreate(String[] args, Path parentDir, PrintStream out, PrintStream err)
@@ -179,6 +209,7 @@ public final class KairoCli {
                   kairo doctor [--dir <pasta>]                            Verificar Java 17+, Gradle, SDK e ArchGuard
                   kairo inspect [pasta]                                   Validar XML, IR semântico e dialeto .kcss
                   kairo web [--dir <pasta>] [--port <porta>]              Arrancar servidor Kairo Web na JVM 17
+                  kairo android-dev [--dir <pasta>] [--port <porta>]      Hot reload XML/CSS em tempo real no Android (adb reverse)
                   kairo apk [--dir <pasta>] [--release]                   Empacotar APK Android headless (sem Android Studio)
                   kairo build [--dir <pasta>]                             Compilar APK via assembleDebug
                   kairo run [--dir <pasta>]                               Instalar no emulador/dispositivo

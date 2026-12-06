@@ -13,7 +13,10 @@ import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,18 +27,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Recursive NIO WatchService + polling scanner for hot-reloading Kairo XML and .kcss/.css files.
- * Feeds detected changes cleanly into an {@link XmlHotReloader} instance.
+ * Handles creates, modifies, deletes, renames, directory recreations, and partial IDE atomic saves.
  */
 public final class XmlDirectoryWatcher implements AutoCloseable {
+    private static final int PARTIAL_WRITE_MAX_RETRIES = 4;
+    private static final long PARTIAL_WRITE_STEP_MS = 15L;
+
     private final Path rootDir;
     private final XmlHotReloader reloader;
     private final long debounceMillis;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final Map<WatchKey, Path> watchKeys = new HashMap<>();
-    private final Map<String, Long> lastSeenModified = new HashMap<>();
+    private final Map<String, Long> lastSeenModified = new LinkedHashMap<>();
 
     private WatchService watchService;
     private Thread watchThread;
+    private volatile boolean needsTreeResync;
 
     public XmlDirectoryWatcher(Path rootDir, XmlHotReloader reloader) {
         this(rootDir, reloader, 60L);
@@ -60,8 +67,26 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
     }
 
     /**
-     * Scans all existing .xml/.kcss/.css files under rootDir without emitting reload events
-     * if they match baseline, or priming the reloader cache so subsequent edits diff cleanly.
+     * Captures a deterministic snapshot of all currently readable tracked XML/KCSS/CSS files.
+     */
+    public synchronized Map<String, String> snapshotTrackedFiles() throws IOException {
+        Map<String, String> snapshot = new LinkedHashMap<>();
+        if (!Files.isDirectory(rootDir)) {
+            return snapshot;
+        }
+        for (Path file : collectTrackedFiles()) {
+            String rel = normalizeRelativePath(file);
+            String text = readStableUtf8(file);
+            if (text != null) {
+                snapshot.put(rel, text);
+            }
+        }
+        return snapshot;
+    }
+
+    /**
+     * Scans all existing .xml/.kcss/.css files under rootDir and primes the reloader cache
+     * so subsequent edits, deletes, and renames diff cleanly.
      */
     public synchronized int primeBaseline() throws IOException {
         if (!Files.isDirectory(rootDir)) {
@@ -72,7 +97,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
             String rel = normalizeRelativePath(file);
             long mtime = Files.getLastModifiedTime(file).toMillis();
             lastSeenModified.put(rel, mtime);
-            String text = readUtf8Safe(file);
+            String text = readStableUtf8(file);
             if (text != null && !reloader.isCached(rel, text)) {
                 reloader.reloadResource(rel, text);
             }
@@ -81,30 +106,46 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
     }
 
     /**
-     * Performs a synchronous scan of rootDir and pushes any modified XML/CSS files to the reloader.
-     * Useful both in deterministic unit tests and as a fallback poller.
+     * Performs a synchronous scan of rootDir and pushes modified/created/deleted XML/CSS files
+     * to the reloader. Safe across root or subdirectory deletion and recreation.
      */
     public synchronized int scanOnce() throws IOException {
         if (!Files.isDirectory(rootDir)) {
-            return 0;
+            int deleted = clearAllTrackedAsDeleted();
+            return deleted;
         }
-        int updated = 0;
+        int changes = 0;
+        Set<String> presentKeys = new LinkedHashSet<>();
         for (Path file : collectTrackedFiles()) {
             String rel = normalizeRelativePath(file);
+            presentKeys.add(rel);
             long mtime = Files.getLastModifiedTime(file).toMillis();
             Long prev = lastSeenModified.get(rel);
-            String text = readUtf8Safe(file);
+            String text = readStableUtf8(file);
             if (text == null) {
                 continue;
             }
             if (prev == null || prev.longValue() != mtime || !reloader.isCached(rel, text)) {
                 lastSeenModified.put(rel, mtime);
                 if (reloader.reloadResource(rel, text)) {
-                    updated++;
+                    changes++;
                 }
             }
         }
-        return updated;
+
+        List<String> vanished = new ArrayList<>();
+        for (String tracked : lastSeenModified.keySet()) {
+            if (!presentKeys.contains(tracked)) {
+                vanished.add(tracked);
+            }
+        }
+        for (String removed : vanished) {
+            lastSeenModified.remove(removed);
+            if (reloader.deleteResource(removed)) {
+                changes++;
+            }
+        }
+        return changes;
     }
 
     public synchronized void start() throws IOException {
@@ -113,6 +154,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
         }
         this.watchService = FileSystems.getDefault().newWatchService();
         registerTree(rootDir);
+        this.needsTreeResync = false;
         running.set(true);
 
         watchThread = new Thread(this::watchLoop, "kairo-xml-hot-reload");
@@ -151,14 +193,16 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
         while (running.get() && watchService != null) {
             WatchKey key;
             try {
-                key = watchService.poll(250L, TimeUnit.MILLISECONDS);
+                key = watchService.poll(200L, TimeUnit.MILLISECONDS);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
                 break;
             } catch (RuntimeException closed) {
                 break;
             }
+
             if (key == null) {
+                handleIdleMaintenance();
                 continue;
             }
 
@@ -168,10 +212,14 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
                 continue;
             }
 
-            Set<Path> changedFiles = new LinkedHashSet<>();
+            Set<Path> candidateFiles = new LinkedHashSet<>();
+            Set<Path> deletedCandidates = new LinkedHashSet<>();
+            boolean resyncNeeded = false;
+
             for (WatchEvent<?> event : key.pollEvents()) {
                 WatchEvent.Kind<?> kind = event.kind();
                 if (kind == StandardWatchEventKinds.OVERFLOW) {
+                    resyncNeeded = true;
                     continue;
                 }
                 @SuppressWarnings("unchecked")
@@ -179,24 +227,38 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
                 if (name == null) {
                     continue;
                 }
-                Path resolved = dir.resolve(name).normalize();
+                Path resolved = dir.resolve(name).toAbsolutePath().normalize();
                 if (kind == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(resolved)) {
                     try {
                         registerTree(resolved);
+                        resyncNeeded = true;
                     } catch (IOException ignored) {
-                        // Best effort subdirectory registration
+                        resyncNeeded = true;
                     }
+                    continue;
                 }
-                if (isTrackedFile(resolved) && Files.isRegularFile(resolved)) {
-                    changedFiles.add(resolved);
+                if (kind == StandardWatchEventKinds.ENTRY_DELETE) {
+                    if (isTrackedFile(resolved)) {
+                        deletedCandidates.add(resolved);
+                    } else {
+                        // A watched subdirectory may have been deleted or renamed away.
+                        resyncNeeded = true;
+                    }
+                } else if (isTrackedFile(resolved)) {
+                    candidateFiles.add(resolved);
                 }
             }
 
             if (!key.reset()) {
                 watchKeys.remove(key);
+                resyncNeeded = true;
             }
 
-            if (!changedFiles.isEmpty()) {
+            if (resyncNeeded) {
+                needsTreeResync = true;
+            }
+
+            if (!candidateFiles.isEmpty() || !deletedCandidates.isEmpty()) {
                 if (debounceMillis > 0L) {
                     try {
                         Thread.sleep(debounceMillis);
@@ -205,10 +267,80 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
                         break;
                     }
                 }
-                for (Path changed : changedFiles) {
+
+                // Process deletes first unless an atomic save recreated the file during debounce.
+                for (Path deleted : deletedCandidates) {
+                    if (Files.isRegularFile(deleted)) {
+                        candidateFiles.add(deleted);
+                    } else {
+                        processDeletedFile(deleted);
+                    }
+                }
+                for (Path changed : candidateFiles) {
                     processChangedFile(changed);
                 }
             }
+
+            if (needsTreeResync) {
+                handleIdleMaintenance();
+            }
+        }
+    }
+
+    private synchronized void handleIdleMaintenance() {
+        if (!running.get() || watchService == null) {
+            return;
+        }
+        if (!Files.isDirectory(rootDir)) {
+            watchKeys.clear();
+            clearAllTrackedAsDeleted();
+            needsTreeResync = true;
+            return;
+        }
+        if (needsTreeResync || watchKeys.isEmpty()) {
+            try {
+                pruneDeadWatchKeys();
+                registerTree(rootDir);
+                scanOnce();
+                needsTreeResync = false;
+            } catch (IOException ignored) {
+                needsTreeResync = true;
+            }
+        }
+    }
+
+    private void pruneDeadWatchKeys() {
+        Iterator<Map.Entry<WatchKey, Path>> it = watchKeys.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<WatchKey, Path> entry = it.next();
+            if (!entry.getKey().isValid() || !Files.isDirectory(entry.getValue())) {
+                it.remove();
+            }
+        }
+    }
+
+    private synchronized int clearAllTrackedAsDeleted() {
+        if (lastSeenModified.isEmpty()) {
+            return 0;
+        }
+        int deleted = 0;
+        List<String> keys = new ArrayList<>(lastSeenModified.keySet());
+        lastSeenModified.clear();
+        for (String rel : keys) {
+            if (reloader.deleteResource(rel)) {
+                deleted++;
+            }
+        }
+        return deleted;
+    }
+
+    private synchronized void processDeletedFile(Path file) {
+        if (file == null || Files.isRegularFile(file)) {
+            return;
+        }
+        String rel = normalizeRelativePath(file);
+        if (lastSeenModified.remove(rel) != null || reloader.lastValidDocument(rel) != null) {
+            reloader.deleteResource(rel);
         }
     }
 
@@ -217,7 +349,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
             return;
         }
         try {
-            String text = readUtf8WithRetry(file);
+            String text = readStableUtf8(file);
             if (text == null) {
                 return;
             }
@@ -226,7 +358,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
             lastSeenModified.put(rel, mtime);
             reloader.reloadResource(rel, text);
         } catch (IOException ignored) {
-            // Transient lock/save races will trigger again on next FS event
+            // Transient lock/save races will trigger again on next FS event or resync
         }
     }
 
@@ -237,16 +369,27 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
         Files.walkFileTree(start, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                String dirName = dir.getFileName() != null ? dir.getFileName().toString() : "";
+                Path normalizedDir = dir.toAbsolutePath().normalize();
+                String dirName = normalizedDir.getFileName() != null ? normalizedDir.getFileName().toString() : "";
                 if ("build".equals(dirName) || ".git".equals(dirName) || ".gradle".equals(dirName)) {
                     return FileVisitResult.SKIP_SUBTREE;
                 }
-                WatchKey wk = dir.register(
-                        watchService,
-                        StandardWatchEventKinds.ENTRY_CREATE,
-                        StandardWatchEventKinds.ENTRY_MODIFY
-                );
-                watchKeys.put(wk, dir);
+                boolean alreadyWatched = false;
+                for (Map.Entry<WatchKey, Path> entry : watchKeys.entrySet()) {
+                    if (entry.getKey().isValid() && entry.getValue().equals(normalizedDir)) {
+                        alreadyWatched = true;
+                        break;
+                    }
+                }
+                if (!alreadyWatched) {
+                    WatchKey wk = normalizedDir.register(
+                            watchService,
+                            StandardWatchEventKinds.ENTRY_CREATE,
+                            StandardWatchEventKinds.ENTRY_MODIFY,
+                            StandardWatchEventKinds.ENTRY_DELETE
+                    );
+                    watchKeys.put(wk, normalizedDir);
+                }
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -291,27 +434,49 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
         return XmlHotReloader.classifyResource(name) != XmlHotReloader.ResourceKind.UNKNOWN;
     }
 
-    private static String readUtf8WithRetry(Path file) throws IOException {
-        byte[] bytes = Files.readAllBytes(file);
-        if (bytes.length == 0) {
-            try {
-                Thread.sleep(20L);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            if (!Files.isRegularFile(file)) {
-                return null;
-            }
-            bytes = Files.readAllBytes(file);
-        }
-        return new String(bytes, StandardCharsets.UTF_8);
-    }
-
-    private static String readUtf8Safe(Path file) throws IOException {
+    /**
+     * Reads UTF-8 contents while tolerating transient empty or in-flight writes from IDEs/editors.
+     */
+    private static String readStableUtf8(Path file) throws IOException {
         if (!Files.isRegularFile(file)) {
             return null;
         }
-        byte[] bytes = Files.readAllBytes(file);
-        return new String(bytes, StandardCharsets.UTF_8);
+        byte[] previous = Files.readAllBytes(file);
+        for (int attempt = 0; attempt < PARTIAL_WRITE_MAX_RETRIES; attempt++) {
+            if (previous.length > 0 && attempt == 0) {
+                // Quick stability check only if non-empty: verify no immediate concurrent truncation/append
+                sleepQuietly(PARTIAL_WRITE_STEP_MS);
+                if (!Files.isRegularFile(file)) {
+                    return null;
+                }
+                byte[] check = Files.readAllBytes(file);
+                if (Arrays.equals(previous, check)) {
+                    return new String(check, StandardCharsets.UTF_8);
+                }
+                previous = check;
+                continue;
+            }
+            sleepQuietly(PARTIAL_WRITE_STEP_MS);
+            if (!Files.isRegularFile(file)) {
+                return null;
+            }
+            byte[] next = Files.readAllBytes(file);
+            if (next.length > 0 && Arrays.equals(previous, next)) {
+                return new String(next, StandardCharsets.UTF_8);
+            }
+            previous = next;
+        }
+        if (previous.length == 0 || !Files.isRegularFile(file)) {
+            return null;
+        }
+        return new String(previous, StandardCharsets.UTF_8);
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

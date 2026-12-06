@@ -34,6 +34,13 @@ public final class XmlHotReloader {
             long timestampMillis
     ) {}
 
+    public record DeleteEvent(
+            String fileName,
+            ResourceKind kind,
+            long version,
+            long timestampMillis
+    ) {}
+
     public record ReloadFailure(
             String fileName,
             ResourceKind kind,
@@ -59,6 +66,7 @@ public final class XmlHotReloader {
 
     private final CopyOnWriteArrayList<Consumer<IRDocument>> docListeners = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<Consumer<ReloadEvent>> eventListeners = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<Consumer<DeleteEvent>> deleteListeners = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<BiConsumer<String, String>> stylesheetListeners = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<Consumer<ReloadFailure>> errorListeners = new CopyOnWriteArrayList<>();
 
@@ -95,6 +103,16 @@ public final class XmlHotReloader {
         eventListeners.remove(listener);
     }
 
+    public void addDeleteListener(Consumer<DeleteEvent> listener) {
+        if (listener != null) {
+            deleteListeners.add(listener);
+        }
+    }
+
+    public void removeDeleteListener(Consumer<DeleteEvent> listener) {
+        deleteListeners.remove(listener);
+    }
+
     public void setStylesheetListener(BiConsumer<String, String> listener) {
         stylesheetListeners.clear();
         if (listener != null) {
@@ -119,6 +137,10 @@ public final class XmlHotReloader {
         if (listener != null) {
             errorListeners.add(listener);
         }
+    }
+
+    public void removeErrorListener(Consumer<ReloadFailure> listener) {
+        errorListeners.remove(listener);
     }
 
     public IRDocument reload(String fileName, String newXmlSource) {
@@ -215,6 +237,58 @@ public final class XmlHotReloader {
             return reloadStylesheet(fileName, source);
         }
         return false;
+    }
+
+    public boolean deleteResource(String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            return false;
+        }
+        ResourceKind kind = classifyResource(fileName);
+        if (kind == ResourceKind.UNKNOWN) {
+            return false;
+        }
+        synchronized (lock) {
+            lastSeenSources.remove(fileName);
+            lastValidDocuments.remove(fileName);
+            lastDiagnostics.remove(fileName);
+        }
+        long now = System.currentTimeMillis();
+        long version = versionCounter.incrementAndGet();
+        lastReloadTimestampMillis = now;
+        DeleteEvent event = new DeleteEvent(fileName, kind, version, now);
+        for (Consumer<DeleteEvent> listener : deleteListeners) {
+            try {
+                listener.accept(event);
+            } catch (RuntimeException ignored) {
+                // Keep watcher resilient
+            }
+        }
+        return true;
+    }
+
+    public void reportExternalFailure(
+            String fileName,
+            ResourceKind kind,
+            Diagnostic.Bag diagnostics,
+            String message) {
+        if (fileName == null) {
+            return;
+        }
+        Diagnostic.Bag effectiveDiag = diagnostics != null ? diagnostics : new Diagnostic.Bag();
+        String effectiveMsg = (message != null && !message.trim().isEmpty())
+                ? message
+                : firstErrorMessage(effectiveDiag);
+        synchronized (lock) {
+            lastDiagnostics.put(fileName, effectiveDiag);
+        }
+        errorsRejected.incrementAndGet();
+        notifyError(new ReloadFailure(
+                fileName,
+                kind != null ? kind : classifyResource(fileName),
+                effectiveDiag,
+                effectiveMsg,
+                System.currentTimeMillis()
+        ));
     }
 
     public static ResourceKind classifyResource(String fileName) {

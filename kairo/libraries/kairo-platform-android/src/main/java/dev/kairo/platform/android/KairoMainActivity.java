@@ -1,9 +1,11 @@
 package dev.kairo.platform.android;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
@@ -32,12 +34,16 @@ import java.util.Optional;
 /**
  * Standardized Android Activity host for declarative Kairo applications.
  * Loads routes, XML views/fragments, CSS stylesheets, and assets directly from
- * {@code assets/kairo/} without requiring per-app Android Activity boilerplate.
+ * {@code assets/kairo/} without requiring per-app Android Activity boilerplate,
+ * and enables debug-only live hot reload over adb reverse when launched by Kairo CLI.
  */
 public class KairoMainActivity extends Activity {
+    private record ResolvedTextAsset(String path, String content) {}
+
     private AndroidPlatformHost platformHost;
     private AndroidPlatformHost.MountedHost mountedHost;
     private FrameLayout insetHost;
+    private AndroidDevErrorOverlay devErrorOverlay;
     private int lastViewportW = -1;
     private int lastViewportH = -1;
 
@@ -88,8 +94,13 @@ public class KairoMainActivity extends Activity {
                 throw new IllegalStateException("Missing declarative routes manifest in assets (expected kairo/routes.xml)");
             }
 
-            String css = resolveFirstAvailableText(resources, stylesheetAssetCandidates());
-            CssStylesheet stylesheet = css != null ? new KairoCssParser().parse(css) : CssStylesheet.empty();
+            ResolvedTextAsset cssAsset = resolveFirstAvailableAsset(resources, stylesheetAssetCandidates());
+            CssStylesheet stylesheet = cssAsset != null
+                    ? new KairoCssParser().parse(cssAsset.content())
+                    : CssStylesheet.empty();
+            if (cssAsset != null) {
+                runtime.setBaseStylesheetPath(cssAsset.path());
+            }
 
             DisplayMetrics metrics = getResources().getDisplayMetrics();
             int width = metrics != null && metrics.widthPixels > 0 ? metrics.widthPixels : 1080;
@@ -109,9 +120,29 @@ public class KairoMainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
             ));
+
+            if (AndroidPlatformHost.isDebugBuild(this)) {
+                devErrorOverlay = new AndroidDevErrorOverlay(this);
+                insetHost.addView(devErrorOverlay, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP
+                ));
+                mountedHost.attachDevBridge(getIntent(), devErrorOverlay);
+            }
+
             setContentView(insetHost);
         } catch (Throwable ex) {
             showStartupErrorScreen(ex);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (mountedHost != null && AndroidPlatformHost.isDebugBuild(this)) {
+            mountedHost.attachDevBridge(intent, devErrorOverlay);
         }
     }
 
@@ -124,7 +155,11 @@ public class KairoMainActivity extends Activity {
     }
 
     protected String[] stylesheetAssetCandidates() {
-        return new String[] { "kairo/app.css", "app.css", "kairo/login.css", "login.css" };
+        return new String[] {
+                "kairo/app.kcss", "app.kcss",
+                "kairo/app.css", "app.css",
+                "kairo/login.css", "login.css"
+        };
     }
 
     protected final KairoRuntime kairoRuntime() {
@@ -147,6 +182,7 @@ public class KairoMainActivity extends Activity {
             mountedHost.destroy();
             mountedHost = null;
         }
+        devErrorOverlay = null;
         super.onDestroy();
     }
 
@@ -167,17 +203,22 @@ public class KairoMainActivity extends Activity {
     }
 
     private static String resolveFirstAvailableText(ResourceManager resources, String[] candidates) {
+        ResolvedTextAsset asset = resolveFirstAvailableAsset(resources, candidates);
+        return asset != null ? asset.content() : null;
+    }
+
+    private static ResolvedTextAsset resolveFirstAvailableAsset(ResourceManager resources, String[] candidates) {
         if (resources == null || candidates == null) {
             return null;
         }
         for (int i = 0; i < candidates.length; i++) {
             String path = candidates[i];
-            if (path == null || path.isBlank()) {
+            if (path == null || path.trim().isEmpty()) {
                 continue;
             }
             Optional<String> found = resources.resolveText(path);
             if (found.isPresent()) {
-                return found.get();
+                return new ResolvedTextAsset(path, found.get());
             }
         }
         return null;
