@@ -82,33 +82,33 @@ final class RouterTest {
                 "/main",
                 "main.xml",
                 null,
-                null,
-                "dashboard",
                 true,
                 Transition.fade(),
-                java.util.List.of()
+                "dashboard",
+                null,
+                null
         ));
         router.registerRoute(new Router.RouteDefinition(
                 "dashboard",
                 "/dashboard",
                 "fragments/dashboard.xml",
-                "main.xml",
-                "content",
                 null,
                 true,
                 Transition.fade(),
-                java.util.List.of()
+                "main.xml",
+                "content",
+                null
         ));
         router.registerRoute(new Router.RouteDefinition(
                 "tasks",
                 "/tasks",
                 "fragments/tasks.xml",
-                "main.xml",
-                "content",
                 null,
                 true,
-                Transition.slide(),
-                java.util.List.of()
+                Transition.slideLeft(),
+                "main.xml",
+                "content",
+                null
         ));
 
         assertThat(router.navigate("main")).isTrue();

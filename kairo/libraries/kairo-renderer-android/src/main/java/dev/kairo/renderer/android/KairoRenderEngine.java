@@ -91,47 +91,54 @@ public final class KairoRenderEngine {
         return nativeEngine.isActive();
     }
 
-    private final LayoutEngine.LeafMeasurer cachedLeafMeasurer = (node, constraints) -> {
-        long startNs = System.nanoTime();
-        try {
-            View view = viewFactory.createMeasureView(node.componentType());
-            if (node.props() != null) {
-                for (Map.Entry<String, String> entry : node.props().entrySet()) {
-                    viewFactory.applyProperty(MEASURE_SCRATCH_ID, view, node.componentType(), entry.getKey(), entry.getValue());
+    private final LayoutEngine.LeafMeasurer cachedLeafMeasurer;
+
+    public KairoRenderEngine(Context context, ResourceManager resourceManager) {
+        Objects.requireNonNull(context, "androidContext cannot be null");
+        this.rootContainer = new KairoLayoutHostGroup(context);
+        this.viewFactory = new KairoViewFactory(context, imeBridge, resourceManager);
+        this.cachedLeafMeasurer = (node, constraints) -> {
+            long startNs = System.nanoTime();
+            try {
+                View view = viewFactory.createMeasureView(node.componentType());
+                if (node.props() != null) {
+                    for (Map.Entry<String, String> entry : node.props().entrySet()) {
+                        viewFactory.applyProperty(MEASURE_SCRATCH_ID, view, node.componentType(), entry.getKey(), entry.getValue());
+                    }
                 }
-            }
-            KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
-                    node.componentType(),
-                    node.style(),
-                    LayoutBounds.ZERO,
-                    Set.of(),
-                    node.props()
-            );
-            KairoStyleApplier.apply(view, node.style(), encoded);
-            viewFactory.applyNodeVisualStyle(MEASURE_SCRATCH_ID, view, encoded);
-            viewFactory.cleanupNode(MEASURE_SCRATCH_ID);
+                KairoSceneEncoder.EncodedVisualNode encoded = KairoSceneEncoder.encode(
+                        node.componentType(),
+                        node.style(),
+                        LayoutBounds.ZERO,
+                        Set.of(),
+                        node.props()
+                );
+                KairoStyleApplier.apply(view, node.style(), encoded);
+                viewFactory.applyNodeVisualStyle(MEASURE_SCRATCH_ID, view, encoded);
+                viewFactory.cleanupNode(MEASURE_SCRATCH_ID);
 
-            int wSpec = Double.isFinite(constraints.maxWidth())
-                    ? View.MeasureSpec.makeMeasureSpec(Math.max(0, (int) constraints.maxWidth()), View.MeasureSpec.AT_MOST)
-                    : View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-            int hSpec = Double.isFinite(constraints.maxHeight())
-                    ? View.MeasureSpec.makeMeasureSpec(Math.max(0, (int) constraints.maxHeight()), View.MeasureSpec.AT_MOST)
-                    : View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-            view.measure(wSpec, hSpec);
+                int wSpec = Double.isFinite(constraints.maxWidth())
+                        ? View.MeasureSpec.makeMeasureSpec(Math.max(0, (int) constraints.maxWidth()), View.MeasureSpec.AT_MOST)
+                        : View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+                int hSpec = Double.isFinite(constraints.maxHeight())
+                        ? View.MeasureSpec.makeMeasureSpec(Math.max(0, (int) constraints.maxHeight()), View.MeasureSpec.AT_MOST)
+                        : View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+                view.measure(wSpec, hSpec);
 
-            double measuredW = view.getMeasuredWidth();
-            double measuredH = view.getMeasuredHeight();
-            if ("Divider".equals(node.componentType()) && measuredH <= 0) {
-                measuredH = 1.0;
-            } else if ("Progress".equals(node.componentType()) && measuredH <= 0) {
-                measuredH = 16.0;
+                double measuredW = view.getMeasuredWidth();
+                double measuredH = view.getMeasuredHeight();
+                if ("Divider".equals(node.componentType()) && measuredH <= 0) {
+                    measuredH = 1.0;
+                } else if ("Progress".equals(node.componentType()) && measuredH <= 0) {
+                    measuredH = 16.0;
+                }
+                return new LayoutEngine.MeasuredSize(measuredW, measuredH);
+            } finally {
+                totalLeafMeasureCalls++;
+                lastLeafMeasureMicros = Math.max(0L, (System.nanoTime() - startNs) / 1_000L);
             }
-            return new LayoutEngine.MeasuredSize(measuredW, measuredH);
-        } finally {
-            totalLeafMeasureCalls++;
-            lastLeafMeasureMicros = Math.max(0L, (System.nanoTime() - startNs) / 1_000L);
-        }
-    };
+        };
+    }
 
     public LayoutEngine.LeafMeasurer leafMeasurer() {
         return cachedLeafMeasurer;
