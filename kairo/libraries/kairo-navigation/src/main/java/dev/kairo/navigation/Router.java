@@ -165,6 +165,7 @@ public final class Router {
     public final Derived<Boolean> canGoBack = Derived.derive(
             () -> current.get() != null && (Boolean.TRUE.equals(currentInHistory.get()) ? stackDepth.get() > 1 : stackDepth.get() >= 1)
     );
+    private BackStackEntry activeEntry;
     private String initialRouteTarget;
     private String lastBlockedReason;
 
@@ -385,6 +386,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -401,6 +403,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -417,6 +420,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -434,7 +438,7 @@ public final class Router {
         if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
-            BackStackEntry previous = current.peek();
+            BackStackEntry previous = activeEntry;
             if (!stack.isEmpty() && (previous == null || previous.history())) {
                 BackStackEntry popped = stack.pop();
                 entrySavedState.remove(popped);
@@ -442,6 +446,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -455,7 +460,7 @@ public final class Router {
         if (!resolved.isPresent()) return false;
         BackStackEntry entry = resolved.get();
         State.transaction(() -> {
-            BackStackEntry previous = current.peek();
+            BackStackEntry previous = activeEntry;
             if (!stack.isEmpty() && (previous == null || previous.history())) {
                 BackStackEntry popped = stack.pop();
                 entrySavedState.remove(popped);
@@ -463,6 +468,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -477,7 +483,7 @@ public final class Router {
      */
     public void clearHistoryKeepingCurrent() {
         State.transaction(() -> {
-            BackStackEntry active = current.peek();
+            BackStackEntry active = activeEntry;
             Map<String, Object> activeSaved = active != null ? entrySavedState.get(active) : null;
             stack.clear();
             entrySavedState.clear();
@@ -508,6 +514,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -526,6 +533,7 @@ public final class Router {
             if (entry.history()) {
                 stack.push(entry);
             }
+            activeEntry = entry;
             currentInHistory.set(entry.history());
             stackDepth.set(stack.size());
             current.set(entry);
@@ -535,7 +543,7 @@ public final class Router {
     }
 
     public boolean back() {
-        BackStackEntry leaving = current.peek();
+        BackStackEntry leaving = activeEntry;
         if (leaving == null) {
             return false;
         }
@@ -557,6 +565,7 @@ public final class Router {
             }
             BackStackEntry target = stack.peek();
             targetHolder[0] = target;
+            activeEntry = target;
             currentInHistory.set(target != null && target.history());
             stackDepth.set(stack.size());
             current.set(target);
@@ -568,7 +577,7 @@ public final class Router {
 
     public boolean popToRoot() {
         if (stack.isEmpty()) return false;
-        BackStackEntry active = current.peek();
+        BackStackEntry active = activeEntry;
         boolean activeInHistory = active != null && active.history();
         if (activeInHistory && stack.size() <= 1) {
             return false;
@@ -581,6 +590,7 @@ public final class Router {
             }
             BackStackEntry root = stack.peek();
             rootHolder[0] = root;
+            activeEntry = root;
             currentInHistory.set(root != null && root.history());
             stackDepth.set(stack.size());
             current.set(root);
@@ -591,13 +601,13 @@ public final class Router {
     }
 
     public void saveCurrentEntryState(String key, Object value) {
-        BackStackEntry cur = current.peek();
+        BackStackEntry cur = activeEntry;
         if (cur == null || key == null) return;
         entrySavedState.computeIfAbsent(cur, ignored -> new LinkedHashMap<>()).put(key, value);
     }
 
     public Object readCurrentEntryState(String key) {
-        BackStackEntry cur = current.peek();
+        BackStackEntry cur = activeEntry;
         if (cur == null || key == null) return null;
         Map<String, Object> state = entrySavedState.get(cur);
         return state != null ? state.get(key) : null;
@@ -607,6 +617,7 @@ public final class Router {
         State.transaction(() -> {
             stack.clear();
             entrySavedState.clear();
+            activeEntry = null;
             currentInHistory.set(false);
             stackDepth.set(0);
             current.set(null);

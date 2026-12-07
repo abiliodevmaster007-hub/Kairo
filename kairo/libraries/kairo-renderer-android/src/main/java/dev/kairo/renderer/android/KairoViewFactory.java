@@ -103,6 +103,7 @@ public final class KairoViewFactory {
                 ref.id = id;
                 ref.eventSink = eventSink;
                 recycled.setTag(ref);
+                ensureLayoutParams(recycled);
                 resetRecycledView(recycled, componentType);
                 return recycled;
             }
@@ -243,6 +244,7 @@ public final class KairoViewFactory {
             default -> new FrameLayout(context);
         };
         view.setTag(ref);
+        ensureLayoutParams(view);
         return view;
     }
 
@@ -272,6 +274,7 @@ public final class KairoViewFactory {
     }
 
     private void resetRecycledView(View view, String componentType) {
+        ensureLayoutParams(view);
         view.setVisibility(View.VISIBLE);
         view.setEnabled(true);
         view.setContentDescription(null);
@@ -440,11 +443,13 @@ public final class KairoViewFactory {
             case "Progress" -> new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
             default -> new View(context);
         };
+        ensureLayoutParams(created);
         measureViewCache.put(type, created);
         return created;
     }
 
     private void resetMeasureView(View view, String componentType) {
+        ensureLayoutParams(view);
         view.setVisibility(View.VISIBLE);
         view.setEnabled(true);
         view.setContentDescription(null);
@@ -524,8 +529,18 @@ public final class KairoViewFactory {
         }
     }
 
+    private static void ensureLayoutParams(View view) {
+        if (view != null && view.getLayoutParams() == null) {
+            view.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        }
+    }
+
     public void applyProperty(KairoId id, View view, String componentType, String property, String value) {
         if (view == null || property == null) return;
+        ensureLayoutParams(view);
         String safeVal = value == null ? "" : value;
 
         KairoAccessibilityBridge.applyProperty(view, property, value);

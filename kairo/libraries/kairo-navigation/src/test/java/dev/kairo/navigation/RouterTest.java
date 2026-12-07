@@ -84,9 +84,9 @@ final class RouterTest {
                 null,
                 true,
                 Transition.fade(),
-                "dashboard",
                 null,
-                null
+                null,
+                "dashboard"
         ));
         router.registerRoute(new Router.RouteDefinition(
                 "dashboard",

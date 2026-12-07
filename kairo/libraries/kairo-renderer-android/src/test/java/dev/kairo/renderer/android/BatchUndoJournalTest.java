@@ -165,12 +165,12 @@ final class BatchUndoJournalTest {
 
         assertThat(records).containsOnlyKeys(rootId, existingId, removedId);
         assertThat(root.childIds).containsExactly(existingId, removedId);
-        assertThat(existing.props).containsExactlyEntriesOf(Map.of("text", "before", "stale", "drop"));
+        assertThat(existing.props).isEqualTo(Map.of("text", "before", "stale", "drop"));
         assertThat(existing.style).isEqualTo(origStyle);
         assertThat(existing.bounds).isEqualTo(new LayoutBounds(10, 20, 100, 40));
         assertThat(existing.visualStates).containsExactly(VisualState.FOCUSED);
         assertThat(removed.parentId).isEqualTo(rootId);
-        assertThat(removed.props).containsExactlyEntriesOf(Map.of("label", "initial-label"));
+        assertThat(removed.props).isEqualTo(Map.of("label", "initial-label"));
     }
 
     @Test

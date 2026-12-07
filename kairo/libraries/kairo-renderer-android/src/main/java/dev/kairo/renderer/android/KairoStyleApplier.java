@@ -101,6 +101,12 @@ public final class KairoStyleApplier {
         }
 
         if (view instanceof TextView tv) {
+            if (tv.getLayoutParams() == null) {
+                tv.setLayoutParams(new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+            }
             if (encoded.fontSizePx() > 0.0f) {
                 tv.setTextSize(encoded.fontSizePx());
             }
