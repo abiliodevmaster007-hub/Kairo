@@ -69,11 +69,7 @@ public final class KairoRenderEngine {
     private long totalLeafMeasureCalls;
     private long lastLeafMeasureMicros;
 
-    public KairoRenderEngine(Context context, ResourceManager resourceManager) {
-        Objects.requireNonNull(context, "androidContext cannot be null");
-        this.rootContainer = new KairoLayoutHostGroup(context);
-        this.viewFactory = new KairoViewFactory(context, imeBridge, resourceManager);
-    }
+
 
     public KairoLayoutHostGroup rootContainerView() {
         return rootContainer;
