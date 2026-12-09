@@ -112,10 +112,27 @@ final class KairoArchitectureTest {
     }
 
     @Test
-    void rendererApiMustNeverExposeAndroidTypes() {
+    void componentsAndNeutralModulesMustNotDependOnWindowsRendererOrPlatform() {
+        noClasses()
+                .that().resideInAnyPackage(NEUTRAL_PACKAGES)
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "dev.kairo.renderer.windows..",
+                        "dev.kairo.platform.windows.."
+                )
+                .because("Neutral modules and components must stay decoupled from Win32/Direct2D host packages")
+                .check(ALL_CLASSES);
+    }
+
+    @Test
+    void rendererApiMustNeverExposeAndroidOrWindowsTypes() {
         noClasses()
                 .that().resideInAPackage("dev.kairo.renderer.api..")
-                .should().dependOnClassesThat().resideInAnyPackage("android..", "androidx..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "android..",
+                        "androidx..",
+                        "dev.kairo.renderer.windows..",
+                        "dev.kairo.platform.windows.."
+                )
                 .because("RenderHandle and Renderer contracts must protect v2 portability")
                 .check(ALL_CLASSES);
     }

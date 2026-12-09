@@ -38,6 +38,9 @@ public final class KairoCli {
                 case "inspect" -> handleInspect(args, workDir, out, err);
                 case "apk" -> handleApk(args, workDir, out, err);
                 case "android-dev" -> handleAndroidDev(args, workDir, out, err);
+                case "windows" -> handleWindows(args, workDir, false, out, err);
+                case "windows-dev" -> handleWindows(args, workDir, true, out, err);
+                case "msix" -> handleMsix(args, workDir, out, err);
                 case "web" -> handleWeb(args, workDir, out, err);
                 case "build" -> new GradleRunner().execute(GradleRunner.Action.BUILD, workDir, out, err);
                 case "run" -> new GradleRunner().execute(GradleRunner.Action.RUN, workDir, out, err);
@@ -92,6 +95,62 @@ public final class KairoCli {
                 launchActivity
         );
         return new AndroidDevBridgeCommand().execute(config, out, err);
+    }
+
+    private static int handleWindows(
+            String[] args,
+            Path workDir,
+            boolean defaultWatch,
+            PrintStream out,
+            PrintStream err) {
+        String title = resolveOptionValue(args, "--title");
+        if (title == null || title.isBlank()) {
+            title = "Kairo Windows";
+        }
+        String widthStr = resolveOptionValue(args, "--width");
+        int width = widthStr != null ? Integer.parseInt(widthStr) : 1080;
+        String heightStr = resolveOptionValue(args, "--height");
+        int height = heightStr != null ? Integer.parseInt(heightStr) : 720;
+        boolean watch = hasFlag(args, "--watch") || (defaultWatch && !hasFlag(args, "--no-watch"));
+        boolean headless = hasFlag(args, "--headless");
+        boolean dryRun = hasFlag(args, "--dry-run");
+        String nativeLibStr = resolveOptionValue(args, "--native-lib");
+        Path nativeLib = nativeLibStr != null ? Path.of(nativeLibStr).toAbsolutePath().normalize() : null;
+
+        WindowsRunnerCommand.LaunchConfig config = new WindowsRunnerCommand.LaunchConfig(
+                workDir,
+                title,
+                width,
+                height,
+                watch,
+                headless,
+                dryRun,
+                nativeLib
+        );
+        return new WindowsRunnerCommand().execute(config, out, err);
+    }
+
+    private static int handleMsix(String[] args, Path workDir, PrintStream out, PrintStream err) {
+        String arch = resolveOptionValue(args, "--arch");
+        String identity = resolveOptionValue(args, "--identity");
+        String publisher = resolveOptionValue(args, "--publisher");
+        String publisherDisplay = resolveOptionValue(args, "--publisher-display");
+        String displayName = resolveOptionValue(args, "--display-name");
+        String version = resolveOptionValue(args, "--version");
+        String certStr = resolveOptionValue(args, "--cert");
+        MsixPackagerCommand.MsixConfig config = new MsixPackagerCommand.MsixConfig(
+                workDir,
+                arch != null ? arch : "x64",
+                identity != null ? identity : "dev.kairo.DesktopApp",
+                publisher != null ? publisher : "CN=Kairo",
+                publisherDisplay != null ? publisherDisplay : "Kairo",
+                displayName != null ? displayName : "Kairo Desktop",
+                version != null ? version : "0.1.0.0",
+                certStr != null ? Path.of(certStr).toAbsolutePath().normalize() : null,
+                hasFlag(args, "--dry-run"),
+                hasFlag(args, "--skip-native")
+        );
+        return new MsixPackagerCommand().execute(config, out, err);
     }
 
     private static int handleCreate(String[] args, Path parentDir, PrintStream out, PrintStream err)
@@ -204,12 +263,15 @@ public final class KairoCli {
 
     private static void printHelp(PrintStream out) {
         out.println("""
-                Kairo CLI v0.1 (Declarative Java UI for Android & Web)
+                Kairo CLI v0.1 (Declarative Java UI for Android, Windows & Web)
                 Comandos:
                   kairo create <nome> [--dir <pasta>] [--package <pkg>]   Criar projeto Kairo v1 completo
-                  kairo doctor [--dir <pasta>]                            Verificar Java 17+, Gradle, SDK e ArchGuard
+                  kairo doctor [--dir <pasta>]                            Verificar Java 17+, Gradle, SDKs e ArchGuard
                   kairo inspect [pasta]                                   Validar XML, IR semântico e dialeto .kcss
                   kairo web [--dir <pasta>] [--port <porta>]              Arrancar servidor Kairo Web na JVM 17
+                  kairo windows [--dir <pasta>] [--title <t>]             Executar app Kairo nativo Windows (Win32/Direct2D)
+                  kairo windows-dev [--dir <pasta>]                       Executar Windows com hot reload XML/CSS em tempo real
+                  kairo msix [--dir <pasta>] [--arch x64|arm64] [--dry-run] Empacotar MSIX para Windows / Microsoft Store
                   kairo android-dev [--dir <pasta>] [--port <porta>]      Hot reload XML/CSS em tempo real no Android (adb reverse)
                   kairo apk [--dir <pasta>] [--release]                   Empacotar APK Android headless (sem Android Studio)
                   kairo build [--dir <pasta>]                             Compilar APK via assembleDebug

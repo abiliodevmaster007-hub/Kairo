@@ -62,6 +62,25 @@ public final class DoctorChecker {
             ));
         }
 
+        boolean hasJlink = Files.isRegularFile(Path.of(
+                System.getProperty("java.home", ""), "bin",
+                isWindowsHost() ? "jlink.exe" : "jlink"));
+        if (isWindowsHost()) {
+            boolean hasCmake = isCommandOnPath("cmake.exe") || isCommandOnPath("cmake");
+            boolean hasMakeAppx = isCommandOnPath("MakeAppx.exe") || isMakeAppxInSdk();
+            checks.add(new CheckResult(
+                    "Windows D2D/MSIX Toolchain",
+                    hasCmake && hasJlink && hasMakeAppx,
+                    "cmake=" + hasCmake + ", jlink=" + hasJlink + ", MakeAppx=" + hasMakeAppx
+            ));
+        } else {
+            checks.add(new CheckResult(
+                    "Windows D2D/MSIX Toolchain",
+                    true,
+                    "jlink=" + hasJlink + " (native Win32/Direct2D C++ & MakeAppx run on Windows 10/11)"
+            ));
+        }
+
         List<String> boundaryViolations = scanNeutralImports(projectDir);
         checks.add(new CheckResult(
                 "Neutral Architecture Guard",
@@ -72,6 +91,36 @@ public final class DoctorChecker {
         ));
 
         return new DoctorReport(checks);
+    }
+
+    private static boolean isWindowsHost() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+    }
+
+    private static boolean isCommandOnPath(String executable) {
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv == null || pathEnv.isBlank()) {
+            return false;
+        }
+        String sep = java.io.File.pathSeparator;
+        for (String dir : pathEnv.split(java.util.regex.Pattern.quote(sep))) {
+            if (!dir.isBlank() && Files.isRegularFile(Path.of(dir.trim(), executable))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isMakeAppxInSdk() {
+        Path kitsBin = Path.of("C:/Program Files (x86)/Windows Kits/10/bin");
+        if (!Files.isDirectory(kitsBin)) {
+            return false;
+        }
+        try (Stream<Path> walk = Files.walk(kitsBin, 3)) {
+            return walk.anyMatch(p -> "MakeAppx.exe".equalsIgnoreCase(p.getFileName().toString()));
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     static List<String> scanNeutralImports(Path projectDir) {
@@ -93,7 +142,10 @@ public final class DoctorChecker {
                 String pathStr = file.toString().replace('\\', '/');
                 if (pathStr.contains("renderer-android")
                         || pathStr.contains("platform-android")
-                        || pathStr.contains("/android/")) {
+                        || pathStr.contains("/android/")
+                        || pathStr.contains("renderer-windows")
+                        || pathStr.contains("platform-windows")
+                        || pathStr.contains("/windows/")) {
                     return;
                 }
                 try {

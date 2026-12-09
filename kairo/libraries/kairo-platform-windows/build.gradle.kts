@@ -1,0 +1,17 @@
+dependencies {
+    api(project(":libraries:kairo-core"))
+    api(project(":libraries:kairo-lifecycle"))
+    api(project(":libraries:kairo-navigation"))
+    api(project(":libraries:kairo-async"))
+    api(project(":libraries:kairo-resources"))
+    api(project(":libraries:kairo-xml"))
+    api(project(":libraries:kairo-css-parser"))
+    api(project(":libraries:kairo-components-api"))
+    api(project(":libraries:kairo-components-basic"))
+    api(project(":libraries:kairo-components-input"))
+    api(project(":libraries:kairo-components-form"))
+    api(project(":libraries:kairo-components-list"))
+    api(project(":libraries:kairo-components-navigation"))
+    api(project(":libraries:kairo-runtime"))
+    api(project(":libraries:kairo-renderer-windows"))
+}

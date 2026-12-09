@@ -91,7 +91,9 @@ subprojects {
 val neutralJavaSubprojects = subprojects.filter {
     it.file("src/main/java").exists() &&
         it.name != "kairo-platform-android" &&
-        it.name != "kairo-renderer-android"
+        it.name != "kairo-renderer-android" &&
+        it.name != "kairo-platform-windows" &&
+        it.name != "kairo-renderer-windows"
 }
 
 tasks.named<JacocoReport>("jacocoTestReport") {
@@ -116,7 +118,7 @@ tasks.named<JacocoReport>("jacocoTestReport") {
     classDirectories.setFrom(
         neutralJavaSubprojects.map { sub ->
             sub.fileTree(sub.layout.buildDirectory.dir("classes/java/main")) {
-                exclude("**/android/**")
+                exclude("**/android/**", "**/windows/**")
             }
         }
     )
@@ -148,7 +150,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     classDirectories.setFrom(
         neutralJavaSubprojects.map { sub ->
             sub.fileTree(sub.layout.buildDirectory.dir("classes/java/main")) {
-                exclude("**/android/**")
+                exclude("**/android/**", "**/windows/**")
             }
         }
     )

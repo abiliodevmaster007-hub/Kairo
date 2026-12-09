@@ -170,6 +170,62 @@ final class KairoCliTest {
         ByteArrayOutputStream helpOut = new ByteArrayOutputStream();
         int helpCode = KairoCli.execute(new String[]{"help"}, new PrintStream(helpOut), new PrintStream(new ByteArrayOutputStream()));
         assertThat(helpCode).isZero();
-        assertThat(helpOut.toString(StandardCharsets.UTF_8)).contains("kairo android-dev");
+        String helpText = helpOut.toString(StandardCharsets.UTF_8);
+        assertThat(helpText).contains("kairo android-dev");
+        assertThat(helpText).contains("kairo windows");
+        assertThat(helpText).contains("kairo msix");
+    }
+
+    @Test
+    void buildsMsixPlanAndManifestForX64AndArm64AndRunsWindowsDryRun() throws Exception {
+        Path monoRoot = tempDir.resolve("kairo-win");
+        Files.createDirectories(monoRoot.resolve("libraries/kairo-renderer-windows/src/main/cpp"));
+        Files.createDirectories(monoRoot.resolve("packaging/kairo-windows-msix"));
+        Files.writeString(
+                monoRoot.resolve("packaging/kairo-windows-msix/AppxManifest.xml.template"),
+                "<Package><Identity Name=\"{{IDENTITY_NAME}}\" Publisher=\"{{PUBLISHER}}\" Version=\"{{VERSION}}\" ProcessorArchitecture=\"{{ARCH}}\" /><DisplayName>{{DISPLAY_NAME}}</DisplayName></Package>",
+                StandardCharsets.UTF_8
+        );
+
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        int x64Code = KairoCli.execute(
+                new String[]{
+                        "msix",
+                        "--dir", monoRoot.toString(),
+                        "--arch", "x64",
+                        "--identity", "com.acme.KairoWin",
+                        "--version", "1.2.3.0",
+                        "--dry-run"
+                },
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(x64Code).isZero();
+        Path x64Manifest = monoRoot.resolve("build/msix/x64/staging/AppxManifest.xml");
+        assertThat(x64Manifest).exists();
+        assertThat(Files.readString(x64Manifest, StandardCharsets.UTF_8))
+                .contains("Name=\"com.acme.KairoWin\"")
+                .contains("ProcessorArchitecture=\"x64\"")
+                .contains("Version=\"1.2.3.0\"");
+
+        MsixPackagerCommand packager = new MsixPackagerCommand();
+        MsixPackagerCommand.MsixPlan armPlan = packager.resolvePlan(new MsixPackagerCommand.MsixConfig(
+                monoRoot, "arm64", "com.acme.KairoWin", "CN=Acme", "Acme",
+                "Acme Kairo", "1.2.3.0", null, true, false
+        ));
+        assertThat(armPlan.cmakeArch()).isEqualTo("ARM64");
+        assertThat(armPlan.commands()).anyMatch(cmd -> cmd.contains("MakeAppx"));
+        assertThat(armPlan.commands()).anyMatch(cmd -> cmd.stream().anyMatch(arg -> arg.contains("jlink")));
+
+        outBuf.reset();
+        errBuf.reset();
+        int winDry = KairoCli.execute(
+                new String[]{"windows-dev", "--dir", monoRoot.toString(), "--dry-run", "--width", "1280", "--height", "720"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(winDry).isZero();
+        assertThat(outBuf.toString(StandardCharsets.UTF_8)).contains("live hot-reload ON").contains("1280x720");
     }
 }

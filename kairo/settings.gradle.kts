@@ -24,6 +24,8 @@ include(
     ":libraries:kairo-runtime",
     ":libraries:kairo-renderer-android",
     ":libraries:kairo-platform-android",
+    ":libraries:kairo-renderer-windows",
+    ":libraries:kairo-platform-windows",
     ":libraries:kairo-inspector",
     ":libraries:kairo-testkit",
     ":libraries:kairo-renderer-web",
