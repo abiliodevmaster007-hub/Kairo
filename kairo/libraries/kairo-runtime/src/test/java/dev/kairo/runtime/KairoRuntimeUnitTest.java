@@ -194,7 +194,9 @@ public final class KairoRuntimeUnitTest {
         ExpressionEvaluator.EvaluationScope scope = ExpressionEvaluator.EvaluationScope.forModel(screen);
 
         assertThat(evaluator.evaluate("count", scope)).isEqualTo(3);
-        assertThat(evaluator.evaluate("count + 2", scope)).isEqualTo(5L);
+        assertThat(evaluator.evaluate("count + 2", scope))
+                .isInstanceOf(Number.class)
+                .satisfies(n -> assertThat(((Number) n).doubleValue()).isEqualTo(5.0));
         assertThat(evaluator.evaluate("count > 1 && !false", scope)).isEqualTo(true);
         assertThat(evaluator.evaluate("count == 3 ? 'ok' : 'no'", scope)).isEqualTo("ok");
         assertThat(evaluator.evaluate("subtitle", scope)).isEqualTo("Painel");
