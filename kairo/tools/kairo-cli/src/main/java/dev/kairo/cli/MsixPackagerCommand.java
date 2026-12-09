@@ -89,14 +89,14 @@ public final class MsixPackagerCommand {
         ));
 
         commands.add(List.of(
-                "MakeAppx", "pack", "/o",
+                resolveSdkTool("MakeAppx.exe"), "pack", "/o",
                 "/d", stagingDir.toString(),
                 "/p", outputMsix.toString()
         ));
 
         if (config.certPfx() != null) {
             commands.add(List.of(
-                    "signtool", "sign", "/fd", "SHA256",
+                    resolveSdkTool("signtool.exe"), "sign", "/fd", "SHA256",
                     "/f", config.certPfx().toAbsolutePath().normalize().toString(),
                     outputMsix.toString()
             ));
@@ -236,6 +236,37 @@ public final class MsixPackagerCommand {
             }
         }
         return "jlink";
+    }
+
+    private static String resolveSdkTool(String toolName) {
+        if (isCommandAvailable(toolName)) {
+            return toolName;
+        }
+        List<String> roots = List.of(
+                "C:/Program Files (x86)/Windows Kits/10/bin",
+                "C:/Program Files/Windows Kits/10/bin"
+        );
+        for (String root : roots) {
+            Path rootPath = Path.of(root);
+            if (Files.isDirectory(rootPath)) {
+                try (Stream<Path> walk = Files.walk(rootPath, 4)) {
+                    Optional<Path> found = walk.filter(p -> toolName.equalsIgnoreCase(p.getFileName().toString())).findFirst();
+                    if (found.isPresent()) {
+                        return found.get().toAbsolutePath().normalize().toString();
+                    }
+                } catch (IOException ignored) {}
+            }
+        }
+        return toolName;
+    }
+
+    private static boolean isCommandAvailable(String cmd) {
+        try {
+            Process p = new ProcessBuilder(isWindowsOs() ? "where" : "which", cmd).start();
+            return p.waitFor() == 0;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static boolean isWindowsOs() {

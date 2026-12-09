@@ -12,6 +12,27 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Find-SdkTool {
+    param([string]$ToolName)
+    $cmd = Get-Command $ToolName -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+
+    $kitsRoots = @(
+        "C:\Program Files (x86)\Windows Kits\10\bin",
+        "C:\Program Files\Windows Kits\10\bin"
+    )
+    foreach ($root in $kitsRoots) {
+        if (Test-Path $root) {
+            $found = Get-ChildItem -Path $root -Filter $ToolName -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { return $found.FullName }
+        }
+    }
+    return $ToolName
+}
+
+$makeAppxExe = Find-SdkTool "MakeAppx.exe"
+$signToolExe = Find-SdkTool "signtool.exe"
+
 $cmakeArch = if ($Arch -eq "arm64") { "ARM64" } else { "x64" }
 $cppDir = Join-Path $ProjectDir "libraries\kairo-renderer-windows\src\main\cpp"
 $cmakeBuildDir = Join-Path $ProjectDir "libraries\kairo-renderer-windows\build\cmake\$Arch"
@@ -61,16 +82,16 @@ set APP_ROOT=%~dp0..
 "%APP_ROOT%\runtime\bin\java.exe" -Dkairo.windows.nativeLib="%APP_ROOT%\native\$Arch\kairo_render_win.dll" -cp "%APP_ROOT%\app\libs\*" dev.kairo.platform.windows.KairoWindowsApplication --dir "%APP_ROOT%\app" --no-watch
 "@ | Set-Content -Path (Join-Path $binDir "KairoLauncher.cmd") -Encoding ASCII
 
-Write-Host "[KairoMSIX] Packaging MSIX via MakeAppx.exe..."
+Write-Host "[KairoMSIX] Packaging MSIX via $makeAppxExe..."
 New-Item -ItemType Directory -Force -Path (Split-Path $outputMsix -Parent) | Out-Null
-MakeAppx pack /o /d $stagingDir /p $outputMsix
+& $makeAppxExe pack /o /d $stagingDir /p $outputMsix
 
 if ($CertPfx -and (Test-Path $CertPfx)) {
-    Write-Host "[KairoMSIX] Signing package with signtool.exe..."
+    Write-Host "[KairoMSIX] Signing package with $signToolExe..."
     if ($CertPassword) {
-        signtool sign /fd SHA256 /f $CertPfx /p $CertPassword $outputMsix
+        & $signToolExe sign /fd SHA256 /f $CertPfx /p $CertPassword $outputMsix
     } else {
-        signtool sign /fd SHA256 /f $CertPfx $outputMsix
+        & $signToolExe sign /fd SHA256 /f $CertPfx $outputMsix
     }
 }
 
