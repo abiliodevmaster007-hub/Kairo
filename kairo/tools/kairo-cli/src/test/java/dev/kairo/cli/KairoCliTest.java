@@ -215,7 +215,7 @@ final class KairoCliTest {
                 "Acme Kairo", "1.2.3.0", null, true, false
         ));
         assertThat(armPlan.cmakeArch()).isEqualTo("ARM64");
-        assertThat(armPlan.commands()).anyMatch(cmd -> cmd.contains("MakeAppx"));
+        assertThat(armPlan.commands()).anyMatch(cmd -> cmd.stream().anyMatch(arg -> arg.toLowerCase(Locale.ROOT).contains("makeappx")));
         assertThat(armPlan.commands()).anyMatch(cmd -> cmd.stream().anyMatch(arg -> arg.contains("jlink")));
 
         outBuf.reset();
