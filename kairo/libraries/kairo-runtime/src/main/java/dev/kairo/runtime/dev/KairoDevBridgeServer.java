@@ -4,6 +4,7 @@ import dev.kairo.resources.OverlayResourceLoader;
 import dev.kairo.xml.XmlDirectoryWatcher;
 import dev.kairo.xml.XmlHotReloader;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -140,7 +141,7 @@ public final class KairoDevBridgeServer implements AutoCloseable {
                 try {
                     Path p = watchDir.resolve(canonical);
                     if (Files.isRegularFile(p)) {
-                        source = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+                        source = new String(readFileBytes(p), StandardCharsets.UTF_8);
                     }
                 } catch (IOException ignored) {
                     // Best-effort read of offending source
@@ -365,5 +366,19 @@ public final class KairoDevBridgeServer implements AutoCloseable {
         } catch (RuntimeException ignored) {
             return null;
         }
+    }
+
+    private static byte[] readFileBytes(Path file) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        try (InputStream in = Files.newInputStream(file)) {
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                if (n > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+        }
+        return out.toByteArray();
     }
 }

@@ -1,6 +1,8 @@
 package dev.kairo.xml;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
@@ -441,7 +443,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
         if (!Files.isRegularFile(file)) {
             return null;
         }
-        byte[] previous = Files.readAllBytes(file);
+        byte[] previous = readFileBytes(file);
         for (int attempt = 0; attempt < PARTIAL_WRITE_MAX_RETRIES; attempt++) {
             if (previous.length > 0 && attempt == 0) {
                 // Quick stability check only if non-empty: verify no immediate concurrent truncation/append
@@ -449,7 +451,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
                 if (!Files.isRegularFile(file)) {
                     return null;
                 }
-                byte[] check = Files.readAllBytes(file);
+                byte[] check = readFileBytes(file);
                 if (Arrays.equals(previous, check)) {
                     return new String(check, StandardCharsets.UTF_8);
                 }
@@ -460,7 +462,7 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
             if (!Files.isRegularFile(file)) {
                 return null;
             }
-            byte[] next = Files.readAllBytes(file);
+            byte[] next = readFileBytes(file);
             if (next.length > 0 && Arrays.equals(previous, next)) {
                 return new String(next, StandardCharsets.UTF_8);
             }
@@ -470,6 +472,20 @@ public final class XmlDirectoryWatcher implements AutoCloseable {
             return null;
         }
         return new String(previous, StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readFileBytes(Path file) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        try (InputStream in = Files.newInputStream(file)) {
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                if (n > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+        }
+        return out.toByteArray();
     }
 
     private static void sleepQuietly(long millis) {

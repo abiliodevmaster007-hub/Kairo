@@ -1,6 +1,8 @@
 package dev.kairo.async;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -33,7 +35,7 @@ public final class FileOfflineActionStore implements OfflineActionStore {
             return QueuePersistenceState.empty();
         }
         try {
-            byte[] rawBytes = Files.readAllBytes(filePath);
+            byte[] rawBytes = readFileBytes(filePath);
             if (rawBytes.length == 0) {
                 return QueuePersistenceState.empty();
             }
@@ -269,5 +271,19 @@ public final class FileOfflineActionStore implements OfflineActionStore {
             }
         }
         return sb.toString();
+    }
+
+    private static byte[] readFileBytes(Path file) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        try (InputStream in = Files.newInputStream(file)) {
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                if (n > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+        }
+        return out.toByteArray();
     }
 }
