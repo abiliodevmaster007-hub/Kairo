@@ -107,9 +107,9 @@ public:
     static std::wstring toWide(JNIEnv* env, jstring str);
     static bool setClipboardText(const std::wstring& text);
     static std::wstring getClipboardText(bool& hasText);
+    static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 private:
-    static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     bool ensureSwapChainAndTarget(int widthPx, int heightPx);

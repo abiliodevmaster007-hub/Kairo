@@ -26,7 +26,7 @@ final class WindowsPlatformHostTest {
         WindowsResourceLoader loader = new WindowsResourceLoader(tempDir);
         assertThat(loader.load("screens/home.xml")).isPresent();
         assertThatThrownBy(() -> loader.load("../secrets.txt"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(SecurityException.class);
     }
 
     @Test
