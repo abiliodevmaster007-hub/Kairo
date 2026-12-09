@@ -175,7 +175,7 @@ final class KairoRuntimeUnitTest {
     void validatesConflictingAnnotationsAndInvalidBindings() {
         ModelMetadata meta = UIModelIntrospector.introspect(new SampleScreen());
         assertThat(meta.findProperty("query")).isNotNull();
-        assertThat(meta.findAction("increment", 0)).isNotNull();
+        assertThat(meta.findAction("increment")).isNotNull();
 
         ComponentRegistry registry = basicTestRegistry();
         IRDocument invalidDoc = new KairoXmlParser().parseDocument(
