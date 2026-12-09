@@ -103,18 +103,18 @@ final class CompleteAppMultiScreenTest {
         assertThat(renderer.findByLogicalId("widgetCountText").props.get("text")).isEqualTo("47 Ativos");
 
         // Trigger isolated fragment state update + shell state update without recreating shell
-        var shellRootId = renderer.findByLogicalId("mainScreen").id;
+        var shellRootId = renderer.findByLogicalId("mainScreen").id();
         driver.click("btnDashPing");
         assertThat(renderer.findByLogicalId("dashBannerText").props.get("text")).contains("1x");
         driver.click("btnNotifications");
         assertThat(renderer.findByLogicalId("shellNotice").props.get("text")).contains("4 notificações");
-        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+        assertThat(renderer.findByLogicalId("mainScreen").id()).isEqualTo(shellRootId);
 
         // 3. Swap to Tasks fragment via NavBar while preserving shell instance & shell state!
         driver.click("navTasks");
         runtime.verifyRendererConsistency();
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("tasks");
-        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+        assertThat(renderer.findByLogicalId("mainScreen").id()).isEqualTo(shellRootId);
         assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Tarefas & List Diff");
         assertThat(renderer.findByLogicalId("shellNotice").props.get("text")).contains("4 notificações");
         assertThat(renderer.findByLogicalId("dashboardFragment")).isNull();
@@ -133,7 +133,7 @@ final class CompleteAppMultiScreenTest {
         runtime.verifyRendererConsistency();
 
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("form");
-        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+        assertThat(renderer.findByLogicalId("mainScreen").id()).isEqualTo(shellRootId);
         assertThat(renderer.findByLogicalId("appDrawer")).isNull();
         assertThat(renderer.findByLogicalId("shellTopTitle_title").props.get("text")).isEqualTo("Formulário & Validação");
         assertThat(renderer.findByLogicalId("tasksFragment")).isNull();
@@ -153,7 +153,7 @@ final class CompleteAppMultiScreenTest {
         // Back returns to form fragment inside same shell
         assertThat(runtime.navigation().back()).isTrue();
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("form");
-        assertThat(renderer.findByLogicalId("mainScreen").id).isEqualTo(shellRootId);
+        assertThat(renderer.findByLogicalId("mainScreen").id()).isEqualTo(shellRootId);
 
         // Logout via Drawer unmounts shell and returns to standalone Login
         driver.click("btnToggleDrawer");
