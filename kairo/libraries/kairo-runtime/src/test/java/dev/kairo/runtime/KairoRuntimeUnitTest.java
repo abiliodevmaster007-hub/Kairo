@@ -45,19 +45,19 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-final class KairoRuntimeUnitTest {
+public final class KairoRuntimeUnitTest {
 
     public record Row(String id, String title) {}
 
     public static final class SampleScreen extends KairoScreen {
         @UIState
-        String query = "";
+        public String query = "";
 
         @UIState
-        int count = 0;
+        public int count = 0;
 
         @Stateless
-        final String subtitle = "Painel";
+        public final String subtitle = "Painel";
 
         public final State<Boolean> visible = State.of(true);
         public final Derived<String> summary = Derived.derive(() -> subtitle + ": " + count);
@@ -84,7 +84,7 @@ final class KairoRuntimeUnitTest {
                 <Screen id="screenRoot" target="dev.kairo.runtime.KairoRuntimeUnitTest$SampleScreen">
                   <Column id="mainCol" padding="12" gap="8">
                     <Text id="titleLabel" class="title" value="{formattedCount}"/>
-                    <Text id="summaryLabel" value="{summary}" visible="{visible}"/>
+                    <Text id="summaryLabel" value="{summary}" if="{visible}"/>
                     <Input id="queryInput" value="{query}" onChange="onQueryChange"/>
                     <Button id="incBtn" onClick="increment">Mais</Button>
                     <List id="itemsList" items="{rows}" key="id" estimatedItemHeight="40" overscan="1" style="height: 200px">
@@ -193,6 +193,7 @@ final class KairoRuntimeUnitTest {
         ExpressionEvaluator evaluator = new ExpressionEvaluator();
         ExpressionEvaluator.EvaluationScope scope = ExpressionEvaluator.EvaluationScope.forModel(screen);
 
+        assertThat(evaluator.evaluate("count", scope)).isEqualTo(3);
         assertThat(evaluator.evaluate("count + 2", scope)).isEqualTo(5L);
         assertThat(evaluator.evaluate("count > 1 && !false", scope)).isEqualTo(true);
         assertThat(evaluator.evaluate("count == 3 ? 'ok' : 'no'", scope)).isEqualTo("ok");
