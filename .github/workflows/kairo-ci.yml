@@ -149,13 +149,26 @@ jobs:
           gradle :tools:kairo-cli:run --args="msix --dir . --arch x64 --dry-run" --no-daemon
           gradle :tools:kairo-cli:run --args="msix --dir . --arch arm64 --dry-run" --no-daemon
 
-      - name: Upload Windows Native DLL & MSIX Manifests
+      - name: Build Windows MSIX Test Installer
+        working-directory: kairo
+        shell: pwsh
+        run: |
+          & .\packaging\kairo-windows-msix\package-msix.ps1 -Arch x64 -ProjectDir .
+
+      - name: Archive Portable Windows Test Installer Zip
+        working-directory: kairo
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build\msix\x64\staging\*" -DestinationPath "build\KairoDesktop-Windows-x64-test-installer.zip" -Force
+
+      - name: Upload Windows MSIX & Portable Test Installer Artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: kairo-windows-native-x64
+          name: kairo-windows-test-installer
           path: |
+            kairo/build/msix/**/*.msix
+            kairo/build/KairoDesktop-Windows-x64-test-installer.zip
             kairo/libraries/kairo-renderer-windows/build/cmake/x64/**/kairo_render_win.dll
-            kairo/build/msix/**/staging/AppxManifest.xml
           retention-days: 14
           if-no-files-found: warn
