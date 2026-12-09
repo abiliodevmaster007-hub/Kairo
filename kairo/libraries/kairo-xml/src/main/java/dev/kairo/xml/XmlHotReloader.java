@@ -318,6 +318,12 @@ public final class XmlHotReloader {
         }
     }
 
+    public String lastSeenSource(String fileName) {
+        synchronized (lock) {
+            return lastSeenSources.get(fileName);
+        }
+    }
+
     public Diagnostic.Bag lastDiagnostics(String fileName) {
         synchronized (lock) {
             return lastDiagnostics.get(fileName);

@@ -212,6 +212,10 @@ final class FullFramePerformanceBenchmarkTest {
             renderer.dispatch(new CommonEvents.ScrollEvent(listId, 0.0, step * 1_920.0));
             assertThat(renderer.mountedIds().size()).isLessThan(50);
         }
+        for (int step = 24; step >= 20; step--) {
+            renderer.dispatch(new CommonEvents.ScrollEvent(listId, 0.0, step * 1_920.0));
+            assertThat(renderer.mountedIds().size()).isLessThan(50);
+        }
 
         List<RuntimeMetrics> scrollFrames = runtime.metricsHistory()
                 .subList(beforeScrollFrames, runtime.metricsHistory().size());

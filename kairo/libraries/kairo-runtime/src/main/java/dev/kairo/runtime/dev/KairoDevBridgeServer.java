@@ -127,6 +127,29 @@ public final class KairoDevBridgeServer implements AutoCloseable {
                 broadcastJson(DevBridgeProtocol.encodeResourceChanged(canonical, event.source(), event.version()));
             }
         });
+        hotReloader.addErrorListener(failure -> {
+            if (failure == null || failure.kind() == XmlHotReloader.ResourceKind.UNKNOWN) {
+                return;
+            }
+            String canonical = canonicalSafe(failure.fileName());
+            if (canonical == null) {
+                return;
+            }
+            String source = hotReloader.lastSeenSource(failure.fileName());
+            if (source == null) {
+                try {
+                    Path p = watchDir.resolve(canonical);
+                    if (Files.isRegularFile(p)) {
+                        source = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+                    }
+                } catch (IOException ignored) {
+                    // Best-effort read of offending source
+                }
+            }
+            if (source != null) {
+                broadcastJson(DevBridgeProtocol.encodeResourceChanged(canonical, source, failure.timestampMillis()));
+            }
+        });
         hotReloader.addDeleteListener(event -> {
             String canonical = canonicalSafe(event.fileName());
             if (canonical != null) {

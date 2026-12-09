@@ -1478,6 +1478,7 @@ public final class KairoRuntime {
         model = null;
         modelMetadata = null;
         recomputeQueued = false;
+        metricsHistory.clear();
         frameListeners.clear();
         lifecycleScope.onDestroy();
         runtimeState = RuntimeState.DISPOSED;
@@ -3638,14 +3639,31 @@ public final class KairoRuntime {
         }
         VirtualNode listNode = nodeIndex.get(listId);
         int overscan = parseNonNegativeInt(listNode != null ? listNode.props().get("overscan") : null, 4);
-        VirtualListWindow next = computeVirtualListWindow(
-                current.totalItems(),
-                current.estimatedItemHeight(),
-                nextScrollY,
-                current.viewportHeight(),
-                overscan
+        double safeItemH = Math.max(
+                1.0,
+                Double.isFinite(current.estimatedItemHeight()) ? current.estimatedItemHeight() : 56.0
         );
-        return next.startIndex() != current.startIndex() || next.endIndex() != current.endIndex();
+        double safeViewportH = Math.max(
+                1.0,
+                Double.isFinite(current.viewportHeight()) ? current.viewportHeight() : 844.0
+        );
+        double totalH = current.totalItems() * safeItemH;
+        double maxOffset = Math.max(0.0, totalH - safeViewportH);
+        double clampedOffset = Math.max(0.0, Math.min(maxOffset, Double.isFinite(nextScrollY) ? nextScrollY : 0.0));
+
+        int firstVisible = (int) Math.floor(clampedOffset / safeItemH);
+        int lastVisible = (int) Math.ceil((clampedOffset + safeViewportH) / safeItemH) - 1;
+        lastVisible = Math.max(firstVisible, Math.min(current.totalItems() - 1, lastVisible));
+
+        if (overscan <= 0) {
+            return firstVisible < current.startIndex() || lastVisible > current.endIndex();
+        }
+        boolean needsTopRefill = current.startIndex() > 0 && firstVisible <= current.startIndex();
+        boolean needsBottomRefill = current.endIndex() < current.totalItems() - 1 && lastVisible >= current.endIndex();
+        return firstVisible < current.startIndex()
+                || lastVisible > current.endIndex()
+                || needsTopRefill
+                || needsBottomRefill;
     }
 
     private double resolveListViewportHeight(KairoId listId, Map<String, String> props, ComputedStyle style) {

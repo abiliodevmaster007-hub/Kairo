@@ -23,7 +23,8 @@ public final class KairoCli {
     }
 
     public static int execute(String[] args, PrintStream out, PrintStream err) {
-        if (args == null || args.length == 0 || "--help".equals(args[0]) || "-h".equals(args[0])) {
+        if (args == null || args.length == 0
+                || "--help".equals(args[0]) || "-h".equals(args[0]) || "help".equals(args[0])) {
             printHelp(out);
             return 0;
         }
