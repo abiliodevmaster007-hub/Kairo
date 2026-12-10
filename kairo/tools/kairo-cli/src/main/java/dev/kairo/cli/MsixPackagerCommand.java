@@ -144,14 +144,24 @@ public final class MsixPackagerCommand {
             Files.createDirectories(plan.outputMsix().getParent());
             Files.writeString(plan.stagingDir().resolve("AppxManifest.xml"), plan.renderedManifest(), StandardCharsets.UTF_8);
 
+            stageAppResourcesAndLibs(plan);
+            stageLogoAssets(plan.stagingDir().resolve("Assets"));
+
             Path launcherDir = plan.stagingDir().resolve("bin");
             Files.createDirectories(launcherDir);
             String launcherCmd = "@echo off\r\n"
                     + "set APP_ROOT=%~dp0..\r\n"
-                    + "\"%APP_ROOT%\\runtime\\bin\\java.exe\" "
+                    + "if exist \"%APP_ROOT%\\runtime\\bin\\javaw.exe\" (\r\n"
+                    + "  \"%APP_ROOT%\\runtime\\bin\\javaw.exe\" "
                     + "-Dkairo.windows.nativeLib=\"%APP_ROOT%\\native\\" + plan.arch() + "\\kairo_render_win.dll\" "
                     + "-cp \"%APP_ROOT%\\app\\libs\\*\" dev.kairo.platform.windows.KairoWindowsApplication "
-                    + "--dir \"%APP_ROOT%\\app\" --no-watch\r\n";
+                    + "--dir \"%APP_ROOT%\\app\" --title \"" + config.displayName() + "\" --no-watch\r\n"
+                    + ") else (\r\n"
+                    + "  \"%APP_ROOT%\\runtime\\bin\\java.exe\" "
+                    + "-Dkairo.windows.nativeLib=\"%APP_ROOT%\\native\\" + plan.arch() + "\\kairo_render_win.dll\" "
+                    + "-cp \"%APP_ROOT%\\app\\libs\\*\" dev.kairo.platform.windows.KairoWindowsApplication "
+                    + "--dir \"%APP_ROOT%\\app\" --title \"" + config.displayName() + "\" --no-watch\r\n"
+                    + ")\r\n";
             Files.writeString(launcherDir.resolve("KairoLauncher.cmd"), launcherCmd, StandardCharsets.US_ASCII);
 
             for (List<String> cmd : plan.commands()) {
@@ -244,6 +254,8 @@ public final class MsixPackagerCommand {
         if (isCommandAvailable(toolName)) {
             return toolName;
         }
+        String hostArch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
+        String preferredDir = hostArch.contains("aarch64") || hostArch.contains("arm64") ? "arm64" : "x64";
         List<String> roots = List.of(
                 "C:/Program Files (x86)/Windows Kits/10/bin",
                 "C:/Program Files/Windows Kits/10/bin"
@@ -252,14 +264,75 @@ public final class MsixPackagerCommand {
             Path rootPath = Path.of(root);
             if (Files.isDirectory(rootPath)) {
                 try (Stream<Path> walk = Files.walk(rootPath, 4)) {
-                    Optional<Path> found = walk.filter(p -> toolName.equalsIgnoreCase(p.getFileName().toString())).findFirst();
-                    if (found.isPresent()) {
-                        return found.get().toAbsolutePath().normalize().toString();
+                    List<Path> matches = walk
+                            .filter(p -> toolName.equalsIgnoreCase(p.getFileName().toString()))
+                            .toList();
+                    Optional<Path> hostMatch = matches.stream()
+                            .filter(p -> p.toString().toLowerCase(Locale.ROOT).contains("\\" + preferredDir + "\\")
+                                    || p.toString().toLowerCase(Locale.ROOT).contains("/" + preferredDir + "/"))
+                            .findFirst();
+                    if (hostMatch.isPresent()) {
+                        return hostMatch.get().toAbsolutePath().normalize().toString();
+                    }
+                    if (!matches.isEmpty()) {
+                        return matches.get(0).toAbsolutePath().normalize().toString();
                     }
                 } catch (IOException ignored) {}
             }
         }
         return toolName;
+    }
+
+    private static void stageAppResourcesAndLibs(MsixPlan plan) throws IOException {
+        Path appResTarget = plan.stagingDir().resolve("app/kairo");
+        Files.createDirectories(appResTarget);
+        Path loginRes = plan.kairoRoot().resolve("examples/login-slice/src/main/res/kairo");
+        if (Files.isDirectory(loginRes)) {
+            copyTree(loginRes, appResTarget);
+        }
+        Path distLibs = plan.kairoRoot().resolve("tools/kairo-cli/build/install/kairo/lib");
+        if (Files.isDirectory(distLibs)) {
+            Path targetLibs = plan.stagingDir().resolve("app/libs");
+            Files.createDirectories(targetLibs);
+            copyTree(distLibs, targetLibs);
+        }
+    }
+
+    private static void stageLogoAssets(Path assetsDir) throws IOException {
+        Files.createDirectories(assetsDir);
+        // Verified 1x1 dark (#09090B) RGBA PNG placeholder when invoked directly without package-msix.ps1
+        byte[] minimalPng = new byte[]{
+                (byte) 0x89, (byte) 0x50, (byte) 0x4E, (byte) 0x47, (byte) 0x0D, (byte) 0x0A, (byte) 0x1A, (byte) 0x0A,
+                (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x0D, (byte) 0x49, (byte) 0x48, (byte) 0x44, (byte) 0x52,
+                (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x01, (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x01,
+                (byte) 0x08, (byte) 0x06, (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x1F, (byte) 0x15, (byte) 0xC4, (byte) 0x89,
+                (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x0D, (byte) 0x49, (byte) 0x44, (byte) 0x41, (byte) 0x54,
+                (byte) 0x78, (byte) 0x9C, (byte) 0x63, (byte) 0xE0, (byte) 0xE4, (byte) 0xE4, (byte) 0xFE, (byte) 0x0F,
+                (byte) 0x00, (byte) 0x01, (byte) 0x59, (byte) 0x01, (byte) 0x1D, (byte) 0x31, (byte) 0x9A, (byte) 0xF4, (byte) 0x29,
+                (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x00, (byte) 0x49, (byte) 0x45, (byte) 0x4E, (byte) 0x44,
+                (byte) 0xAE, (byte) 0x42, (byte) 0x60, (byte) 0x82
+        };
+        for (String name : List.of("StoreLogo.png", "Square44x44Logo.png", "Square150x150Logo.png", "Wide310x150Logo.png")) {
+            Path p = assetsDir.resolve(name);
+            if (!Files.exists(p)) {
+                Files.write(p, minimalPng);
+            }
+        }
+    }
+
+    private static void copyTree(Path source, Path target) throws IOException {
+        try (Stream<Path> walk = Files.walk(source)) {
+            for (Path src : walk.toList()) {
+                Path rel = source.relativize(src);
+                Path dst = target.resolve(rel.toString());
+                if (Files.isDirectory(src)) {
+                    Files.createDirectories(dst);
+                } else {
+                    Files.createDirectories(dst.getParent());
+                    Files.copy(src, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
     }
 
     private static boolean isCommandAvailable(String cmd) {

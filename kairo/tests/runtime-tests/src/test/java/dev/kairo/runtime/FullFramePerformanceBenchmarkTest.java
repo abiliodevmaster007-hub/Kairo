@@ -207,12 +207,18 @@ final class FullFramePerformanceBenchmarkTest {
         runtime.mount(doc, CssStylesheet.empty(), model, Fixtures.STANDARD_PHONE);
         KairoId listId = renderer.findByLogicalId("scrollList").id();
 
+        // Warm up JIT, reconciler block-list paths, and grace-frame identity eviction
+        for (int warm = 1; warm <= 10; warm++) {
+            renderer.dispatch(new CommonEvents.ScrollEvent(listId, 0.0, warm * 1_920.0));
+            assertThat(renderer.mountedIds().size()).isLessThan(50);
+        }
+
         int beforeScrollFrames = runtime.metricsHistory().size();
-        for (int step = 1; step <= 25; step++) {
+        for (int step = 11; step <= 40; step++) {
             renderer.dispatch(new CommonEvents.ScrollEvent(listId, 0.0, step * 1_920.0));
             assertThat(renderer.mountedIds().size()).isLessThan(50);
         }
-        for (int step = 24; step >= 20; step--) {
+        for (int step = 39; step >= 30; step--) {
             renderer.dispatch(new CommonEvents.ScrollEvent(listId, 0.0, step * 1_920.0));
             assertThat(renderer.mountedIds().size()).isLessThan(50);
         }

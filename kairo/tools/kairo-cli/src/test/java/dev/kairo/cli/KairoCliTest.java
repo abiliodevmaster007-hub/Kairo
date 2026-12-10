@@ -8,6 +8,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -227,5 +228,37 @@ final class KairoCliTest {
         );
         assertThat(winDry).isZero();
         assertThat(outBuf.toString(StandardCharsets.UTF_8)).contains("live hot-reload ON").contains("1280x720");
+    }
+
+    @Test
+    void launchesLoginSliceHeadlesslyViaWindowsHost() throws Exception {
+        Path cwd = Path.of("").toAbsolutePath().normalize();
+        Path loginRes = cwd.resolve("examples/login-slice/src/main/res");
+        if (!Files.isDirectory(loginRes)) {
+            loginRes = cwd.resolve("../../examples/login-slice/src/main/res").normalize();
+        }
+        if (!Files.isDirectory(loginRes)) {
+            loginRes = cwd.resolve("kairo/examples/login-slice/src/main/res").normalize();
+        }
+        assertThat(Files.isDirectory(loginRes)).isTrue();
+
+        dev.kairo.platform.windows.KairoWindowsApplication.WindowOptions opts =
+                new dev.kairo.platform.windows.KairoWindowsApplication.WindowOptions(
+                        "Kairo Login",
+                        1080,
+                        720,
+                        loginRes,
+                        false,
+                        true,
+                        false,
+                        "kairo-login-test"
+                );
+        try (dev.kairo.platform.windows.KairoWindowsApplication.RunningApp app =
+                     dev.kairo.platform.windows.KairoWindowsApplication.launch(opts)) {
+            assertThat(app.routesPath()).isEqualTo("routes.xml");
+            assertThat(app.stylesheetPath()).isEqualTo("login.css");
+            assertThat(app.host().renderer().mountedIds()).isNotEmpty();
+            assertThat(app.runtime().navigation().currentEntry().routeName()).isEqualTo("login");
+        }
     }
 }

@@ -2723,6 +2723,8 @@ public final class KairoRuntime {
                 eventDispatcher.clearListeners(prevId);
             }
         }
+        List<String> expiredPrefixes = null;
+        boolean hasCachedBindings = !bindingCache.isEmpty();
         var it = stableNodeIds.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<String, IdentityEntry> mapEntry = it.next();
@@ -2733,11 +2735,26 @@ public final class KairoRuntime {
                     scrollOffsets.remove(entry.id);
                     disposeNodeScope(entry.id);
                     eventDispatcher.clearListeners(entry.id);
-                    String prefix = mapEntry.getKey() + "::";
-                    bindingCache.keySet().removeIf(k -> k.startsWith(prefix));
+                    if (hasCachedBindings) {
+                        if (expiredPrefixes == null) {
+                            expiredPrefixes = new ArrayList<>();
+                        }
+                        expiredPrefixes.add(mapEntry.getKey() + "::");
+                    }
                     it.remove();
                 }
             }
+        }
+        if (expiredPrefixes != null && !bindingCache.isEmpty()) {
+            List<String> prefixes = expiredPrefixes;
+            bindingCache.keySet().removeIf(k -> {
+                for (int i = 0; i < prefixes.size(); i++) {
+                    if (k.startsWith(prefixes.get(i))) {
+                        return true;
+                    }
+                }
+                return false;
+            });
         }
     }
 

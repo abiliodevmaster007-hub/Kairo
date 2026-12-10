@@ -5,6 +5,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   verify-foundations:
@@ -82,26 +83,34 @@ jobs:
           $dll = (Get-ChildItem -Path libraries/kairo-renderer-windows/build/cmake/x64 -Filter "kairo_render_win.dll" -Recurse | Select-Object -First 1).FullName
           gradle :libraries:kairo-renderer-windows:test :libraries:kairo-platform-windows:test :tools:kairo-cli:test "-Dkairo.windows.nativeLib=$dll" --no-daemon
 
-      - name: Build Windows MSIX Test Installer
+      - name: Build Windows Login App MSIX Test Installer (x64 Self-Signed)
         working-directory: kairo
         shell: pwsh
         run: |
-          & .\packaging\kairo-windows-msix\package-msix.ps1 -Arch x64 -ProjectDir .
+          & .\packaging\kairo-windows-msix\package-msix.ps1 `
+            -Arch x64 `
+            -ProjectDir . `
+            -IdentityName "dev.kairo.LoginApp" `
+            -DisplayName "Kairo Login" `
+            -OutputName "KairoLogin-x64.msix" `
+            -SelfSignedTestCert
 
-      - name: Archive Portable Windows Test Installer Zip
+      - name: Archive Portable Windows Login App Zip
         working-directory: kairo
         shell: pwsh
         run: |
-          Compress-Archive -Path "build\msix\x64\staging\*" -DestinationPath "build\KairoDesktop-Windows-x64-test-installer.zip" -Force
+          Compress-Archive -Path "build\msix\x64\staging\*" -DestinationPath "build\KairoLogin-Windows-x64-portable.zip" -Force
 
-      - name: Upload Windows MSIX & Portable Test Installer Artifacts
+      - name: Upload Windows Login App Test Installer Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: kairo-windows-test-installer
           path: |
-            kairo/build/msix/**/*.msix
-            kairo/build/KairoDesktop-Windows-x64-test-installer.zip
+            kairo/build/msix/x64/*.msix
+            kairo/build/msix/x64/KairoTestCert.cer
+            kairo/build/msix/x64/Install-KairoLogin-Test.ps1
+            kairo/build/KairoLogin-Windows-x64-portable.zip
             kairo/libraries/kairo-renderer-windows/build/cmake/x64/**/kairo_render_win.dll
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
