@@ -699,89 +699,232 @@ void KairoWinEngine::renderNodeRecursive(
     }
 
     if (hasBounds) {
-        if (hasVisibleAlpha(node.bgArgb)) {
-            ComPtr<ID2D1SolidColorBrush> bgBrush;
-            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.bgArgb), bgBrush.GetAddressOf()))) {
-                if (node.cornerRadius > 0.5f) {
-                    target->FillRoundedRectangle(
-                        D2D1::RoundedRect(rect, node.cornerRadius, node.cornerRadius),
-                        bgBrush.Get());
-                } else {
-                    target->FillRectangle(rect, bgBrush.Get());
-                }
-            }
-        }
-        if (hasVisibleAlpha(node.borderArgb) && node.borderWidth > 0.1f) {
-            ComPtr<ID2D1SolidColorBrush> borderBrush;
-            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.borderArgb), borderBrush.GetAddressOf()))) {
-                float halfStroke = node.borderWidth * 0.5f;
-                D2D1_RECT_F strokeRect = D2D1::RectF(
-                    rect.left + halfStroke,
-                    rect.top + halfStroke,
-                    std::max(rect.left + halfStroke, rect.right - halfStroke),
-                    std::max(rect.top + halfStroke, rect.bottom - halfStroke));
-                if (node.cornerRadius > 0.5f) {
-                    float r = std::max(0.0f, node.cornerRadius - halfStroke);
-                    target->DrawRoundedRectangle(
-                        D2D1::RoundedRect(strokeRect, r, r),
-                        borderBrush.Get(),
-                        node.borderWidth);
-                } else {
-                    target->DrawRectangle(strokeRect, borderBrush.Get(), node.borderWidth);
-                }
-            }
-        }
+        if ((node.visualFlags & FLAG_CHECKBOX_NODE) != 0) {
+            const float boxSize = 18.0f;
+            const float boxY = rect.top + std::max(0.0f, (rect.bottom - rect.top) - boxSize) * 0.5f;
+            const D2D1_RECT_F boxRect = D2D1::RectF(rect.left, boxY, rect.left + boxSize, boxY + boxSize);
+            const bool isChecked = (node.visualFlags & FLAG_CHECKED) != 0;
+            const bool isHover = (node.visualFlags & FLAG_HOVER) != 0;
+            const bool isDisabled = (node.visualFlags & FLAG_DISABLED) != 0;
 
-        if (!node.textContent.empty() && dwriteFactory_) {
-            ComPtr<IDWriteTextFormat> textFormat;
-            const std::wstring family = node.fontFamily.empty() ? L"Segoe UI" : node.fontFamily;
-            if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
-                    family.c_str(),
-                    nullptr,
-                    node.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-                    DWRITE_FONT_STYLE_NORMAL,
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    std::max(8.0f, node.fontSizePx),
-                    L"",
-                    textFormat.GetAddressOf()))) {
-                if (node.textAlign == L"center") {
-                    textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                    textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                } else if (node.textAlign == L"right") {
-                    textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-                }
-                if ((node.visualFlags & FLAG_INPUT_NODE) != 0) {
-                    textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                }
-                ComPtr<ID2D1SolidColorBrush> textBrush;
-                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.textArgb), textBrush.GetAddressOf()))) {
-                    float padX = (node.visualFlags & FLAG_INPUT_NODE) != 0 ? 10.0f : 0.0f;
-                    D2D1_RECT_F textRect = D2D1::RectF(
-                        rect.left + padX,
-                        rect.top,
-                        std::max(rect.left + padX + 1.0f, rect.right - padX),
-                        rect.bottom);
-                    target->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                    target->DrawTextW(
-                        node.textContent.c_str(),
-                        static_cast<UINT32>(node.textContent.size()),
-                        textFormat.Get(),
-                        textRect,
-                        textBrush.Get());
-                    target->PopAxisAlignedClip();
+            uint32_t boxBg = isChecked
+                ? (isDisabled ? 0x804F46E5u : (isHover ? 0xFF4338CAu : 0xFF4F46E5u))
+                : (isHover ? 0xFF27272Au : 0xFF18181Bu);
+            ComPtr<ID2D1SolidColorBrush> boxBrush;
+            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(boxBg), boxBrush.GetAddressOf()))) {
+                target->FillRoundedRectangle(D2D1::RoundedRect(boxRect, 3.5f, 3.5f), boxBrush.Get());
+            }
+
+            uint32_t borderCol = isChecked
+                ? (isDisabled ? 0x804F46E5u : 0xFF6366F1u)
+                : (isHover ? 0xFFA1A1AAu : 0xFF52525Bu);
+            ComPtr<ID2D1SolidColorBrush> strokeBrush;
+            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(borderCol), strokeBrush.GetAddressOf()))) {
+                target->DrawRoundedRectangle(D2D1::RoundedRect(boxRect, 3.5f, 3.5f), strokeBrush.Get(), 1.5f);
+            }
+
+            if (isChecked) {
+                ComPtr<ID2D1SolidColorBrush> checkBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(0xFFFFFFFFu), checkBrush.GetAddressOf()))) {
+                    D2D1_POINT_2F p1 = D2D1::Point2F(boxRect.left + 4.0f, boxRect.top + 9.5f);
+                    D2D1_POINT_2F p2 = D2D1::Point2F(boxRect.left + 7.5f, boxRect.top + 13.0f);
+                    D2D1_POINT_2F p3 = D2D1::Point2F(boxRect.left + 14.0f, boxRect.top + 5.5f);
+                    target->DrawLine(p1, p2, checkBrush.Get(), 2.0f);
+                    target->DrawLine(p2, p3, checkBrush.Get(), 2.0f);
                 }
             }
-        }
 
-        if (node.id == focusedNodeId_ && (node.visualFlags & FLAG_INPUT_NODE) != 0) {
-            ComPtr<ID2D1SolidColorBrush> caretBrush;
-            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(0xFF818CF8u), caretBrush.GetAddressOf()))) {
-                float cx = std::min(rect.right - 4.0f, std::max(rect.left + 8.0f, caretX_));
-                target->DrawLine(
-                    D2D1::Point2F(cx, rect.top + 6.0f),
-                    D2D1::Point2F(cx, std::max(rect.top + 8.0f, rect.bottom - 6.0f)),
-                    caretBrush.Get(),
-                    1.5f);
+            if (!node.textContent.empty() && dwriteFactory_) {
+                ComPtr<IDWriteTextFormat> textFormat;
+                const std::wstring family = node.fontFamily.empty() ? L"Segoe UI" : node.fontFamily;
+                if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
+                        family.c_str(),
+                        nullptr,
+                        node.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        std::max(8.0f, node.fontSizePx),
+                        L"",
+                        textFormat.GetAddressOf()))) {
+                    textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                    textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    ComPtr<ID2D1SolidColorBrush> textBrush;
+                    uint32_t tColor = isDisabled ? 0xFF71717Au : node.textArgb;
+                    if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(tColor), textBrush.GetAddressOf()))) {
+                        D2D1_RECT_F textRect = D2D1::RectF(
+                            boxRect.right + 8.0f,
+                            rect.top,
+                            rect.right,
+                            rect.bottom);
+                        target->DrawTextW(
+                            node.textContent.c_str(),
+                            static_cast<UINT32>(node.textContent.size()),
+                            textFormat.Get(),
+                            textRect,
+                            textBrush.Get());
+                    }
+                }
+            }
+        } else if ((node.visualFlags & FLAG_SWITCH_NODE) != 0) {
+            const float trackW = 40.0f;
+            const float trackH = 22.0f;
+            const float trackY = rect.top + std::max(0.0f, (rect.bottom - rect.top) - trackH) * 0.5f;
+            const D2D1_RECT_F trackRect = D2D1::RectF(rect.left, trackY, rect.left + trackW, trackY + trackH);
+            const bool isChecked = (node.visualFlags & FLAG_CHECKED) != 0;
+            const bool isHover = (node.visualFlags & FLAG_HOVER) != 0;
+            const bool isDisabled = (node.visualFlags & FLAG_DISABLED) != 0;
+
+            uint32_t trackBg = isChecked
+                ? (isDisabled ? 0x804F46E5u : (isHover ? 0xFF4338CAu : 0xFF4F46E5u))
+                : (isHover ? 0xFF3F3F46u : 0xFF27272Au);
+            ComPtr<ID2D1SolidColorBrush> trackBrush;
+            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(trackBg), trackBrush.GetAddressOf()))) {
+                target->FillRoundedRectangle(D2D1::RoundedRect(trackRect, 11.0f, 11.0f), trackBrush.Get());
+            }
+
+            if (!isChecked) {
+                ComPtr<ID2D1SolidColorBrush> borderBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(0xFF52525Bu), borderBrush.GetAddressOf()))) {
+                    target->DrawRoundedRectangle(D2D1::RoundedRect(trackRect, 11.0f, 11.0f), borderBrush.Get(), 1.0f);
+                }
+            }
+
+            const float thumbRadius = 7.5f;
+            const float thumbX = isChecked ? (trackRect.right - 11.0f) : (trackRect.left + 11.0f);
+            const float thumbY = trackRect.top + 11.0f;
+            ComPtr<ID2D1SolidColorBrush> thumbBrush;
+            uint32_t thumbColor = isDisabled ? 0xFFA1A1AAu : 0xFFFFFFFFu;
+            if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(thumbColor), thumbBrush.GetAddressOf()))) {
+                target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(thumbX, thumbY), thumbRadius, thumbRadius), thumbBrush.Get());
+            }
+
+            if (!node.textContent.empty() && dwriteFactory_) {
+                ComPtr<IDWriteTextFormat> textFormat;
+                const std::wstring family = node.fontFamily.empty() ? L"Segoe UI" : node.fontFamily;
+                if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
+                        family.c_str(),
+                        nullptr,
+                        node.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        std::max(8.0f, node.fontSizePx),
+                        L"",
+                        textFormat.GetAddressOf()))) {
+                    textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                    textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    ComPtr<ID2D1SolidColorBrush> textBrush;
+                    uint32_t tColor = isDisabled ? 0xFF71717Au : node.textArgb;
+                    if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(tColor), textBrush.GetAddressOf()))) {
+                        D2D1_RECT_F textRect = D2D1::RectF(
+                            trackRect.right + 10.0f,
+                            rect.top,
+                            rect.right,
+                            rect.bottom);
+                        target->DrawTextW(
+                            node.textContent.c_str(),
+                            static_cast<UINT32>(node.textContent.size()),
+                            textFormat.Get(),
+                            textRect,
+                            textBrush.Get());
+                    }
+                }
+            }
+        } else {
+            if (hasVisibleAlpha(node.bgArgb)) {
+                ComPtr<ID2D1SolidColorBrush> bgBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.bgArgb), bgBrush.GetAddressOf()))) {
+                    if (node.cornerRadius > 0.5f) {
+                        target->FillRoundedRectangle(
+                            D2D1::RoundedRect(rect, node.cornerRadius, node.cornerRadius),
+                            bgBrush.Get());
+                    } else {
+                        target->FillRectangle(rect, bgBrush.Get());
+                    }
+                }
+            }
+            if (hasVisibleAlpha(node.borderArgb) && node.borderWidth > 0.1f) {
+                ComPtr<ID2D1SolidColorBrush> borderBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.borderArgb), borderBrush.GetAddressOf()))) {
+                    float halfStroke = node.borderWidth * 0.5f;
+                    D2D1_RECT_F strokeRect = D2D1::RectF(
+                        rect.left + halfStroke,
+                        rect.top + halfStroke,
+                        std::max(rect.left + halfStroke, rect.right - halfStroke),
+                        std::max(rect.top + halfStroke, rect.bottom - halfStroke));
+                    if (node.cornerRadius > 0.5f) {
+                        float r = std::max(0.0f, node.cornerRadius - halfStroke);
+                        target->DrawRoundedRectangle(
+                            D2D1::RoundedRect(strokeRect, r, r),
+                            borderBrush.Get(),
+                            node.borderWidth);
+                    } else {
+                        target->DrawRectangle(strokeRect, borderBrush.Get(), node.borderWidth);
+                    }
+                }
+            }
+
+            if (!node.textContent.empty() && dwriteFactory_) {
+                ComPtr<IDWriteTextFormat> textFormat;
+                const std::wstring family = node.fontFamily.empty() ? L"Segoe UI" : node.fontFamily;
+                if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
+                        family.c_str(),
+                        nullptr,
+                        node.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        std::max(8.0f, node.fontSizePx),
+                        L"",
+                        textFormat.GetAddressOf()))) {
+                    if (node.textAlign == L"center") {
+                        textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                        textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                    } else if (node.textAlign == L"right") {
+                        textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    }
+                    if ((node.visualFlags & FLAG_INPUT_NODE) != 0) {
+                        textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                    }
+                    ComPtr<ID2D1SolidColorBrush> textBrush;
+                    if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.textArgb), textBrush.GetAddressOf()))) {
+                        float padX = (node.visualFlags & FLAG_INPUT_NODE) != 0 ? 10.0f : 0.0f;
+                        float padRight = ((node.visualFlags & FLAG_SELECT_NODE) != 0) ? 24.0f : padX;
+                        D2D1_RECT_F textRect = D2D1::RectF(
+                            rect.left + padX,
+                            rect.top,
+                            std::max(rect.left + padX + 1.0f, rect.right - padRight),
+                            rect.bottom);
+                        target->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                        target->DrawTextW(
+                            node.textContent.c_str(),
+                            static_cast<UINT32>(node.textContent.size()),
+                            textFormat.Get(),
+                            textRect,
+                            textBrush.Get());
+                        target->PopAxisAlignedClip();
+                    }
+                }
+            }
+
+            if ((node.visualFlags & FLAG_SELECT_NODE) != 0) {
+                ComPtr<ID2D1SolidColorBrush> arrowBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(0xFFA1A1AAu), arrowBrush.GetAddressOf()))) {
+                    float ax = rect.right - 14.0f;
+                    float ay = rect.top + (rect.bottom - rect.top) * 0.5f;
+                    target->DrawLine(D2D1::Point2F(ax - 6.0f, ay - 2.0f), D2D1::Point2F(ax - 2.0f, ay + 2.0f), arrowBrush.Get(), 1.5f);
+                    target->DrawLine(D2D1::Point2F(ax - 2.0f, ay + 2.0f), D2D1::Point2F(ax + 2.0f, ay - 2.0f), arrowBrush.Get(), 1.5f);
+                }
+            }
+
+            if (node.id == focusedNodeId_ && (node.visualFlags & FLAG_INPUT_NODE) != 0) {
+                ComPtr<ID2D1SolidColorBrush> caretBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(0xFF818CF8u), caretBrush.GetAddressOf()))) {
+                    float cx = std::min(rect.right - 4.0f, std::max(rect.left + 8.0f, caretX_));
+                    target->DrawLine(
+                        D2D1::Point2F(cx, rect.top + 6.0f),
+                        D2D1::Point2F(cx, std::max(rect.top + 8.0f, rect.bottom - 6.0f)),
+                        caretBrush.Get(),
+                        1.5f);
+                }
             }
         }
     }

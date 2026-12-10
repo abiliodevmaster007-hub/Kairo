@@ -35,6 +35,9 @@ constexpr int FLAG_PASSWORD = 1 << 7;
 constexpr int FLAG_TEXT_NODE = 1 << 8;
 constexpr int FLAG_INPUT_NODE = 1 << 9;
 constexpr int FLAG_SCROLLABLE = 1 << 10;
+constexpr int FLAG_CHECKBOX_NODE = 1 << 11;
+constexpr int FLAG_SWITCH_NODE = 1 << 12;
+constexpr int FLAG_SELECT_NODE = 1 << 13;
 
 struct KairoSceneNode {
     int64_t id = 0;

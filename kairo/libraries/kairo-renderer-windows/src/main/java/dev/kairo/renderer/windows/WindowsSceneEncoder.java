@@ -23,6 +23,9 @@ public final class WindowsSceneEncoder {
     public static final int FLAG_TEXT_NODE = 1 << 8;
     public static final int FLAG_INPUT_NODE = 1 << 9;
     public static final int FLAG_SCROLLABLE = 1 << 10;
+    public static final int FLAG_CHECKBOX_NODE = 1 << 11;
+    public static final int FLAG_SWITCH_NODE = 1 << 12;
+    public static final int FLAG_SELECT_NODE = 1 << 13;
 
     public record EncodedVisualNode(
             String componentType,
@@ -69,10 +72,23 @@ public final class WindowsSceneEncoder {
         if ("Input".equals(componentType) || "TextArea".equals(componentType) || "Select".equals(componentType)) {
             flags |= FLAG_INPUT_NODE;
         }
+        if ("Checkbox".equals(componentType)) {
+            flags |= FLAG_CHECKBOX_NODE;
+        }
+        if ("Switch".equals(componentType)) {
+            flags |= FLAG_SWITCH_NODE;
+        }
+        if ("Select".equals(componentType)) {
+            flags |= FLAG_SELECT_NODE;
+        }
         if ("Scroll".equals(componentType) || "List".equals(componentType)) {
             flags |= FLAG_SCROLLABLE;
         }
         if (props != null) {
+            String checked = props.get("checked");
+            if ("true".equalsIgnoreCase(checked) || "1".equals(checked)) {
+                flags |= FLAG_CHECKED;
+            }
             String type = props.get("type");
             if ("password".equalsIgnoreCase(type) || "true".equalsIgnoreCase(props.get("password"))) {
                 flags |= FLAG_PASSWORD;
@@ -182,6 +198,7 @@ public final class WindowsSceneEncoder {
         String textContent = resolveTextContent(componentType, flags, props);
 
         return new EncodedVisualNode(
+                componentType,
                 safeBounds,
                 bgArgb,
                 borderArgb,

@@ -67,6 +67,29 @@ final class WindowsRendererTest {
         );
         assertThat(scrollNode.clipChildren()).isTrue();
         assertThat(scrollNode.visualFlags() & WindowsSceneEncoder.FLAG_SCROLLABLE).isNotZero();
+
+        WindowsSceneEncoder.EncodedVisualNode checkboxNode = WindowsSceneEncoder.encode(
+                "Checkbox",
+                ComputedStyle.empty(),
+                new LayoutBounds(0, 0, 160, 24),
+                Set.of(),
+                Map.of("label", "Remember me", "checked", "true")
+        );
+        assertThat(checkboxNode.componentType()).isEqualTo("Checkbox");
+        assertThat(checkboxNode.visualFlags() & WindowsSceneEncoder.FLAG_CHECKBOX_NODE).isNotZero();
+        assertThat(checkboxNode.visualFlags() & WindowsSceneEncoder.FLAG_CHECKED).isNotZero();
+        assertThat(checkboxNode.textContent()).isEqualTo("Remember me");
+
+        WindowsSceneEncoder.EncodedVisualNode switchNode = WindowsSceneEncoder.encode(
+                "Switch",
+                ComputedStyle.empty(),
+                new LayoutBounds(0, 0, 160, 24),
+                Set.of(),
+                Map.of("label", "Dark mode", "checked", "false")
+        );
+        assertThat(switchNode.componentType()).isEqualTo("Switch");
+        assertThat(switchNode.visualFlags() & WindowsSceneEncoder.FLAG_SWITCH_NODE).isNotZero();
+        assertThat(switchNode.visualFlags() & WindowsSceneEncoder.FLAG_CHECKED).isZero();
     }
 
     @Test
