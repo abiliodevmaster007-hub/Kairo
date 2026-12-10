@@ -25,6 +25,7 @@ public final class WindowsSceneEncoder {
     public static final int FLAG_SCROLLABLE = 1 << 10;
 
     public record EncodedVisualNode(
+            String componentType,
             LayoutBounds bounds,
             int backgroundArgb,
             int borderArgb,

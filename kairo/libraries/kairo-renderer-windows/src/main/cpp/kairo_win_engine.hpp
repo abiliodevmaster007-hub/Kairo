@@ -38,6 +38,7 @@ constexpr int FLAG_SCROLLABLE = 1 << 10;
 
 struct KairoSceneNode {
     int64_t id = 0;
+    std::wstring componentType;
     float x = 0.0f;
     float y = 0.0f;
     float width = 0.0f;
