@@ -79,6 +79,7 @@ public final class WindowsRenderer implements Renderer {
     @Override
     public void apply(List<RenderPatch> patchBatch) {
         engine.applyBatch(patchBatch);
+        engine.flushFrame();
     }
 
     @Override

@@ -898,6 +898,7 @@ LRESULT KairoWinEngine::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             args[1].f = static_cast<float>(GET_Y_LPARAM(lParam)) / dpiScale_;
             args[2].i = 0;
             notifyMouse("onMouseUp", "(FFI)V", args);
+            PostMessage(hwnd, WM_KAIRO_UI_SIGNAL, 0, 0);
             return 0;
         }
         case WM_MOUSEWHEEL: {
@@ -909,16 +910,19 @@ LRESULT KairoWinEngine::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             args[1].f = static_cast<float>(pt.y) / dpiScale_;
             args[2].f = (static_cast<float>(wheelDelta) / 120.0f) * 48.0f;
             notifyMouse("onMouseWheel", "(FFF)V", args);
+            PostMessage(hwnd, WM_KAIRO_UI_SIGNAL, 0, 0);
             return 0;
         }
         case WM_KEYDOWN: {
             bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
             bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             notifyKeyDown(static_cast<int>(wParam), shift, ctrl);
+            PostMessage(hwnd, WM_KAIRO_UI_SIGNAL, 0, 0);
             return 0;
         }
         case WM_CHAR: {
             notifyCharInput(static_cast<jchar>(wParam));
+            PostMessage(hwnd, WM_KAIRO_UI_SIGNAL, 0, 0);
             return 0;
         }
         case WM_KAIRO_UI_SIGNAL: {
