@@ -8,7 +8,7 @@ Módulo independente para empacotamento nativo de aplicações Kairo para Window
 - `native/<arch>/kairo_render_win.dll` — Motor nativo Win32 + Direct2D 1.1 + DirectWrite compilado com CMake + MSVC
 - `app/libs/` — JARs do runtime Kairo (`kairo-platform-windows`, `kairo-renderer-windows`, `kairo-runtime`, etc.)
 - `app/kairo/` — Manifestos XML (`routes.xml`, `screens/`, `fragments/`) e folhas `.kcss` da aplicação
-- `bin/KairoLauncher.cmd` — Ponto de entrada `Windows.FullTrustApplication` invocando `runtime\bin\java.exe` com `-Dkairo.windows.nativeLib`
+- `bin/KairoLauncher.exe` — Executável Win32 (`Windows.FullTrustApplication`) que inicia a JRE incluída com `native/<arch>/kairo_render_win.dll` (Direct2D 1.1 / DirectWrite) e `app/kairo/`
 
 ## Pré-requisitos
 - **JDK 17+** (inclui `jlink`)

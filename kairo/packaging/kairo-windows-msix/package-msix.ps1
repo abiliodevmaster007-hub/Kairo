@@ -272,16 +272,19 @@ Set-Content -Path (Join-Path $stagingDir "AppxManifest.xml") -Value $manifest -E
 
 $binDir = Join-Path $stagingDir "bin"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-$launcherContent = @"
+$launcherExe = Get-ChildItem -Path $cmakeBuildDir -Filter "KairoLauncher.exe" -Recurse | Select-Object -First 1
+if (-not $launcherExe) {
+    throw "Missing KairoLauncher.exe after CMake build"
+}
+Copy-Item $launcherExe.FullName (Join-Path $binDir "KairoLauncher.exe") -Force
+Copy-Item $launcherExe.FullName (Join-Path $stagingDir "KairoLogin.exe") -Force
+
+$debugCmdContent = @"
 @echo off
 set APP_ROOT=%~dp0..
-if exist "%APP_ROOT%\runtime\bin\javaw.exe" (
-  "%APP_ROOT%\runtime\bin\javaw.exe" -Dkairo.windows.nativeLib="%APP_ROOT%\native\$Arch\kairo_render_win.dll" -cp "%APP_ROOT%\app\libs\*" dev.kairo.platform.windows.KairoWindowsApplication --dir "%APP_ROOT%\app" --title "$DisplayName" --app-id kairo-login --no-watch
-) else (
-  "%APP_ROOT%\runtime\bin\java.exe" -Dkairo.windows.nativeLib="%APP_ROOT%\native\$Arch\kairo_render_win.dll" -cp "%APP_ROOT%\app\libs\*" dev.kairo.platform.windows.KairoWindowsApplication --dir "%APP_ROOT%\app" --title "$DisplayName" --app-id kairo-login --no-watch
-)
+"%APP_ROOT%\runtime\bin\java.exe" -Dkairo.windows.nativeLib="%APP_ROOT%\native\$Arch\kairo_render_win.dll" -cp "%APP_ROOT%\app\libs\*" dev.kairo.platform.windows.KairoWindowsApplication --dir "%APP_ROOT%\app" --title "$DisplayName" --app-id kairo-login --no-watch
 "@
-Set-Content -Path (Join-Path $binDir "KairoLauncher.cmd") -Value $launcherContent -Encoding ASCII
+Set-Content -Path (Join-Path $binDir "KairoLogin-Debug.cmd") -Value $debugCmdContent -Encoding ASCII
 
 Write-Host "[KairoMSIX] Packaging MSIX via $makeAppxExe..."
 & $makeAppxExe pack /o /d $stagingDir /p $outputMsix

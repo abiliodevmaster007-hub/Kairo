@@ -32,7 +32,7 @@
   <Applications>
     <Application
       Id="KairoApp"
-      Executable="bin\KairoLauncher.cmd"
+      Executable="bin\KairoLauncher.exe"
       EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="{{DISPLAY_NAME}}"

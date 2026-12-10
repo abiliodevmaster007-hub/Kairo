@@ -149,22 +149,20 @@ public final class MsixPackagerCommand {
 
             Path launcherDir = plan.stagingDir().resolve("bin");
             Files.createDirectories(launcherDir);
-            String launcherCmd = "@echo off\r\n"
+            String debugCmd = "@echo off\r\n"
                     + "set APP_ROOT=%~dp0..\r\n"
-                    + "if exist \"%APP_ROOT%\\runtime\\bin\\javaw.exe\" (\r\n"
-                    + "  \"%APP_ROOT%\\runtime\\bin\\javaw.exe\" "
+                    + "\"%APP_ROOT%\\runtime\\bin\\java.exe\" "
                     + "-Dkairo.windows.nativeLib=\"%APP_ROOT%\\native\\" + plan.arch() + "\\kairo_render_win.dll\" "
                     + "-cp \"%APP_ROOT%\\app\\libs\\*\" dev.kairo.platform.windows.KairoWindowsApplication "
-                    + "--dir \"%APP_ROOT%\\app\" --title \"" + config.displayName() + "\" --no-watch\r\n"
-                    + ") else (\r\n"
-                    + "  \"%APP_ROOT%\\runtime\\bin\\java.exe\" "
-                    + "-Dkairo.windows.nativeLib=\"%APP_ROOT%\\native\\" + plan.arch() + "\\kairo_render_win.dll\" "
-                    + "-cp \"%APP_ROOT%\\app\\libs\\*\" dev.kairo.platform.windows.KairoWindowsApplication "
-                    + "--dir \"%APP_ROOT%\\app\" --title \"" + config.displayName() + "\" --no-watch\r\n"
-                    + ")\r\n";
-            Files.writeString(launcherDir.resolve("KairoLauncher.cmd"), launcherCmd, StandardCharsets.US_ASCII);
+                    + "--dir \"%APP_ROOT%\\app\" --title \"" + config.displayName() + "\" --no-watch\r\n";
+            Files.writeString(launcherDir.resolve("KairoLogin-Debug.cmd"), debugCmd, StandardCharsets.US_ASCII);
 
+            boolean stagedBuiltArtifacts = false;
             for (List<String> cmd : plan.commands()) {
+                if (!stagedBuiltArtifacts && !cmd.isEmpty() && cmd.get(0).toLowerCase(Locale.ROOT).contains("makeappx")) {
+                    stageBuiltNativeBinaries(plan);
+                    stagedBuiltArtifacts = true;
+                }
                 out.println("-> Executing: " + String.join(" ", cmd));
                 ProcessBuilder pb = new ProcessBuilder(cmd)
                         .directory(plan.kairoRoot().toFile())
@@ -298,6 +296,26 @@ public final class MsixPackagerCommand {
         }
     }
 
+    private static void stageBuiltNativeBinaries(MsixPlan plan) throws IOException {
+        if (!Files.isDirectory(plan.cmakeBuildDir())) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(plan.cmakeBuildDir(), 4)) {
+            for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                String name = file.getFileName().toString();
+                if ("kairo_render_win.dll".equalsIgnoreCase(name)) {
+                    Path dllOut = plan.stagingDir().resolve("native/" + plan.arch() + "/kairo_render_win.dll");
+                    Files.createDirectories(dllOut.getParent());
+                    Files.copy(file, dllOut, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } else if ("KairoLauncher.exe".equalsIgnoreCase(name)) {
+                    Path exeOut = plan.stagingDir().resolve("bin/KairoLauncher.exe");
+                    Files.createDirectories(exeOut.getParent());
+                    Files.copy(file, exeOut, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+    }
+
     private static void stageLogoAssets(Path assetsDir) throws IOException {
         Files.createDirectories(assetsDir);
         // Verified 1x1 dark (#09090B) RGBA PNG placeholder when invoked directly without package-msix.ps1
@@ -374,7 +392,7 @@ public final class MsixPackagerCommand {
               <Applications>
                 <Application
                   Id="KairoApp"
-                  Executable="bin\\KairoLauncher.cmd"
+                  Executable="bin\\KairoLauncher.exe"
                   EntryPoint="Windows.FullTrustApplication">
                   <uap:VisualElements
                     DisplayName="{{DISPLAY_NAME}}"

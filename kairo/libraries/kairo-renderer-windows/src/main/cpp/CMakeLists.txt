@@ -43,3 +43,28 @@ set_target_properties(kairo_render_win PROPERTIES
     PREFIX ""
     OUTPUT_NAME "kairo_render_win"
 )
+
+add_executable(KairoLauncher WIN32
+    kairo_launcher.cpp
+)
+
+target_compile_definitions(KairoLauncher PRIVATE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+)
+
+if (MSVC)
+    target_compile_options(KairoLauncher PRIVATE /W4 /EHsc /utf-8)
+else()
+    target_compile_options(KairoLauncher PRIVATE -Wall -Wextra)
+endif()
+
+target_link_libraries(KairoLauncher PRIVATE
+    user32
+)
+
+set_target_properties(KairoLauncher PROPERTIES
+    OUTPUT_NAME "KairoLauncher"
+)
