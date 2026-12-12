@@ -46,6 +46,7 @@ public final class KairoCli {
                 case "run" -> new GradleRunner().execute(GradleRunner.Action.RUN, workDir, out, err);
                 case "clean" -> new GradleRunner().execute(GradleRunner.Action.CLEAN, workDir, out, err);
                 case "test" -> new GradleRunner().execute(GradleRunner.Action.TEST, workDir, out, err);
+                case "extension" -> new ExtensionCommand().execute(args, workDir, out, err);
                 case "--version", "-v" -> {
                     out.println(VERSION);
                     yield 0;
@@ -278,6 +279,7 @@ public final class KairoCli {
                   kairo run [--dir <pasta>]                               Instalar no emulador/dispositivo
                   kairo clean [--dir <pasta>]                             Limpar build Gradle
                   kairo test [--dir <pasta>]                              Correr suites JVM + ArchUnit
+                  kairo extension <create|inspect|install|list|remove>    Gerir extensões dinâmicas Kairo
                 """);
     }
 }

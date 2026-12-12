@@ -53,7 +53,10 @@ final class KairoArchitectureTest {
             "dev.kairo.async..",
             "dev.kairo.resources..",
             "dev.kairo.renderer.api..",
+            "dev.kairo.api..",
             "dev.kairo.runtime..",
+            "dev.kairo.extension..",
+            "dev.kairo.extensions..",
             "dev.kairo.inspector..",
             "dev.kairo.testkit.."
     };
@@ -134,6 +137,23 @@ final class KairoArchitectureTest {
                         "dev.kairo.platform.windows.."
                 )
                 .because("RenderHandle and Renderer contracts must protect v2 portability")
+                .check(ALL_CLASSES);
+    }
+
+    @Test
+    void publicApiMustRemainDecoupledFromRuntimes() {
+        noClasses()
+                .that().resideInAPackage("dev.kairo.api..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "dev.kairo.runtime..",
+                        "dev.kairo.extension.runtime..",
+                        "dev.kairo.extensions..",
+                        "android..",
+                        "androidx..",
+                        "dev.kairo.renderer.windows..",
+                        "dev.kairo.platform.windows.."
+                )
+                .because("kairo-api defines stable public extension contracts decoupled from core/extension runtimes and platform hosts")
                 .check(ALL_CLASSES);
     }
 

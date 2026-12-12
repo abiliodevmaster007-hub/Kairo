@@ -156,9 +156,14 @@ public final class DeclarativeModelValidator {
         if (compDef != null) {
             Map<String, Class<?>> compLocals = new LinkedHashMap<>();
             Map<String, Class<?>> compElemLocals = new LinkedHashMap<>();
+            for (String declaredProp : compDef.declaredProps()) {
+                if (declaredProp != null && !declaredProp.isBlank() && scope.resolveRoot(declaredProp) == null) {
+                    compLocals.put(declaredProp, Object.class);
+                }
+            }
             for (Map.Entry<String, String> literalProp : node.properties().entrySet()) {
                 if (!literalProp.getKey().startsWith("__")) {
-                    compLocals.put(literalProp.getKey(), String.class);
+                    compLocals.put(literalProp.getKey(), inferLiteralComponentPropType(literalProp.getValue()));
                 }
             }
             for (BindingSpec binding : node.bindings().values()) {
@@ -254,6 +259,16 @@ public final class DeclarativeModelValidator {
         for (NodeIR child : node.children()) {
             validateNode(child, document, registry, rootMeta, scope, componentEventRedirects, bag);
         }
+    }
+
+    private static Class<?> inferLiteralComponentPropType(String rawValue) {
+        if (rawValue != null) {
+            String trimmed = rawValue.trim();
+            if ("true".equalsIgnoreCase(trimmed) || "false".equalsIgnoreCase(trimmed)) {
+                return Boolean.class;
+            }
+        }
+        return String.class;
     }
 
     private static Class<?> resolveExpectedPropType(ComponentDescriptor descriptor, String propName) {

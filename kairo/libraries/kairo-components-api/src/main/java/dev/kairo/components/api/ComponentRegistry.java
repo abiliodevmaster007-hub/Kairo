@@ -40,6 +40,13 @@ public final class ComponentRegistry {
         }
     }
 
+    public boolean unregister(String tag) {
+        if (tag == null) return false;
+        boolean removedDesc = descriptors.remove(tag) != null;
+        boolean removedExp = customExpanders.remove(tag) != null;
+        return removedDesc || removedExp;
+    }
+
     public boolean contains(String tag) {
         return descriptors.containsKey(tag);
     }

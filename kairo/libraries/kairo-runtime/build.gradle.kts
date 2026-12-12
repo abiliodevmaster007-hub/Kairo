@@ -1,5 +1,6 @@
 dependencies {
     api(project(":libraries:kairo-core"))
+    api(project(":libraries:kairo-api"))
     api(project(":libraries:kairo-async"))
     api(project(":libraries:kairo-ir"))
     api(project(":libraries:kairo-style"))

@@ -32,4 +32,8 @@ public final class CapabilityRegistry {
         Capability cap = capabilities.get(id);
         return cap != null && cap.isAvailable();
     }
+
+    public boolean unregister(String id) {
+        return id != null && capabilities.remove(id) != null;
+    }
 }

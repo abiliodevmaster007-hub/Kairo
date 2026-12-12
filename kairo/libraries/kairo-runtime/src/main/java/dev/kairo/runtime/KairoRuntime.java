@@ -1,5 +1,7 @@
 package dev.kairo.runtime;
 
+import dev.kairo.api.extension.RendererDelegate;
+import dev.kairo.api.extension.RendererDelegateRegistry;
 import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.components.api.ComponentDescriptor;
 import dev.kairo.components.api.ComponentRegistry;
@@ -302,6 +304,8 @@ public final class KairoRuntime {
     private final CopyOnWriteArrayList<Consumer<HotReloadOutcome>> hotReloadOutcomeListeners = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<Runnable> frameListeners = new CopyOnWriteArrayList<>();
     private OfflineSyncQueue offlineSyncQueue = new OfflineSyncQueue();
+    private RendererDelegateRegistry rendererDelegateRegistry;
+    private final Map<KairoId, String> activeDelegateNodes = new LinkedHashMap<>();
 
     public KairoRuntime(ComponentRegistry registry, Renderer renderer) {
         this(registry, renderer, new NavigationController());
@@ -317,6 +321,24 @@ public final class KairoRuntime {
 
     public NavigationController navigation() {
         return navigation;
+    }
+
+    public void setRendererDelegateRegistry(RendererDelegateRegistry registry) {
+        this.rendererDelegateRegistry = registry;
+        layoutEngine.invalidateLeafCache();
+    }
+
+    public RendererDelegateRegistry rendererDelegateRegistry() {
+        return rendererDelegateRegistry;
+    }
+
+    public void notifyExtensionsChanged() {
+        parsedDocumentCache.clear();
+        bindingCache.clear();
+        layoutEngine.invalidateLeafCache();
+        if (runtimeState == RuntimeState.MOUNTED && lifecycleScope.isMounted()) {
+            recompute();
+        }
     }
 
     public Router router() {
@@ -1322,9 +1344,11 @@ public final class KairoRuntime {
         runtimeState = RuntimeState.UNMOUNTING;
         try {
             if (mountedRootId != null) {
+                unmountActiveDelegates();
                 renderer.unmountRoot(mountedRootId);
                 mountedRootId = null;
             } else if (currentTree != null) {
+                unmountActiveDelegates();
                 renderer.unmountRoot(currentTree.id());
             }
             for (KairoId id : new ArrayList<>(nodeIndex.keySet())) {
@@ -2839,7 +2863,7 @@ public final class KairoRuntime {
 
             long layoutStart = System.nanoTime();
             LayoutEngine.LayoutNode layoutRoot = toLayoutNode(built);
-            LayoutEngine.LayoutResult layoutResult = layoutEngine.compute(layoutRoot, viewport, renderer.leafMeasurer());
+            LayoutEngine.LayoutResult layoutResult = layoutEngine.compute(layoutRoot, viewport, resolveEffectiveLeafMeasurer());
             applyBounds(built, layoutResult.boundsByNode());
             long layoutNanos = Math.max(0L, System.nanoTime() - layoutStart);
             int layoutNodesProcessed = layoutResult.boundsByNode().size();
@@ -3446,7 +3470,7 @@ public final class KairoRuntime {
                 combinedClasses.add(cls);
             }
         }
-        String effectiveId = invocation.logicalId() != null ? invocation.logicalId() : projected.logicalId();
+        String effectiveId = projected.logicalId() != null ? projected.logicalId() : invocation.logicalId();
         NodeIR normalized = new NodeIR(
                 projected.componentType(),
                 effectiveId,
@@ -4340,8 +4364,103 @@ public final class KairoRuntime {
         }
     }
 
+    private LayoutEngine.LeafMeasurer resolveEffectiveLeafMeasurer() {
+        LayoutEngine.LeafMeasurer base = renderer.leafMeasurer();
+        RendererDelegateRegistry reg = this.rendererDelegateRegistry;
+        if (reg == null) {
+            return base;
+        }
+        String backend = renderer.capabilities() != null ? renderer.capabilities().backendName() : RendererDelegate.ALL_BACKENDS;
+        return (node, constraints) -> {
+            RendererDelegate delegate = reg.find(node.componentType(), backend);
+            if (delegate != null) {
+                LayoutEngine.LeafMeasurer custom = delegate.leafMeasurer();
+                if (custom != null) {
+                    return custom.measure(node, constraints);
+                }
+            }
+            return base.measure(node, constraints);
+        };
+    }
+
+    private void unmountActiveDelegates() {
+        RendererDelegateRegistry reg = this.rendererDelegateRegistry;
+        if (reg == null || activeDelegateNodes.isEmpty()) {
+            activeDelegateNodes.clear();
+            return;
+        }
+        String backend = renderer.capabilities() != null ? renderer.capabilities().backendName() : RendererDelegate.ALL_BACKENDS;
+        for (Map.Entry<KairoId, String> entry : new ArrayList<>(activeDelegateNodes.entrySet())) {
+            RendererDelegate delegate = reg.find(entry.getValue(), backend);
+            if (delegate != null) {
+                delegate.onUnmountNode(entry.getKey(), entry.getValue());
+            }
+        }
+        activeDelegateNodes.clear();
+    }
+
     private void applyPatches(List<RenderPatch> patches) {
         renderer.apply(patches);
         patchHistory.add(patches);
+        dispatchDelegatesForPatches(patches);
+    }
+
+    private void dispatchDelegatesForPatches(List<RenderPatch> patches) {
+        RendererDelegateRegistry reg = this.rendererDelegateRegistry;
+        if (reg == null || patches == null || patches.isEmpty()) {
+            return;
+        }
+        String backend = renderer.capabilities() != null ? renderer.capabilities().backendName() : RendererDelegate.ALL_BACKENDS;
+        for (int i = 0; i < patches.size(); i++) {
+            RenderPatch patch = patches.get(i);
+            if (patch instanceof RenderPatch.CreateNode create) {
+                RendererDelegate delegate = reg.find(create.componentType(), backend);
+                if (delegate != null) {
+                    activeDelegateNodes.put(create.id(), create.componentType());
+                    delegate.onMountNode(create.id(), create.componentType(), create.props(), create.style());
+                }
+            } else if (patch instanceof RenderPatch.UpdateProp propPatch) {
+                String compType = activeDelegateNodes.get(propPatch.id());
+                if (compType != null) {
+                    RendererDelegate delegate = reg.find(compType, backend);
+                    VirtualNode vNode = nodeIndex.get(propPatch.id());
+                    if (delegate != null && vNode != null) {
+                        delegate.onUpdateProps(propPatch.id(), compType, vNode.props(), vNode.style());
+                    }
+                }
+            } else if (patch instanceof RenderPatch.UpdateStyle stylePatch) {
+                String compType = activeDelegateNodes.get(stylePatch.id());
+                if (compType != null) {
+                    RendererDelegate delegate = reg.find(compType, backend);
+                    VirtualNode vNode = nodeIndex.get(stylePatch.id());
+                    if (delegate != null && vNode != null) {
+                        delegate.onUpdateProps(stylePatch.id(), compType, vNode.props(), stylePatch.style());
+                    }
+                }
+            } else if (patch instanceof RenderPatch.UpdateBounds boundsPatch) {
+                String compType = activeDelegateNodes.get(boundsPatch.id());
+                if (compType != null) {
+                    RendererDelegate delegate = reg.find(compType, backend);
+                    VirtualNode vNode = nodeIndex.get(boundsPatch.id());
+                    if (delegate != null) {
+                        delegate.onUpdateBounds(
+                                boundsPatch.id(),
+                                compType,
+                                boundsPatch.bounds(),
+                                vNode != null ? vNode.props() : Map.of(),
+                                vNode != null ? vNode.style() : ComputedStyle.empty()
+                        );
+                    }
+                }
+            } else if (patch instanceof RenderPatch.RemoveNode removePatch) {
+                String compType = activeDelegateNodes.remove(removePatch.id());
+                if (compType != null) {
+                    RendererDelegate delegate = reg.find(compType, backend);
+                    if (delegate != null) {
+                        delegate.onUnmountNode(removePatch.id(), compType);
+                    }
+                }
+            }
+        }
     }
 }

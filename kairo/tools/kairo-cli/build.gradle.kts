@@ -22,6 +22,8 @@ dependencies {
     implementation(project(":libraries:kairo-platform-web"))
     implementation(project(":libraries:kairo-platform-windows"))
     implementation(project(":libraries:kairo-runtime"))
+    implementation(project(":libraries:kairo-api"))
+    implementation(project(":libraries:kairo-extension-runtime"))
     implementation(project(":libraries:kairo-resources"))
     runtimeOnly(project(":examples:login-slice"))
 }

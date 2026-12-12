@@ -1,0 +1,11 @@
+{
+  "id": "charts",
+  "name": "Kairo Charts",
+  "version": "1.0.0",
+  "kairoVersion": "*",
+  "entryPoint": "dev.kairo.extensions.charts.ChartsExtension",
+  "description": "Official starter Charts extension providing <Chart /> component and ChartDataService.",
+  "author": "Kairo",
+  "discoveryMode": "SERVICE_LOADER",
+  "dependencies": []
+}

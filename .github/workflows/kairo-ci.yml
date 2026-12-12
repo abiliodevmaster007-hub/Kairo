@@ -55,7 +55,8 @@ jobs:
             libraries/kairo-lifecycle libraries/kairo-layout libraries/kairo-components-api \
             libraries/kairo-components-basic libraries/kairo-components-input libraries/kairo-components-form \
             libraries/kairo-components-list libraries/kairo-components-navigation libraries/kairo-navigation libraries/kairo-async \
-            libraries/kairo-resources libraries/kairo-renderer-api libraries/kairo-runtime \
+            libraries/kairo-resources libraries/kairo-renderer-api libraries/kairo-api libraries/kairo-runtime \
+            libraries/kairo-extension-runtime libraries/kairo-extensions \
             libraries/kairo-inspector libraries/kairo-testkit libraries/kairo-renderer-web libraries/kairo-platform-web examples/gallery tests/web-tests; then
             echo "ERROR: Forbidden platform import detected in neutral module!"
             exit 1
