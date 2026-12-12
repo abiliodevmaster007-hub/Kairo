@@ -48,7 +48,7 @@ public final class SlotProjection {
         Map<String, List<NodeIR>> slots = new LinkedHashMap<>();
         if (invocation == null) return slots;
         for (NodeIR child : invocation.children()) {
-            if ("slot".equals(child.componentType())) {
+            if ("slot".equalsIgnoreCase(child.componentType())) {
                 String name = child.slotName() != null ? child.slotName() : child.properties().getOrDefault("name", DEFAULT_SLOT);
                 slots.computeIfAbsent(name, ignored -> new ArrayList<>()).addAll(child.children());
             } else {
@@ -66,7 +66,7 @@ public final class SlotProjection {
      */
     public static NodeIR projectSlots(NodeIR templateNode, Map<String, NodeIR> namedSlots) {
         if (templateNode == null) return null;
-        if ("slot".equals(templateNode.componentType())) {
+        if ("slot".equalsIgnoreCase(templateNode.componentType())) {
             String slotName = templateNode.slotName() != null
                     ? templateNode.slotName()
                     : templateNode.properties().getOrDefault("name", DEFAULT_SLOT);

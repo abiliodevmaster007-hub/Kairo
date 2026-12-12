@@ -36,7 +36,7 @@ public final class SemanticIRValidator {
             ComponentRegistry registry,
             Diagnostic.Bag bag) {
         String tag = node.componentType();
-        if ("slot".equals(tag) || "template".equals(tag)) {
+        if ("slot".equalsIgnoreCase(tag) || "template".equalsIgnoreCase(tag)) {
             for (NodeIR child : node.children()) {
                 validateNode(child, document, registry, bag);
             }

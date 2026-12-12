@@ -153,6 +153,23 @@ public final class ExpressionEvaluator {
             );
         }
 
+        public EvaluationScope childWithModel(
+                Object childModel,
+                Map<String, Object> childLocals,
+                Map<String, WritableBinding> childWritables) {
+            ModelMetadata childMeta = childModel != null ? UIModelIntrospector.introspect(childModel) : null;
+            return new EvaluationScope(
+                    childModel,
+                    childMeta,
+                    effectiveLookup(),
+                    effectiveI18n(),
+                    effectiveI18nSource(),
+                    childLocals == null ? Map.of() : childLocals,
+                    childWritables == null ? Map.of() : childWritables,
+                    this
+            );
+        }
+
         private UIStateSourceLookup effectiveLookup() {
             if (uiStateLookup != null) return uiStateLookup;
             return parent != null ? parent.effectiveLookup() : null;
@@ -178,6 +195,10 @@ public final class ExpressionEvaluator {
 
         public boolean isNested() {
             return parent != null;
+        }
+
+        public EvaluationScope parent() {
+            return parent;
         }
 
         public Object lookupRootRaw(String name) {

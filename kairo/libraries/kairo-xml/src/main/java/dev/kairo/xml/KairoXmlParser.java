@@ -254,7 +254,7 @@ public final class KairoXmlParser {
                 }
             }
 
-            if ("slot".equals(tag) && slotName == null) {
+            if ("slot".equalsIgnoreCase(tag) && slotName == null) {
                 slotName = "default";
             }
             Frame frame = new Frame(tag, id, keyExpr, slotName, classes, sourceLoc);
@@ -296,11 +296,15 @@ public final class KairoXmlParser {
                 }
                 return;
             }
-            if ("component".equals(completed.tag)) {
+            if ("component".equalsIgnoreCase(completed.tag)) {
                 String compName = completed.props.get("name");
                 if (compName == null || compName.isBlank()) {
                     diagnostics.error("XML_COMPONENT_MISSING_NAME", "<component> requires a 'name' attribute", completed.location);
                     return;
+                }
+                String targetClass = completed.props.get("target");
+                if (targetClass == null || targetClass.isBlank()) {
+                    targetClass = completed.props.get("class");
                 }
                 List<String> declaredProps = new ArrayList<>();
                 String rawProps = completed.props.get("props");
@@ -322,7 +326,7 @@ public final class KairoXmlParser {
                     return;
                 }
                 componentDefinitions.put(compName.trim(),
-                        new ComponentDefinition(compName.trim(), declaredProps, templateRoot, completed.location));
+                        new ComponentDefinition(compName.trim(), targetClass != null ? targetClass.trim() : null, declaredProps, templateRoot, completed.location));
                 return;
             }
             if ("kairo".equals(completed.tag)) {

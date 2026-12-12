@@ -265,6 +265,7 @@ public final class KairoRuntime {
     private boolean strictConsistencyChecks;
     private NodeIR rootIR;
     private Map<String, ComponentDefinition> componentDefinitions = Map.of();
+    private final Map<String, Object> componentControllers = new LinkedHashMap<>();
     private CssStylesheet stylesheet;
     private Object model;
     private ModelMetadata modelMetadata;
@@ -1342,6 +1343,7 @@ public final class KairoRuntime {
             virtualListWindows.clear();
             focusedNodeId = null;
             hoveredNodeId = null;
+            componentControllers.clear();
             recomputeQueued = false;
             lifecycleScope.onUnmount();
             currentTree = null;
@@ -1837,6 +1839,10 @@ public final class KairoRuntime {
     private Object instantiateTargetModel(IRDocument doc, String viewPath) {
         NodeIR root = doc != null ? doc.root() : null;
         String targetClassName = root != null ? root.properties().get("target") : null;
+        return instantiateTargetClass(targetClassName, "view '" + viewPath + "'");
+    }
+
+    private Object instantiateTargetClass(String targetClassName, String contextName) {
         if (targetClassName == null || targetClassName.trim().isEmpty()) {
             return new KairoScreen() {};
         }
@@ -1847,7 +1853,7 @@ public final class KairoRuntime {
             cls = Class.forName(fqcn, true, cl != null ? cl : KairoRuntime.class.getClassLoader());
         } catch (ClassNotFoundException ex) {
             throw new IllegalStateException(
-                    "Cannot find target class '" + fqcn + "' declared in view '" + viewPath + "'",
+                    "Cannot find target class '" + fqcn + "' declared in " + contextName,
                     ex
             );
         }
@@ -1861,13 +1867,13 @@ public final class KairoRuntime {
             return ctor.newInstance();
         } catch (NoSuchMethodException ex) {
             throw new IllegalStateException(
-                    "Target class '" + fqcn + "' declared in view '" + viewPath
-                            + "' must declare a zero-argument constructor",
+                    "Target class '" + fqcn + "' declared in " + contextName
+                            + " must declare a zero-argument constructor",
                     ex
             );
         } catch (InstantiationException | IllegalAccessException ex) {
             throw new IllegalStateException(
-                    "Failed to instantiate target class '" + fqcn + "' declared in view '" + viewPath + "'",
+                    "Failed to instantiate target class '" + fqcn + "' declared in " + contextName,
                     ex
             );
         } catch (InvocationTargetException ex) {
@@ -1876,7 +1882,7 @@ public final class KairoRuntime {
                 throw re;
             }
             throw new IllegalStateException(
-                    "Constructor of target class '" + fqcn + "' failed for view '" + viewPath + "'",
+                    "Constructor of target class '" + fqcn + "' failed for " + contextName,
                     cause
             );
         }
@@ -2239,6 +2245,28 @@ public final class KairoRuntime {
                         : actionModel;
                 resolved.metadata().invoke(targetObj, explicitArgs, eventPayload);
                 return;
+            }
+        }
+        if (binding.scope() != null && binding.scope().parent() != null) {
+            ExpressionEvaluator.EvaluationScope pScope = binding.scope().parent();
+            Object parentModel = pScope.model();
+            ModelMetadata parentMeta = pScope.metadata();
+            if (parentModel != null && parentMeta != null) {
+                ModelMetadata.ResolvedAction resolved = parentMeta.resolveAction(actionName);
+                if (resolved != null) {
+                    Object targetObj = resolved.onStateTarget() && parentModel instanceof KairoView<?> kv
+                            ? kv.state()
+                            : parentModel;
+                    resolved.metadata().invoke(targetObj, explicitArgs, eventPayload);
+                    return;
+                }
+            }
+            if (parentModel instanceof ScreenModel sm) {
+                Runnable legacyAction = sm.actions().get(actionName);
+                if (legacyAction != null) {
+                    legacyAction.run();
+                    return;
+                }
             }
         }
         if ("navigate".equals(actionName) && explicitArgs.size() == 1 && explicitArgs.get(0) != null) {
@@ -3181,7 +3209,14 @@ public final class KairoRuntime {
                 compWritables.put(propName, wb);
             }
         }
-        ExpressionEvaluator.EvaluationScope compScope = callerScope.child(compProps, compWritables);
+        ExpressionEvaluator.EvaluationScope compScope;
+        if (def.targetClass() != null && !def.targetClass().isBlank()) {
+            String instanceKey = pathKey + "::" + def.name();
+            Object controller = componentControllers.computeIfAbsent(instanceKey, k -> instantiateTargetClass(def.targetClass(), "component '" + def.name() + "'"));
+            compScope = callerScope.childWithModel(controller, compProps, compWritables);
+        } else {
+            compScope = callerScope.child(compProps, compWritables);
+        }
 
         Map<String, ActionBinding> mergedEventRedirects = new LinkedHashMap<>();
         for (Map.Entry<String, String> ev : invocation.eventHandlers().entrySet()) {
