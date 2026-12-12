@@ -59,9 +59,9 @@ final class XmlDeclarativeComponentTest {
                   </component>
 
                   <Column id="root">
-                    <Notificacao 
-                      title="{state.parentTitle}" 
-                      severity="warning" 
+                    <Notificacao
+                      title="{parentTitle}"
+                      severity="warning"
                       dismissible="true">
                       <Text slot="content" id="customSlotText">Atenção requerida na base de dados.</Text>
                     </Notificacao>
@@ -104,9 +104,9 @@ final class XmlDeclarativeComponentTest {
         String xml = """
                 <Screen id="main">
                   <component name="WidgetBadge" target="dev.kairo.runtime.XmlDeclarativeComponentTest$NotificationController">
-                    <Row id="badgeRow" class="badge-row" onClick="onNotificationClicked">
+                    <Box id="badgeBox" class="badge-row" onClick="onNotificationClicked">
                       <Text id="badgeText" value="{badge}"/>
-                    </Row>
+                    </Box>
                   </component>
 
                   <Column id="root">
@@ -127,9 +127,9 @@ final class XmlDeclarativeComponentTest {
         assertThat(textNode).isNotNull();
         assertThat(textNode.props.get("value")).isEqualTo("NEW");
 
-        FakeRenderer.FakeNode rowNode = renderer.findByLogicalId("badgeRow");
-        assertThat(rowNode).isNotNull();
-        renderer.dispatch(new CommonEvents.ClickEvent(rowNode.id()));
+        FakeRenderer.FakeNode boxNode = renderer.findByLogicalId("badgeBox");
+        assertThat(boxNode).isNotNull();
+        renderer.dispatch(new CommonEvents.ClickEvent(boxNode.id()));
 
         assertThat(renderer.findByLogicalId("badgeText").props.get("value")).isEqualTo("READ");
 
@@ -157,7 +157,7 @@ final class XmlDeclarativeComponentTest {
                 <Screen id="home" target="dev.kairo.runtime.XmlDeclarativeComponentTest$ParentScreenModel">
                   <import src="../components/notificacao.xml" as="Notificacao"/>
                   <Column id="root">
-                    <Notificacao title="{state.parentTitle}" dismissible="true"/>
+                    <Notificacao title="{parentTitle}" dismissible="true"/>
                   </Column>
                 </Screen>
                 """;
