@@ -1,0 +1,6 @@
+<Routes start="dashboard">
+  <Route name="dashboard" path="/" view="screens/dashboard.xml"/>
+  <Route name="analytics" path="/analytics" view="screens/analytics.xml"/>
+  <Route name="users" path="/users" view="screens/users.xml"/>
+  <Route name="settings" path="/settings" view="screens/settings.xml"/>
+</Routes>

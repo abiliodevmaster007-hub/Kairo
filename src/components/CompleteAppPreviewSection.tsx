@@ -371,7 +371,7 @@ export function CompleteAppPreviewSection({ lang }: CompleteAppPreviewSectionPro
   const codeSnippets: Record<string, { label: string; file: string; code: string }> = {
     routes: {
       label: 'routes.xml',
-      file: 'examples/login-slice/src/main/res/kairo/routes.xml',
+      file: 'examples/enterprise-dashboard/src/main/res/kairo/routes.xml',
       code: `<Routes initial="login">
     <Route name="login" view="login.xml" history="false" transition="fade"/>
     <Route name="main" view="main.xml" initialRoute="dashboard" transition="fade">

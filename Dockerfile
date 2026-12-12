@@ -22,4 +22,4 @@ COPY --from=build /app /app
 ENV PORT=3030
 EXPOSE 3030
 
-CMD ["sh", "-c", "echo \"[docker-runtime] Starting Kairo Web on port ${PORT:-3030}\" && exec ./tools/kairo-cli/build/install/kairo/bin/kairo web --dir /app/examples/login-slice/src/main/res --port ${PORT:-3030}"]
+CMD ["sh", "-c", "echo \"[docker-runtime] Starting Kairo Web on port ${PORT:-3030}\" && exec ./tools/kairo-cli/build/install/kairo/bin/kairo web --dir /app/examples/enterprise-dashboard/src/main/res --port ${PORT:-3030}"]

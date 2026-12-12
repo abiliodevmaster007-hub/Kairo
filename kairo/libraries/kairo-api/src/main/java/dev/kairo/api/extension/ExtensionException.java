@@ -19,6 +19,11 @@ public class ExtensionException extends RuntimeException {
         this.extensionId = extensionId;
     }
 
+    public ExtensionException(String message, Throwable cause) {
+        super(message, cause);
+        this.extensionId = null;
+    }
+
     public ExtensionException(String extensionId, String message, Throwable cause) {
         super(extensionId != null && !extensionId.trim().isEmpty()
                 ? "[" + extensionId + "] " + message

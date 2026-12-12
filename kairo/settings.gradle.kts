@@ -37,6 +37,5 @@ include(
     ":tests:architecture-tests",
     ":tests:runtime-tests",
     ":tests:web-tests",
-    ":examples:login-slice",
-    ":examples:gallery"
+    ":examples:enterprise-dashboard"
 )

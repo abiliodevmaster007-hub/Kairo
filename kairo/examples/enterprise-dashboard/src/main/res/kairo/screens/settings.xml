@@ -1,0 +1,27 @@
+<Screen id="settings" target="dev.kairo.enterprise.models.SettingsScreenModel">
+  <Column gap="16" padding="24">
+    <Row justify="space-between" align="center">
+      <Column gap="4">
+        <Text class="heading" value="System Settings &amp; Preferences"/>
+        <Text class="subheading" value="Configure Kairo runtime telemetry and theme properties"/>
+      </Column>
+      <Row gap="8">
+        <Button text="Dashboard" variant="secondary" onClick="navDashboard"/>
+        <Button text="Analytics" variant="secondary" onClick="navAnalytics"/>
+        <Button text="Users" variant="secondary" onClick="navUsers"/>
+        <Button text="Settings" variant="primary" onClick="navSettings"/>
+      </Row>
+    </Row>
+
+    <Card>
+      <Column gap="12">
+        <Text class="heading" value="Appearance"/>
+        <Row gap="12" align="center">
+          <Text value="Active Theme:"/>
+          <Button text="Toggle Dark/Light" variant="primary" onClick="toggleTheme"/>
+          <Text value="{themeStatus}"/>
+        </Row>
+      </Column>
+    </Card>
+  </Column>
+</Screen>

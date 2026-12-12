@@ -12,8 +12,8 @@ import futureStateCode from '@/kairo/libraries/kairo-async/src/main/java/dev/kai
 import androidRendererCode from '@/kairo/libraries/kairo-renderer-android/src/main/java/dev/kairo/renderer/android/AndroidRenderer.java?raw';
 import kairoCliCode from '@/kairo/tools/kairo-cli/src/main/java/dev/kairo/cli/KairoCli.java?raw';
 import archTestCode from '@/kairo/tests/architecture-tests/src/test/java/dev/kairo/arch/KairoArchitectureTest.java?raw';
-import loginModelCode from '@/kairo/examples/login-slice/src/main/java/dev/kairo/examples/login/LoginScreenModel.java?raw';
-import galleryAppCode from '@/kairo/examples/gallery/src/main/java/dev/kairo/gallery/GalleryApp.java?raw';
+import dashboardModelCode from '@/kairo/examples/enterprise-dashboard/src/main/java/dev/kairo/enterprise/models/DashboardScreenModel.java?raw';
+import apiClientCode from '@/kairo/examples/enterprise-dashboard/src/main/java/dev/kairo/enterprise/services/PublicApiClientService.java?raw';
 
 interface StageSpec {
   id: number;
@@ -44,8 +44,8 @@ const STAGES: StageSpec[] = [
     modules: ['examples/login-slice', 'kairo-runtime', 'kairo-renderer-android'],
     platformBoundary: 'neutral',
     output: 'Login ponta a ponta XML -> IR -> State -> RenderPatch -> Views/FakeRenderer com coalescência.',
-    filePath: 'kairo/examples/login-slice/src/main/java/dev/kairo/examples/login/LoginScreenModel.java',
-    sourceCode: loginModelCode,
+    filePath: 'kairo/examples/enterprise-dashboard/src/main/java/dev/kairo/enterprise/models/DashboardScreenModel.java',
+    sourceCode: dashboardModelCode,
   },
   {
     id: 3,
@@ -140,12 +140,12 @@ const STAGES: StageSpec[] = [
   {
     id: 12,
     code: 'Etapa 12 · I.1',
-    title: 'Kairo Gallery & Release v1',
-    modules: ['examples/gallery'],
+    title: 'Enterprise Dashboard & Public API Release v1',
+    modules: ['examples/enterprise-dashboard'],
     platformBoundary: 'neutral',
-    output: 'App de aceitação exercitando as 12 categorias (10k itens, themes light/dark, async, forms, router) usando apenas APIs públicas da v1.',
-    filePath: 'kairo/examples/gallery/src/main/java/dev/kairo/gallery/GalleryApp.java',
-    sourceCode: galleryAppCode,
+    output: 'App robusto exercitando extensões, charts, async public API client e routing completo.',
+    filePath: 'kairo/examples/enterprise-dashboard/src/main/java/dev/kairo/enterprise/services/PublicApiClientService.java',
+    sourceCode: apiClientCode,
   },
 ];
 

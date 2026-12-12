@@ -1,0 +1,27 @@
+<Screen id="users" target="dev.kairo.enterprise.models.UsersScreenModel">
+  <Column gap="16" padding="24">
+    <Row justify="space-between" align="center">
+      <Column gap="4">
+        <Text class="heading" value="Public API User Directory"/>
+        <Text class="subheading" value="Fetched asynchronously from JSONPlaceholder public REST API"/>
+      </Column>
+      <Row gap="8">
+        <Button text="Dashboard" variant="secondary" onClick="navDashboard"/>
+        <Button text="Analytics" variant="secondary" onClick="navAnalytics"/>
+        <Button text="Users" variant="primary" onClick="navUsers"/>
+        <Button text="Settings" variant="secondary" onClick="navSettings"/>
+      </Row>
+    </Row>
+
+    <Card>
+      <Column gap="12">
+        <Row justify="space-between" align="center">
+          <Text class="heading" value="Directory Listing"/>
+          <Button text="Fetch Users from API" variant="primary" onClick="fetchApiUsers"/>
+        </Row>
+        <Text value="{fetchStatus}"/>
+        <Text value="{usersSummary}"/>
+      </Column>
+    </Card>
+  </Column>
+</Screen>

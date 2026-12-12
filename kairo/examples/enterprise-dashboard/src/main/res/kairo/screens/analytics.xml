@@ -1,0 +1,41 @@
+<Screen id="analytics" target="dev.kairo.enterprise.models.AnalyticsScreenModel">
+  <Column gap="16" padding="24">
+    <Row justify="space-between" align="center">
+      <Column gap="4">
+        <Text class="heading" value="Advanced Analytics &amp; Metrics"/>
+        <Text class="subheading" value="Powered by Kairo Extension Charts component &amp; live data services"/>
+      </Column>
+      <Row gap="8">
+        <Button text="Dashboard" variant="secondary" onClick="navDashboard"/>
+        <Button text="Analytics" variant="primary" onClick="navAnalytics"/>
+        <Button text="Users" variant="secondary" onClick="navUsers"/>
+        <Button text="Settings" variant="secondary" onClick="navSettings"/>
+      </Row>
+    </Row>
+
+    <Row gap="16">
+      <Card flex="1">
+        <Column gap="12">
+          <Text class="heading" value="Revenue Growth (Line Chart)"/>
+          <Chart type="line" title="Q4 Enterprise MRR ($K)" data="{revenueData}" color="#2563EB" height="200" showLegend="true"/>
+        </Column>
+      </Card>
+      <Card flex="1">
+        <Column gap="12">
+          <Text class="heading" value="Regional Traffic (Bar Chart)"/>
+          <Chart type="bar" title="Active Sessions by Region" data="{trafficData}" color="#10B981" height="200" showLegend="true"/>
+        </Column>
+      </Card>
+    </Row>
+
+    <Card>
+      <Column gap="12">
+        <Text class="heading" value="Simulate Live Telemetry Stream"/>
+        <Row gap="12">
+          <Button text="Randomize Metrics" variant="primary" onClick="randomizeCharts"/>
+          <Text value="Current Series: {revenueData}"/>
+        </Row>
+      </Column>
+    </Card>
+  </Column>
+</Screen>

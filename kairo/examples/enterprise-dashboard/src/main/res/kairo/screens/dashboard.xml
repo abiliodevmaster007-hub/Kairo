@@ -1,0 +1,51 @@
+<Screen id="dashboard" target="dev.kairo.enterprise.models.DashboardScreenModel">
+  <Column gap="16" padding="24">
+    <Row justify="space-between" align="center">
+      <Column gap="4">
+        <Text class="heading" value="{welcomeTitle}"/>
+        <Text class="subheading" value="Real-time Kairo Enterprise telemetry &amp; public API gateway"/>
+      </Column>
+      <Row gap="8">
+        <Button text="Dashboard" variant="primary" onClick="navDashboard"/>
+        <Button text="Analytics" variant="secondary" onClick="navAnalytics"/>
+        <Button text="Users" variant="secondary" onClick="navUsers"/>
+        <Button text="Settings" variant="secondary" onClick="navSettings"/>
+      </Row>
+    </Row>
+
+    <Row gap="16">
+      <Card flex="1">
+        <Column gap="8">
+          <Text class="subheading" value="Active Users"/>
+          <Text class="heading" value="{activeUsersCount}"/>
+          <Text value="+12.4% from last hour" color="#10B981"/>
+        </Column>
+      </Card>
+      <Card flex="1">
+        <Column gap="8">
+          <Text class="subheading" value="System Health"/>
+          <Text class="heading" value="{systemHealthStatus}"/>
+          <Text value="99.99% Uptime SLA" color="#10B981"/>
+        </Column>
+      </Card>
+      <Card flex="1">
+        <Column gap="8">
+          <Text class="subheading" value="API Latency"/>
+          <Text class="heading" value="{apiLatencyText}"/>
+          <Text value="JSONPlaceholder &amp; GitHub" color="#94A3B8"/>
+        </Column>
+      </Card>
+    </Row>
+
+    <Card>
+      <Column gap="12">
+        <Text class="heading" value="Quick Actions &amp; Live Telemetry"/>
+        <Row gap="12">
+          <Button text="Refresh Telemetry" variant="primary" onClick="refreshTelemetry"/>
+          <Button text="Trigger Alert" variant="secondary" onClick="triggerAlert"/>
+        </Row>
+        <Text value="{statusMessage}"/>
+      </Column>
+    </Card>
+  </Column>
+</Screen>

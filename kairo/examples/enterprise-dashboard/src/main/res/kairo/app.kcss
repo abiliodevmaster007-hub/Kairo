@@ -1,0 +1,49 @@
+Theme {
+  color.primary: #2563EB;
+  color.primaryHover: #1D4ED8;
+  color.surface: #0F172A;
+  color.cardBg: #1E293B;
+  color.text: #F8FAFC;
+  color.muted: #94A3B8;
+  color.success: #10B981;
+  color.border: #334155;
+}
+
+Screen {
+  background: token(color.surface);
+  color: token(color.text);
+}
+
+Card {
+  background: token(color.cardBg);
+  border-radius: 8px;
+  padding: 16px;
+  border: 1px solid token(color.border);
+}
+
+Text.heading {
+  font-size: 24px;
+  font-weight: bold;
+  color: token(color.text);
+}
+
+Text.subheading {
+  font-size: 16px;
+  color: token(color.muted);
+}
+
+Button.primary {
+  background: token(color.primary);
+  color: #FFFFFF;
+  border-radius: 6px;
+  padding: 10px 16px;
+}
+
+Button.primary:hover {
+  background: token(color.primaryHover);
+}
+
+.kairo-chart {
+  background: token(color.cardBg);
+  border-radius: 8px;
+}
