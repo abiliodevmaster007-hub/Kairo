@@ -101,8 +101,30 @@ public final class ComputedStyle {
         }
     }
 
+    public boolean hasProperty(String property) {
+        String raw = values.get(property);
+        return raw != null && !raw.isBlank();
+    }
+
+    public boolean hasBoxProperty(String base) {
+        return hasProperty(base)
+                || hasProperty(base + "-top")
+                || hasProperty(base + "-right")
+                || hasProperty(base + "-bottom")
+                || hasProperty(base + "-left");
+    }
+
     public EdgeInsets getInsets(String property) {
         return EdgeInsets.parse(values.get(property));
+    }
+
+    public EdgeInsets getBoxInsets(String base) {
+        EdgeInsets baseInsets = getInsets(base);
+        double top = hasProperty(base + "-top") ? getPx(base + "-top", baseInsets.top()) : baseInsets.top();
+        double right = hasProperty(base + "-right") ? getPx(base + "-right", baseInsets.right()) : baseInsets.right();
+        double bottom = hasProperty(base + "-bottom") ? getPx(base + "-bottom", baseInsets.bottom()) : baseInsets.bottom();
+        double left = hasProperty(base + "-left") ? getPx(base + "-left", baseInsets.left()) : baseInsets.left();
+        return new EdgeInsets(top, right, bottom, left);
     }
 
     public String getColor(String property) {

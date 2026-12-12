@@ -43,11 +43,25 @@ final class LayoutStyleReader {
     }
 
     static ComputedStyle.EdgeInsets padding(LayoutEngine.LayoutNode node) {
-        return ComputedStyle.EdgeInsets.parse(raw(node, "padding"));
+        return boxInsets(node, "padding");
     }
 
     static ComputedStyle.EdgeInsets margin(LayoutEngine.LayoutNode node) {
-        return ComputedStyle.EdgeInsets.parse(raw(node, "margin"));
+        return boxInsets(node, "margin");
+    }
+
+    private static ComputedStyle.EdgeInsets boxInsets(LayoutEngine.LayoutNode node, String base) {
+        ComputedStyle.EdgeInsets baseInsets = ComputedStyle.EdgeInsets.parse(raw(node, base));
+        double top = hasRaw(node, base + "-top") ? px(node, base + "-top", baseInsets.top()) : baseInsets.top();
+        double right = hasRaw(node, base + "-right") ? px(node, base + "-right", baseInsets.right()) : baseInsets.right();
+        double bottom = hasRaw(node, base + "-bottom") ? px(node, base + "-bottom", baseInsets.bottom()) : baseInsets.bottom();
+        double left = hasRaw(node, base + "-left") ? px(node, base + "-left", baseInsets.left()) : baseInsets.left();
+        return new ComputedStyle.EdgeInsets(top, right, bottom, left);
+    }
+
+    private static boolean hasRaw(LayoutEngine.LayoutNode node, String property) {
+        String val = raw(node, property);
+        return val != null && !val.isBlank();
     }
 
     static double gap(LayoutEngine.LayoutNode node) {

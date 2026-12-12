@@ -38,6 +38,9 @@ constexpr int FLAG_SCROLLABLE = 1 << 10;
 constexpr int FLAG_CHECKBOX_NODE = 1 << 11;
 constexpr int FLAG_SWITCH_NODE = 1 << 12;
 constexpr int FLAG_SELECT_NODE = 1 << 13;
+constexpr int FLAG_TEXT_AREA_NODE = 1 << 14;
+constexpr int FLAG_PROGRESS_NODE = 1 << 15;
+constexpr int FLAG_BUTTON_NODE = 1 << 16;
 
 struct KairoSceneNode {
     int64_t id = 0;
@@ -60,6 +63,11 @@ struct KairoSceneNode {
     std::wstring fontFamily = L"Segoe UI";
     std::wstring textAlign = L"left";
     std::wstring textContent;
+    float padTop = 0.0f;
+    float padRight = 0.0f;
+    float padBottom = 0.0f;
+    float padLeft = 0.0f;
+    float progressFraction = 0.0f;
     float scrollOffsetX = 0.0f;
     float scrollOffsetY = 0.0f;
     std::vector<int64_t> childIds;

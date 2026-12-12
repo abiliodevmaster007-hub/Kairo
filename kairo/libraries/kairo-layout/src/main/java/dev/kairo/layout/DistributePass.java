@@ -144,7 +144,8 @@ final class DistributePass {
                 baseMains[i] = minMain;
                 fixedMainAndMargins += minMain + marginMain;
             } else {
-                double resolved = resolveNonFlex(mainSpec, intrinsicMain, totalMain, minMain, maxMain);
+                double availMain = Math.max(0, totalMain - marginMain);
+                double resolved = resolveNonFlex(mainSpec, intrinsicMain, availMain, minMain, maxMain);
                 baseMains[i] = resolved;
                 fixedMainAndMargins += resolved + marginMain;
                 totalShrinkWeighted += s.flexShrink() * Math.max(0, resolved - minMain);
@@ -269,8 +270,9 @@ final class DistributePass {
             double intrinsicMain = vertical ? s.measured().height() : s.measured().width();
             double minMain = vertical ? s.minH() : s.minW();
             double maxMain = vertical ? s.maxH() : s.maxW();
-            double itemMain = resolveNonFlex(mainSpec, intrinsicMain, totalMain, minMain, maxMain)
-                    + (vertical ? s.margin().vertical() : s.margin().horizontal());
+            double marginMain = vertical ? s.margin().vertical() : s.margin().horizontal();
+            double availMain = Math.max(0, totalMain - marginMain);
+            double itemMain = resolveNonFlex(mainSpec, intrinsicMain, availMain, minMain, maxMain) + marginMain;
             double nextUsed = currentLine.isEmpty() ? itemMain : currentUsedMain + gap + itemMain;
 
             if (!currentLine.isEmpty() && Double.isFinite(totalMain) && nextUsed > totalMain + 0.5) {
@@ -302,7 +304,8 @@ final class DistributePass {
 
             double mainCursor = vertical ? innerY : innerX;
             for (ChildSpec s : line) {
-                double availMain = totalMain;
+                double marginMain = vertical ? s.margin().vertical() : s.margin().horizontal();
+                double availMain = Math.max(0, totalMain - marginMain);
                 double availLineCross = Math.max(0, lineMaxCross - (vertical ? s.margin().horizontal() : s.margin().vertical()));
                 double w = resolveNonFlex(s.wSpec(), s.measured().width(), vertical ? availLineCross : availMain, s.minW(), s.maxW());
                 double h = resolveNonFlex(s.hSpec(), s.measured().height(), vertical ? availMain : availLineCross, s.minH(), s.maxH());

@@ -87,6 +87,8 @@ public final class WindowsRenderEngine {
     private long lastFrameDurationMicros;
     private long totalLeafMeasureCalls;
     private long lastLeafMeasureMicros;
+    private volatile int actualClientWidthDip;
+    private volatile int actualClientHeightDip;
 
     private final LayoutEngine.LeafMeasurer cachedLeafMeasurer;
 
@@ -131,6 +133,8 @@ public final class WindowsRenderEngine {
         return nativeEngine.createWindow(title, widthDip, heightDip, headlessOffscreen, new WindowsNativeEngine.NativeEventListener() {
             @Override
             public void onResize(int w, int h, float dpiScale) {
+                actualClientWidthDip = w;
+                actualClientHeightDip = h;
                 hostCallbacks.onResize(w, h, dpiScale);
             }
 
@@ -198,6 +202,14 @@ public final class WindowsRenderEngine {
 
     public float dpiScale() {
         return nativeEngine.dpiScale();
+    }
+
+    public int actualClientWidthDip() {
+        return actualClientWidthDip;
+    }
+
+    public int actualClientHeightDip() {
+        return actualClientHeightDip;
     }
 
     public byte[] snapshotBgra(int widthPx, int heightPx) {
@@ -503,7 +515,10 @@ public final class WindowsRenderEngine {
                 contentBottom = Math.max(contentBottom, child.bounds.y() + child.bounds.height());
             }
         }
-        double contentHeight = Math.max(0.0, contentBottom - scrollContainer.bounds.y());
+        double scrollPadBottom = scrollContainer.style != null
+                ? Math.max(0.0, scrollContainer.style.getBoxInsets("padding").bottom())
+                : 0.0;
+        double contentHeight = Math.max(0.0, contentBottom - scrollContainer.bounds.y() + scrollPadBottom);
         double maxScroll = Math.max(0.0, contentHeight - scrollContainer.bounds.height());
         double nextY = Math.max(0.0, Math.min(maxScroll, scrollContainer.scrollOffsetY - deltaY));
         if (Double.compare(nextY, scrollContainer.scrollOffsetY) != 0) {
@@ -756,7 +771,9 @@ public final class WindowsRenderEngine {
         if (rec == null || !nativeEngine.isActive()) {
             return;
         }
-        double padLeft = rec.style != null ? rec.style.getPx("padding-left", rec.style.getPx("padding", 10.0)) : 10.0;
+        ComputedStyle.EdgeInsets pad = WindowsSceneEncoder.resolvePadding(rec.componentType, rec.style);
+        double borderWidth = rec.style != null ? Math.max(0.0, rec.style.getPx("border-width", 0.0)) : 0.0;
+        double padLeft = pad.left() + borderWidth;
         float fontSize = rec.style != null ? (float) rec.style.getPx("font-size", 14.0) : 14.0f;
         int caretIdx = Math.max(0, Math.min(selectionEnd, value.length()));
         float caretX = (float) (rec.bounds.x() + padLeft + caretIdx * fontSize * 0.48);
@@ -815,11 +832,14 @@ public final class WindowsRenderEngine {
             ComputedStyle style,
             Map<String, String> props,
             double maxWidth) {
+        ComputedStyle safeStyle = style != null ? style : ComputedStyle.empty();
         if ("Divider".equals(componentType) || "DrawerDivider".equals(componentType)) {
-            return new LayoutEngine.MeasuredSize(0.0, 1.0);
+            double thickness = safeStyle.getPx("height", safeStyle.getPx("border-width", 1.0));
+            return new LayoutEngine.MeasuredSize(0.0, Math.max(1.0, thickness));
         }
         if ("Progress".equals(componentType)) {
-            return new LayoutEngine.MeasuredSize(120.0, 6.0);
+            double h = safeStyle.getPx("height", 6.0);
+            return new LayoutEngine.MeasuredSize(120.0, Math.max(2.0, h));
         }
         if ("Spacer".equals(componentType)) {
             return new LayoutEngine.MeasuredSize(0.0, 0.0);
@@ -827,58 +847,70 @@ public final class WindowsRenderEngine {
         if ("Spinner".equals(componentType)) {
             return new LayoutEngine.MeasuredSize(24.0, 24.0);
         }
-        if ("Switch".equals(componentType)) {
-            return new LayoutEngine.MeasuredSize(44.0, 24.0);
+        if ("Image".equals(componentType) || "TopBarLogo".equals(componentType)) {
+            double imgW = safeStyle.getPx("width", 32.0);
+            double imgH = safeStyle.getPx("height", 32.0);
+            return new LayoutEngine.MeasuredSize(Math.max(1.0, imgW), Math.max(1.0, imgH));
         }
 
         WindowsSceneEncoder.EncodedVisualNode encoded = WindowsSceneEncoder.encode(
                 componentType,
-                style,
+                safeStyle,
                 LayoutBounds.ZERO,
                 Set.of(),
                 props
         );
+
+        double padH = Math.max(0.0, encoded.padLeftPx()) + Math.max(0.0, encoded.padRightPx());
+        double padV = Math.max(0.0, encoded.padTopPx()) + Math.max(0.0, encoded.padBottomPx());
+        double borderTotal = Math.max(0.0, encoded.borderWidthPx()) * 2.0;
+        double selectArrowExtra = "Select".equals(componentType)
+                ? Math.max(0.0, 24.0 - encoded.padRightPx())
+                : 0.0;
+        boolean isSwitch = "Switch".equals(componentType);
+        boolean isCheckbox = "Checkbox".equals(componentType);
+        boolean isSingleLineInput = "Input".equals(componentType) || "Select".equals(componentType);
+        double controlPrefixW = isCheckbox ? 26.0 : (isSwitch ? 50.0 : 0.0);
+
         String text = encoded.textContent();
-        if ((text == null || text.isEmpty()) && ("Input".equals(componentType) || "TextArea".equals(componentType))) {
-            text = " ";
+        if (text == null || text.isEmpty()) {
+            if ("Input".equals(componentType) || "TextArea".equals(componentType) || "Select".equals(componentType)) {
+                text = " ";
+            } else if (isSwitch) {
+                return new LayoutEngine.MeasuredSize(
+                        Math.ceil(40.0 + padH + borderTotal),
+                        Math.ceil(Math.max(24.0, 22.0 + padV + borderTotal))
+                );
+            } else if (isCheckbox) {
+                return new LayoutEngine.MeasuredSize(
+                        Math.ceil(18.0 + padH + borderTotal),
+                        Math.ceil(Math.max(24.0, 18.0 + padV + borderTotal))
+                );
+            } else {
+                text = "";
+            }
         }
 
-        ComputedStyle safeStyle = style != null ? style : ComputedStyle.empty();
-        double padH = safeStyle.getPx("padding-left", safeStyle.getPx("padding", 0.0))
-                + safeStyle.getPx("padding-right", safeStyle.getPx("padding", 0.0));
-        double padV = safeStyle.getPx("padding-top", safeStyle.getPx("padding", 0.0))
-                + safeStyle.getPx("padding-bottom", safeStyle.getPx("padding", 0.0));
-
-        if ("Button".equals(componentType) && padH == 0.0) {
-            padH = 28.0;
-            padV = 18.0;
-        } else if (("Input".equals(componentType) || "TextArea".equals(componentType) || "Select".equals(componentType))
-                && padH == 0.0) {
-            padH = 24.0;
-            padV = 18.0;
-        } else if ("Badge".equals(componentType) && padH == 0.0) {
-            padH = 16.0;
-            padV = 8.0;
-        }
-
+        double chromeW = padH + borderTotal + controlPrefixW + selectArrowExtra;
         double textMaxW = Double.isFinite(maxWidth) && maxWidth > 0.0
-                ? Math.max(1.0, maxWidth - padH)
+                ? Math.max(1.0, maxWidth - chromeW)
                 : 1_000_000.0;
+        double measureConstraintW = isSingleLineInput ? 1_000_000.0 : textMaxW;
 
         double measuredTextW;
         double measuredTextH;
         float[] nativeMeasured = nativeEngine.isActive()
                 ? nativeEngine.measureText(text, encoded.fontFamily(), encoded.fontSizePx(),
-                        encoded.bold(), (float) textMaxW)
+                        encoded.bold(), (float) measureConstraintW)
                 : null;
         if (nativeMeasured != null && nativeMeasured.length >= 2) {
             measuredTextW = nativeMeasured[0];
             measuredTextH = nativeMeasured[1];
         } else {
-            double avgCharW = encoded.fontSizePx() * (encoded.bold() ? 0.56 : 0.51);
+            double avgCharW = encoded.fontSizePx() * (encoded.bold() ? 0.58 : 0.54);
             double singleLineW = text.length() * avgCharW;
-            double lineH = Math.ceil(encoded.fontSizePx() * 1.32);
-            if (Double.isFinite(maxWidth) && singleLineW > textMaxW && textMaxW > 1.0) {
+            double lineH = Math.ceil(encoded.fontSizePx() * 1.35);
+            if (!isSingleLineInput && Double.isFinite(maxWidth) && singleLineW > textMaxW && textMaxW > 1.0) {
                 int lines = Math.max(1, (int) Math.ceil(singleLineW / textMaxW));
                 measuredTextW = textMaxW;
                 measuredTextH = lines * lineH;
@@ -888,11 +920,17 @@ public final class WindowsRenderEngine {
             }
         }
 
-        double totalW = Math.ceil(measuredTextW + padH);
-        double totalH = Math.ceil(measuredTextH + padV);
-        if ("Checkbox".equals(componentType)) {
-            totalW += 24.0;
-            totalH = Math.max(totalH, 24.0);
+        if (isSingleLineInput && Double.isFinite(maxWidth) && maxWidth > 0.0) {
+            measuredTextW = Math.min(measuredTextW, textMaxW);
+        }
+
+        double totalW = Math.ceil(measuredTextW + chromeW);
+        if (Double.isFinite(maxWidth) && maxWidth > 0.0) {
+            totalW = Math.min(totalW, maxWidth);
+        }
+        double totalH = Math.ceil(measuredTextH + padV + borderTotal);
+        if (isCheckbox || isSwitch) {
+            totalH = Math.max(totalH, Math.ceil(Math.max(24.0, 22.0 + padV + borderTotal)));
         } else if ("TextArea".equals(componentType)) {
             totalH = Math.max(totalH, 76.0);
         }

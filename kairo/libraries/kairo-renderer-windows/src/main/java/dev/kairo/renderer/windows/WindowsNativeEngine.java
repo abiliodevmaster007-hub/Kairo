@@ -139,7 +139,12 @@ public final class WindowsNativeEngine implements AutoCloseable {
                 encoded.bold(),
                 encoded.fontFamily(),
                 encoded.textAlign(),
-                encoded.textContent()
+                encoded.textContent(),
+                encoded.padTopPx(),
+                encoded.padRightPx(),
+                encoded.padBottomPx(),
+                encoded.padLeftPx(),
+                encoded.progressFraction()
         );
     }
 
@@ -257,7 +262,12 @@ public final class WindowsNativeEngine implements AutoCloseable {
             boolean bold,
             String fontFamily,
             String textAlign,
-            String textContent
+            String textContent,
+            float padTop,
+            float padRight,
+            float padBottom,
+            float padLeft,
+            float progressFraction
     );
     private static native void nativeSetChildren(long handle, long parentId, long[] childIds);
     private static native void nativeSetScrollOffset(long handle, long nodeId, float offsetX, float offsetY);

@@ -210,12 +210,19 @@ public final class KairoWindowsApplication {
                 host.runtime().setBaseStylesheetPath(cssAsset.path());
             }
 
-            float dpiScale = host.renderer().renderEngine().dpiScale();
+            var renderEngine = host.renderer().renderEngine();
+            float dpiScale = renderEngine.dpiScale();
+            int viewportW = renderEngine.actualClientWidthDip() > 0
+                    ? renderEngine.actualClientWidthDip()
+                    : safe.widthDip();
+            int viewportH = renderEngine.actualClientHeightDip() > 0
+                    ? renderEngine.actualClientHeightDip()
+                    : safe.heightDip();
             host.runtime().updateTheme(WindowsPlatformHost.buildDesktopTokens(dpiScale));
             host.runtime().mountRoutes(
                     routesAsset.content(),
                     stylesheet,
-                    LayoutConstraints.fixed(safe.widthDip(), safe.heightDip())
+                    LayoutConstraints.fixed(viewportW, viewportH)
             );
             host.renderer().flushFrame();
 

@@ -257,6 +257,7 @@ Box.drawer-backdrop {
 Column.drawer {
   width: token(drawer.width);
   height: fill;
+  overflow: clip;
   align: start;
   background: token(color.cardBg);
   border-color: token(color.borderSubtle);
@@ -310,6 +311,8 @@ Text.avatar-initials-lg {
 }
 
 Text.drawer-title {
+  shrink: 1;
+  min-width: 0px;
   color: token(color.text);
   font-size: 14px;
   font-weight: 700;

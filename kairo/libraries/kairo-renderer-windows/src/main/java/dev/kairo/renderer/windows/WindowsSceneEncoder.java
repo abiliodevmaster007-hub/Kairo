@@ -26,6 +26,9 @@ public final class WindowsSceneEncoder {
     public static final int FLAG_CHECKBOX_NODE = 1 << 11;
     public static final int FLAG_SWITCH_NODE = 1 << 12;
     public static final int FLAG_SELECT_NODE = 1 << 13;
+    public static final int FLAG_TEXT_AREA_NODE = 1 << 14;
+    public static final int FLAG_PROGRESS_NODE = 1 << 15;
+    public static final int FLAG_BUTTON_NODE = 1 << 16;
 
     public record EncodedVisualNode(
             String componentType,
@@ -43,7 +46,12 @@ public final class WindowsSceneEncoder {
             boolean bold,
             String fontFamily,
             String textAlign,
-            String textContent
+            String textContent,
+            float padTopPx,
+            float padRightPx,
+            float padBottomPx,
+            float padLeftPx,
+            float progressFraction
     ) {}
 
     private WindowsSceneEncoder() {}
@@ -66,11 +74,17 @@ public final class WindowsSceneEncoder {
                 }
             }
         }
-        if ("Text".equals(componentType) || "Button".equals(componentType) || "Badge".equals(componentType)) {
+        if (isTextBearingComponent(componentType)) {
             flags |= FLAG_TEXT_NODE;
+        }
+        if (isButtonComponent(componentType)) {
+            flags |= FLAG_BUTTON_NODE;
         }
         if ("Input".equals(componentType) || "TextArea".equals(componentType) || "Select".equals(componentType)) {
             flags |= FLAG_INPUT_NODE;
+        }
+        if ("TextArea".equals(componentType)) {
+            flags |= FLAG_TEXT_AREA_NODE;
         }
         if ("Checkbox".equals(componentType)) {
             flags |= FLAG_CHECKBOX_NODE;
@@ -80,6 +94,9 @@ public final class WindowsSceneEncoder {
         }
         if ("Select".equals(componentType)) {
             flags |= FLAG_SELECT_NODE;
+        }
+        if ("Progress".equals(componentType)) {
+            flags |= FLAG_PROGRESS_NODE;
         }
         if ("Scroll".equals(componentType) || "List".equals(componentType)) {
             flags |= FLAG_SCROLLABLE;
@@ -97,6 +114,23 @@ public final class WindowsSceneEncoder {
         return flags;
     }
 
+    public static ComputedStyle.EdgeInsets resolvePadding(String componentType, ComputedStyle style) {
+        ComputedStyle safeStyle = style != null ? style : ComputedStyle.empty();
+        if (safeStyle.hasBoxProperty("padding")) {
+            return safeStyle.getBoxInsets("padding");
+        }
+        if (isButtonComponent(componentType)) {
+            return new ComputedStyle.EdgeInsets(9.0, 14.0, 9.0, 14.0);
+        }
+        if ("Input".equals(componentType) || "TextArea".equals(componentType) || "Select".equals(componentType)) {
+            return new ComputedStyle.EdgeInsets(9.0, 12.0, 9.0, 12.0);
+        }
+        if ("Badge".equals(componentType) || "DrawerBadge".equals(componentType)) {
+            return new ComputedStyle.EdgeInsets(4.0, 8.0, 4.0, 8.0);
+        }
+        return ComputedStyle.EdgeInsets.ZERO;
+    }
+
     public static EncodedVisualNode encode(
             String componentType,
             ComputedStyle style,
@@ -108,7 +142,8 @@ public final class WindowsSceneEncoder {
         int flags = encodeVisualFlags(componentType, states, props);
 
         boolean isInputControl = (flags & FLAG_INPUT_NODE) != 0;
-        boolean isButton = "Button".equals(componentType);
+        boolean isButton = (flags & FLAG_BUTTON_NODE) != 0;
+        boolean isBadge = "Badge".equals(componentType) || "DrawerBadge".equals(componentType);
 
         String bgStr = safeStyle.get("background");
         if (bgStr == null) {
@@ -192,9 +227,11 @@ public final class WindowsSceneEncoder {
         }
         String textAlign = safeStyle.get("text-align");
         if (textAlign == null || textAlign.isBlank()) {
-            textAlign = isButton ? "center" : "left";
+            textAlign = (isButton || isBadge) ? "center" : "left";
         }
 
+        ComputedStyle.EdgeInsets pad = resolvePadding(componentType, safeStyle);
+        float progressFraction = resolveProgressFraction(componentType, props);
         String textContent = resolveTextContent(componentType, flags, props);
 
         return new EncodedVisualNode(
@@ -213,17 +250,69 @@ public final class WindowsSceneEncoder {
                 bold,
                 fontFamily,
                 textAlign,
-                textContent
+                textContent,
+                (float) Math.max(0.0, pad.top()),
+                (float) Math.max(0.0, pad.right()),
+                (float) Math.max(0.0, pad.bottom()),
+                (float) Math.max(0.0, pad.left()),
+                progressFraction
         );
+    }
+
+    private static boolean isTextBearingComponent(String componentType) {
+        return "Text".equals(componentType)
+                || "Button".equals(componentType)
+                || "Badge".equals(componentType)
+                || "DrawerBadge".equals(componentType)
+                || "TopBarTitle".equals(componentType)
+                || "TopBarAction".equals(componentType)
+                || "TopBarBack".equals(componentType)
+                || "NavItem".equals(componentType)
+                || "DrawerItem".equals(componentType)
+                || "DrawerSubItem".equals(componentType)
+                || "FloatActionButton".equals(componentType);
+    }
+
+    private static boolean isButtonComponent(String componentType) {
+        return "Button".equals(componentType)
+                || "TopBarAction".equals(componentType)
+                || "TopBarBack".equals(componentType)
+                || "FloatActionButton".equals(componentType);
+    }
+
+    private static float resolveProgressFraction(String componentType, Map<String, String> props) {
+        if (!"Progress".equals(componentType) || props == null) {
+            return 0.0f;
+        }
+        if ("true".equalsIgnoreCase(props.get("indeterminate"))) {
+            return -1.0f;
+        }
+        String rawVal = props.get("value");
+        if (rawVal == null || rawVal.isBlank()) {
+            return -1.0f;
+        }
+        try {
+            double val = Double.parseDouble(rawVal.trim());
+            double max = 1.0;
+            String rawMax = props.get("max");
+            if (rawMax != null && !rawMax.isBlank()) {
+                double parsedMax = Double.parseDouble(rawMax.trim());
+                if (parsedMax > 0.0) {
+                    max = parsedMax;
+                }
+            }
+            return (float) Math.max(0.0, Math.min(1.0, val / max));
+        } catch (NumberFormatException ex) {
+            return 0.0f;
+        }
     }
 
     private static String resolveTextContent(String componentType, int flags, Map<String, String> props) {
         if (props == null || props.isEmpty()) {
             return "";
         }
-        if ("TopBar".equals(componentType)) {
-            String title = props.get("title");
-            return title != null ? title : "";
+        if ((flags & (FLAG_TEXT_NODE | FLAG_INPUT_NODE | FLAG_CHECKBOX_NODE | FLAG_SWITCH_NODE)) == 0) {
+            return "";
         }
         String raw = props.get("value");
         if (raw == null) {

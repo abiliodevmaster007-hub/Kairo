@@ -335,7 +335,9 @@ public final class WindowsPlatformHost {
     }
 
     static java.util.Map<String, String> buildDesktopTokens(float dpiScale) {
-        float scale = Math.max(1.0f, Math.min(dpiScale, 3.0f));
+        // Direct2D/DirectWrite and window viewport bounds already operate in DIPs (96 * dpiScale);
+        // multiplying layout tokens by dpiScale double-scales spacing/paddings and overflows the viewport.
+        float scale = 1.0f;
         java.util.Map<String, String> tokens = new java.util.LinkedHashMap<>();
         tokens.put("spacing.xxs", px(4, scale));
         tokens.put("spacing.xs", px(6, scale));
@@ -346,7 +348,7 @@ public final class WindowsPlatformHost {
         tokens.put("radius.sm", px(10, scale));
         tokens.put("radius.md", px(14, scale));
         tokens.put("radius.lg", px(16, scale));
-        tokens.put("border.thin", Math.max(1, Math.round(scale)) + "px");
+        tokens.put("border.thin", "1px");
         tokens.put("drawer.width", px(264, scale));
         tokens.put("fab.size", px(46, scale));
         tokens.put("fab.offsetBottom", px(72, scale));

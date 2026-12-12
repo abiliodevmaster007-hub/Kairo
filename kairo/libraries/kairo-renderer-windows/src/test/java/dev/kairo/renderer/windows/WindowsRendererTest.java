@@ -208,4 +208,81 @@ final class WindowsRendererTest {
         renderer.destroy();
         assertThat(renderer.mountedIds()).isEmpty();
     }
+
+    @Test
+    void resolvesShorthandPaddingSwitchLabelsCheckboxWrappingAndContainerTextSuppression() {
+        WindowsSceneEncoder.EncodedVisualNode pillBtn = WindowsSceneEncoder.encode(
+                "Button",
+                new ComputedStyle(Map.of("padding", "4px 10px", "border-width", "1px")),
+                new LayoutBounds(0, 0, 80, 28),
+                Set.of(),
+                Map.of("text", "OK")
+        );
+        assertThat(pillBtn.padTopPx()).isEqualTo(4.0f);
+        assertThat(pillBtn.padRightPx()).isEqualTo(10.0f);
+        assertThat(pillBtn.padBottomPx()).isEqualTo(4.0f);
+        assertThat(pillBtn.padLeftPx()).isEqualTo(10.0f);
+        assertThat(pillBtn.borderWidthPx()).isEqualTo(1.0f);
+
+        WindowsSceneEncoder.EncodedVisualNode fabZeroPad = WindowsSceneEncoder.encode(
+                "Button",
+                new ComputedStyle(Map.of("padding", "0px")),
+                new LayoutBounds(0, 0, 46, 46),
+                Set.of(),
+                Map.of("text", "+")
+        );
+        assertThat(fabZeroPad.padTopPx()).isEqualTo(0.0f);
+        assertThat(fabZeroPad.padLeftPx()).isEqualTo(0.0f);
+
+        WindowsSceneEncoder.EncodedVisualNode formField = WindowsSceneEncoder.encode(
+                "FormField",
+                ComputedStyle.empty(),
+                new LayoutBounds(0, 0, 300, 60),
+                Set.of(),
+                Map.of("name", "email", "label", "E-mail")
+        );
+        assertThat(formField.textContent()).isEmpty();
+
+        WindowsSceneEncoder.EncodedVisualNode progress = WindowsSceneEncoder.encode(
+                "Progress",
+                new ComputedStyle(Map.of("color", "#10B981")),
+                new LayoutBounds(0, 0, 200, 5),
+                Set.of(),
+                Map.of("value", "0.75", "max", "1.0", "indeterminate", "false")
+        );
+        assertThat(progress.textContent()).isEmpty();
+        assertThat(progress.visualFlags() & WindowsSceneEncoder.FLAG_PROGRESS_NODE).isNotZero();
+        assertThat(progress.progressFraction()).isEqualTo(0.75f);
+
+        WindowsRenderer renderer = new WindowsRenderer();
+        LayoutEngine.LeafMeasurer measurer = renderer.leafMeasurer();
+
+        LayoutEngine.MeasuredSize switchSize = measurer.measureLeaf(
+                new LayoutEngine.LayoutNode(
+                        new KairoId(20, "sw"),
+                        "Switch",
+                        LayoutEngine.Axis.VERTICAL,
+                        new ComputedStyle(Map.of("font-size", "13px")),
+                        Map.of("label", "Receber notificacoes por e-mail"),
+                        List.of()
+                ),
+                LayoutConstraints.fixed(400, 100)
+        );
+        assertThat(switchSize.width()).isGreaterThan(120.0);
+
+        LayoutEngine.MeasuredSize wrappedCheckbox = measurer.measureLeaf(
+                new LayoutEngine.LayoutNode(
+                        new KairoId(21, "cb"),
+                        "Checkbox",
+                        LayoutEngine.Axis.VERTICAL,
+                        new ComputedStyle(Map.of("font-size", "13px")),
+                        Map.of("label", "Aceito os termos e politicas de uso da plataforma"),
+                        List.of()
+                ),
+                LayoutConstraints.fixed(180, 200)
+        );
+        assertThat(wrappedCheckbox.width()).isLessThanOrEqualTo(180.0);
+        assertThat(wrappedCheckbox.height()).isGreaterThan(30.0);
+        renderer.destroy();
+    }
 }

@@ -699,10 +699,14 @@ void KairoWinEngine::renderNodeRecursive(
     }
 
     if (hasBounds) {
+        const float effRadius = std::min(node.cornerRadius, std::min(node.width, node.height) * 0.5f);
         if ((node.visualFlags & FLAG_CHECKBOX_NODE) != 0) {
             const float boxSize = 18.0f;
+            const float leftPad = node.borderWidth + std::max(0.0f, node.padLeft);
+            const float rightPad = node.borderWidth + std::max(0.0f, node.padRight);
+            const float boxX = rect.left + leftPad;
             const float boxY = rect.top + std::max(0.0f, (rect.bottom - rect.top) - boxSize) * 0.5f;
-            const D2D1_RECT_F boxRect = D2D1::RectF(rect.left, boxY, rect.left + boxSize, boxY + boxSize);
+            const D2D1_RECT_F boxRect = D2D1::RectF(boxX, boxY, boxX + boxSize, boxY + boxSize);
             const bool isChecked = (node.visualFlags & FLAG_CHECKED) != 0;
             const bool isHover = (node.visualFlags & FLAG_HOVER) != 0;
             const bool isDisabled = (node.visualFlags & FLAG_DISABLED) != 0;
@@ -751,25 +755,32 @@ void KairoWinEngine::renderNodeRecursive(
                     ComPtr<ID2D1SolidColorBrush> textBrush;
                     uint32_t tColor = isDisabled ? 0xFF71717Au : node.textArgb;
                     if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(tColor), textBrush.GetAddressOf()))) {
+                        float textLeft = boxRect.right + 8.0f;
+                        float textRight = std::max(textLeft + 1.0f, rect.right - rightPad);
                         D2D1_RECT_F textRect = D2D1::RectF(
-                            boxRect.right + 8.0f,
-                            rect.top,
-                            rect.right,
-                            rect.bottom);
+                            textLeft,
+                            rect.top + node.borderWidth + std::max(0.0f, node.padTop),
+                            textRight,
+                            std::max(rect.top + 1.0f, rect.bottom - node.borderWidth - std::max(0.0f, node.padBottom)));
+                        target->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         target->DrawTextW(
                             node.textContent.c_str(),
                             static_cast<UINT32>(node.textContent.size()),
                             textFormat.Get(),
                             textRect,
                             textBrush.Get());
+                        target->PopAxisAlignedClip();
                     }
                 }
             }
         } else if ((node.visualFlags & FLAG_SWITCH_NODE) != 0) {
             const float trackW = 40.0f;
             const float trackH = 22.0f;
+            const float leftPad = node.borderWidth + std::max(0.0f, node.padLeft);
+            const float rightPad = node.borderWidth + std::max(0.0f, node.padRight);
+            const float trackX = rect.left + leftPad;
             const float trackY = rect.top + std::max(0.0f, (rect.bottom - rect.top) - trackH) * 0.5f;
-            const D2D1_RECT_F trackRect = D2D1::RectF(rect.left, trackY, rect.left + trackW, trackY + trackH);
+            const D2D1_RECT_F trackRect = D2D1::RectF(trackX, trackY, trackX + trackW, trackY + trackH);
             const bool isChecked = (node.visualFlags & FLAG_CHECKED) != 0;
             const bool isHover = (node.visualFlags & FLAG_HOVER) != 0;
             const bool isDisabled = (node.visualFlags & FLAG_DISABLED) != 0;
@@ -815,17 +826,21 @@ void KairoWinEngine::renderNodeRecursive(
                     ComPtr<ID2D1SolidColorBrush> textBrush;
                     uint32_t tColor = isDisabled ? 0xFF71717Au : node.textArgb;
                     if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(tColor), textBrush.GetAddressOf()))) {
+                        float textLeft = trackRect.right + 10.0f;
+                        float textRight = std::max(textLeft + 1.0f, rect.right - rightPad);
                         D2D1_RECT_F textRect = D2D1::RectF(
-                            trackRect.right + 10.0f,
-                            rect.top,
-                            rect.right,
-                            rect.bottom);
+                            textLeft,
+                            rect.top + node.borderWidth + std::max(0.0f, node.padTop),
+                            textRight,
+                            std::max(rect.top + 1.0f, rect.bottom - node.borderWidth - std::max(0.0f, node.padBottom)));
+                        target->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         target->DrawTextW(
                             node.textContent.c_str(),
                             static_cast<UINT32>(node.textContent.size()),
                             textFormat.Get(),
                             textRect,
                             textBrush.Get());
+                        target->PopAxisAlignedClip();
                     }
                 }
             }
@@ -833,12 +848,38 @@ void KairoWinEngine::renderNodeRecursive(
             if (hasVisibleAlpha(node.bgArgb)) {
                 ComPtr<ID2D1SolidColorBrush> bgBrush;
                 if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.bgArgb), bgBrush.GetAddressOf()))) {
-                    if (node.cornerRadius > 0.5f) {
+                    if (effRadius > 0.5f) {
                         target->FillRoundedRectangle(
-                            D2D1::RoundedRect(rect, node.cornerRadius, node.cornerRadius),
+                            D2D1::RoundedRect(rect, effRadius, effRadius),
                             bgBrush.Get());
                     } else {
                         target->FillRectangle(rect, bgBrush.Get());
+                    }
+                }
+            }
+            if ((node.visualFlags & FLAG_PROGRESS_NODE) != 0 && hasVisibleAlpha(node.textArgb)) {
+                ComPtr<ID2D1SolidColorBrush> progBrush;
+                if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.textArgb), progBrush.GetAddressOf()))) {
+                    float fillLeft = rect.left;
+                    float fillRight = rect.left;
+                    if (node.progressFraction < 0.0f) {
+                        float segW = node.width * 0.35f;
+                        fillLeft = rect.left + (node.width - segW) * 0.5f;
+                        fillRight = fillLeft + segW;
+                    } else {
+                        float clamped = std::max(0.0f, std::min(1.0f, node.progressFraction));
+                        fillRight = rect.left + node.width * clamped;
+                    }
+                    if (fillRight > fillLeft + 0.2f) {
+                        D2D1_RECT_F fillRect = D2D1::RectF(fillLeft, rect.top, fillRight, rect.bottom);
+                        target->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                        if (effRadius > 0.5f) {
+                            float fillR = std::min(effRadius, (fillRight - fillLeft) * 0.5f);
+                            target->FillRoundedRectangle(D2D1::RoundedRect(fillRect, fillR, effRadius), progBrush.Get());
+                        } else {
+                            target->FillRectangle(fillRect, progBrush.Get());
+                        }
+                        target->PopAxisAlignedClip();
                     }
                 }
             }
@@ -851,8 +892,8 @@ void KairoWinEngine::renderNodeRecursive(
                         rect.top + halfStroke,
                         std::max(rect.left + halfStroke, rect.right - halfStroke),
                         std::max(rect.top + halfStroke, rect.bottom - halfStroke));
-                    if (node.cornerRadius > 0.5f) {
-                        float r = std::max(0.0f, node.cornerRadius - halfStroke);
+                    if (effRadius > 0.5f) {
+                        float r = std::max(0.0f, effRadius - halfStroke);
                         target->DrawRoundedRectangle(
                             D2D1::RoundedRect(strokeRect, r, r),
                             borderBrush.Get(),
@@ -863,7 +904,10 @@ void KairoWinEngine::renderNodeRecursive(
                 }
             }
 
-            if (!node.textContent.empty() && dwriteFactory_) {
+            if (node.childIds.empty()
+                    && !node.textContent.empty()
+                    && (node.visualFlags & (FLAG_TEXT_NODE | FLAG_INPUT_NODE)) != 0
+                    && dwriteFactory_) {
                 ComPtr<IDWriteTextFormat> textFormat;
                 const std::wstring family = node.fontFamily.empty() ? L"Segoe UI" : node.fontFamily;
                 if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
@@ -877,22 +921,35 @@ void KairoWinEngine::renderNodeRecursive(
                         textFormat.GetAddressOf()))) {
                     if (node.textAlign == L"center") {
                         textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                        textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                     } else if (node.textAlign == L"right") {
                         textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                    } else {
+                        textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
                     }
-                    if ((node.visualFlags & FLAG_INPUT_NODE) != 0) {
+                    bool isSingleLineInput = (node.visualFlags & FLAG_INPUT_NODE) != 0
+                            && (node.visualFlags & FLAG_TEXT_AREA_NODE) == 0;
+                    if (isSingleLineInput || (node.visualFlags & FLAG_BUTTON_NODE) != 0 || node.textAlign == L"center") {
                         textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                    } else {
+                        textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                    }
+                    if (isSingleLineInput) {
+                        textFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                     }
                     ComPtr<ID2D1SolidColorBrush> textBrush;
                     if (SUCCEEDED(target->CreateSolidColorBrush(argbToColorF(node.textArgb), textBrush.GetAddressOf()))) {
-                        float padX = (node.visualFlags & FLAG_INPUT_NODE) != 0 ? 10.0f : 0.0f;
-                        float padRight = ((node.visualFlags & FLAG_SELECT_NODE) != 0) ? 24.0f : padX;
+                        float insetLeft = node.borderWidth + std::max(0.0f, node.padLeft);
+                        float insetTop = node.borderWidth + std::max(0.0f, node.padTop);
+                        float insetRight = node.borderWidth + std::max(0.0f, node.padRight);
+                        float insetBottom = node.borderWidth + std::max(0.0f, node.padBottom);
+                        if ((node.visualFlags & FLAG_SELECT_NODE) != 0) {
+                            insetRight = std::max(insetRight, node.borderWidth + 24.0f);
+                        }
                         D2D1_RECT_F textRect = D2D1::RectF(
-                            rect.left + padX,
-                            rect.top,
-                            std::max(rect.left + padX + 1.0f, rect.right - padRight),
-                            rect.bottom);
+                            rect.left + insetLeft,
+                            rect.top + insetTop,
+                            std::max(rect.left + insetLeft + 1.0f, rect.right - insetRight),
+                            std::max(rect.top + insetTop + 1.0f, rect.bottom - insetBottom));
                         target->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         target->DrawTextW(
                             node.textContent.c_str(),
@@ -991,6 +1048,15 @@ LRESULT KairoWinEngine::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                     SWP_NOZORDER | SWP_NOACTIVATE);
             }
             targetBitmap_.Reset();
+            RECT client{};
+            if (GetClientRect(hwnd, &client)) {
+                clientWidthPx_ = std::max(1, static_cast<int>(client.right - client.left));
+                clientHeightPx_ = std::max(1, static_cast<int>(client.bottom - client.top));
+            }
+            int widthDip = std::max(1, static_cast<int>(std::lround(static_cast<float>(clientWidthPx_) / dpiScale_)));
+            int heightDip = std::max(1, static_cast<int>(std::lround(static_cast<float>(clientHeightPx_) / dpiScale_)));
+            notifyResize(widthDip, heightDip, dpiScale_);
+            InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
         case WM_PAINT: {
@@ -1330,7 +1396,9 @@ JNIEXPORT void JNICALL Java_dev_kairo_renderer_windows_WindowsNativeEngine_nativ
     jint bgArgb, jint borderArgb, jfloat borderWidth, jfloat cornerRadius,
     jfloat opacity, jint visualFlags, jboolean clipChildren, jboolean visible,
     jint textArgb, jfloat fontSizePx, jboolean bold,
-    jstring fontFamily, jstring textAlign, jstring textContent) {
+    jstring fontFamily, jstring textAlign, jstring textContent,
+    jfloat padTop, jfloat padRight, jfloat padBottom, jfloat padLeft,
+    jfloat progressFraction) {
     auto* engine = reinterpret_cast<KairoWinEngine*>(handle);
     if (engine == nullptr) return;
     KairoSceneNode node;
@@ -1353,6 +1421,11 @@ JNIEXPORT void JNICALL Java_dev_kairo_renderer_windows_WindowsNativeEngine_nativ
     node.fontFamily = KairoWinEngine::toWide(env, fontFamily);
     node.textAlign = KairoWinEngine::toWide(env, textAlign);
     node.textContent = KairoWinEngine::toWide(env, textContent);
+    node.padTop = padTop;
+    node.padRight = padRight;
+    node.padBottom = padBottom;
+    node.padLeft = padLeft;
+    node.progressFraction = progressFraction;
     engine->upsertNode(node);
 }
 

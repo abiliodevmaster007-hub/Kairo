@@ -112,4 +112,17 @@ final class WindowsPlatformHostTest {
         assertThat(opts.headlessOffscreen()).isTrue();
         assertThat(opts.appId()).isEqualTo("acme.app");
     }
+
+    @Test
+    void keepsDesktopThemeTokensUnscaledInDipsAcrossWindowsDpiSettings() {
+        var scale100 = WindowsPlatformHost.buildDesktopTokens(1.0f);
+        var scale150 = WindowsPlatformHost.buildDesktopTokens(1.5f);
+        var scale200 = WindowsPlatformHost.buildDesktopTokens(2.0f);
+
+        assertThat(scale150).isEqualTo(scale100);
+        assertThat(scale200).isEqualTo(scale100);
+        assertThat(scale200.get("spacing.lg")).isEqualTo("20px");
+        assertThat(scale200.get("drawer.width")).isEqualTo("264px");
+        assertThat(scale200.get("border.thin")).isEqualTo("1px");
+    }
 }
