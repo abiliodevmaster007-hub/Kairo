@@ -1,0 +1,8 @@
+<component name="AppNavBar" props="currentRoute">
+  <NavBar id="appNavBar" class="navbar">
+    <NavItem id="navDash" class="nav-tab" route="dashboard" text="{t('nav.home')}" selected="{currentRoute == 'dashboard'}"/>
+    <NavItem id="navTasks" class="nav-tab" route="tasks" text="{t('nav.tasks')}" selected="{currentRoute == 'tasks'}"/>
+    <NavItem id="navForm" class="nav-tab" route="form" text="{t('nav.form')}" selected="{currentRoute == 'form'}"/>
+    <NavItem id="navProfile" class="nav-tab" route="profile" text="{t('nav.profile')}" selected="{currentRoute == 'profile'}"/>
+  </NavBar>
+</component>

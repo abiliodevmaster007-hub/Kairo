@@ -213,8 +213,9 @@ public final class KairoXmlParser {
                     id = attrValue;
                 } else if ("key".equals(fullAttr)) {
                     keyExpr = attrValue;
-                } else if ("name".equals(fullAttr) && "slot".equals(tag)) {
+                } else if ("name".equals(fullAttr) && "slot".equalsIgnoreCase(tag)) {
                     slotName = attrValue;
+                    props.put(fullAttr, attrValue);
                 } else if ("class".equals(fullAttr)) {
                     String[] parts = attrValue.trim().split("\\s+");
                     List<String> parsedClasses = new ArrayList<>(parts.length);
@@ -233,7 +234,7 @@ public final class KairoXmlParser {
                     bindings.put(prop, BindingSpec.twoWay(prop, expr));
                 } else if (fullAttr.startsWith("on") && fullAttr.length() > 2 && Character.isUpperCase(fullAttr.charAt(2))) {
                     events.put(fullAttr, unwrapOptionalBraces(attrValue));
-                } else if ("for".equals(fullAttr) && !"component".equals(tag)) {
+                } else if ("for".equals(fullAttr) && !"component".equalsIgnoreCase(tag)) {
                     String rawFor = unwrapOptionalBraces(attrValue);
                     int inIdx = rawFor.indexOf(" in ");
                     if (inIdx > 0) {
@@ -246,7 +247,7 @@ public final class KairoXmlParser {
                     }
                 } else {
                     String expr = extractBindingExpression(attrValue);
-                    if (expr != null && !"component".equals(tag) && !"style".equals(tag) && !"import".equals(tag)) {
+                    if (expr != null && !"component".equalsIgnoreCase(tag) && !"style".equals(tag) && !"import".equals(tag)) {
                         bindings.put(fullAttr, BindingSpec.oneWay(fullAttr, expr));
                     } else {
                         props.put(fullAttr, attrValue);
@@ -287,10 +288,14 @@ public final class KairoXmlParser {
                 return;
             }
             if ("import".equals(completed.tag)) {
-                String component = completed.props.get("component");
-                String alias = completed.props.getOrDefault("as", component);
+                String src = completed.props.get("src");
+                String component = (src != null && !src.isBlank()) ? src : completed.props.get("component");
+                String alias = completed.props.get("as");
+                if (alias == null || alias.isBlank()) {
+                    alias = component;
+                }
                 if (component == null || component.isBlank()) {
-                    diagnostics.error("XML_IMPORT_MISSING_COMPONENT", "<import> directive requires 'component'", completed.location);
+                    diagnostics.error("XML_IMPORT_MISSING_COMPONENT", "<import> directive requires 'src' or 'component'", completed.location);
                 } else {
                     componentImports.put(alias.trim(), component.trim());
                 }

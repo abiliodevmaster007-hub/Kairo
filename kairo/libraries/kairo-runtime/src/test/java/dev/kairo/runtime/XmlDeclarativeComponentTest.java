@@ -5,12 +5,17 @@ import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
 import dev.kairo.events.CommonEvents;
+import dev.kairo.ir.IRDocument;
+import dev.kairo.layout.LayoutConstraints;
+import dev.kairo.navigation.Router;
+import dev.kairo.resources.ResourceManager;
 import dev.kairo.state.State;
 import dev.kairo.testkit.FakeRenderer;
 import dev.kairo.testkit.Fixtures;
 import dev.kairo.xml.KairoXmlParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,16 +69,16 @@ final class XmlDeclarativeComponentTest {
                 </Screen>
                 """;
 
-        var parsed = new KairoXmlParser().parse("notif.xml", xml);
+        IRDocument parsed = new KairoXmlParser().parseDocument("notif.xml", xml);
         assertThat(parsed.diagnostics().hasErrors()).isFalse();
-        assertThat(parsed.root().componentDefinitions()).containsKey("Notificacao");
+        assertThat(parsed.componentDefinitions()).containsKey("Notificacao");
 
         CssStylesheet sheet = new KairoCssParser().parse("Card.sev-warning { background: #B45309; }");
         ParentScreenModel model = new ParentScreenModel();
 
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
-        runtime.mount(parsed.root(), sheet, model, Fixtures.STANDARD_PHONE);
+        runtime.mountValidated(parsed, sheet, model, Fixtures.STANDARD_PHONE);
 
         FakeRenderer.FakeNode titleNode = renderer.findByLogicalId("notifTitle");
         assertThat(titleNode).isNotNull();
@@ -110,13 +115,13 @@ final class XmlDeclarativeComponentTest {
                 </Screen>
                 """;
 
-        var parsed = new KairoXmlParser().parse("badge.xml", xml);
+        IRDocument parsed = new KairoXmlParser().parseDocument("badge.xml", xml);
         assertThat(parsed.diagnostics().hasErrors()).isFalse();
 
         KairoScreen model = new KairoScreen() {};
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
-        runtime.mount(parsed.root(), CssStylesheet.empty(), model, Fixtures.STANDARD_PHONE);
+        runtime.mountValidated(parsed, CssStylesheet.empty(), model, Fixtures.STANDARD_PHONE);
 
         FakeRenderer.FakeNode textNode = renderer.findByLogicalId("badgeText");
         assertThat(textNode).isNotNull();
@@ -127,6 +132,63 @@ final class XmlDeclarativeComponentTest {
         renderer.dispatch(new CommonEvents.ClickEvent(rowNode.id()));
 
         assertThat(renderer.findByLogicalId("badgeText").props.get("value")).isEqualTo("READ");
+
+        runtime.destroy();
+    }
+
+    @Test
+    void resolvesExternalXmlComponentImportsRelativeToCaller() {
+        ComponentRegistry registry = new ComponentRegistry();
+        BasicComponents.registerAll(registry);
+        Router.registerAll(registry);
+
+        String componentXml = """
+                <component name="Notificacao" props="title,dismissible">
+                  <Card class="notificacao-card">
+                    <Column>
+                      <Text id="extNotifTitle" value="{title}"/>
+                      <Button id="extDismissBtn" if="{dismissible}" onClick="triggerDismiss" text="Fechar"/>
+                    </Column>
+                  </Card>
+                </component>
+                """;
+
+        String screenXml = """
+                <Screen id="home" target="dev.kairo.runtime.XmlDeclarativeComponentTest$ParentScreenModel">
+                  <import src="../components/notificacao.xml" as="Notificacao"/>
+                  <Column id="root">
+                    <Notificacao title="{state.parentTitle}" dismissible="true"/>
+                  </Column>
+                </Screen>
+                """;
+
+        String routesXml = """
+                <Routes start="home">
+                  <Route name="home" path="/" view="screens/home.xml"/>
+                </Routes>
+                """;
+
+        ResourceManager resources = ResourceManager.inMemory(Map.of(
+                "kairo/routes.xml", routesXml,
+                "kairo/components/notificacao.xml", componentXml,
+                "kairo/screens/home.xml", screenXml
+        ));
+
+        FakeRenderer renderer = new FakeRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        runtime.setResourceManager(resources);
+        runtime.mountRoutes(routesXml, CssStylesheet.empty(), LayoutConstraints.fixed(390, 844));
+
+        FakeRenderer.FakeNode titleNode = renderer.findByLogicalId("extNotifTitle");
+        assertThat(titleNode).isNotNull();
+        assertThat(titleNode.props.get("value")).isEqualTo("Mensagem Global do Sistema");
+
+        FakeRenderer.FakeNode btn = renderer.findByLogicalId("extDismissBtn");
+        assertThat(btn).isNotNull();
+        renderer.dispatch(new CommonEvents.ClickEvent(btn.id()));
+
+        ParentScreenModel screenModel = (ParentScreenModel) runtime.activeModel();
+        assertThat(screenModel.parentDismissed.get()).isTrue();
 
         runtime.destroy();
     }

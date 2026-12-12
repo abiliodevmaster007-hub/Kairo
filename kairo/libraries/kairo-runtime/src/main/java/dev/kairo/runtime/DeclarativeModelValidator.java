@@ -49,6 +49,20 @@ public final class DeclarativeModelValidator {
             return new TypeScope(null, locals, elements, this);
         }
 
+        TypeScope childWithModel(ModelMetadata childMeta, Map<String, Class<?>> locals, Map<String, Class<?>> elements) {
+            return new TypeScope(childMeta, locals, elements, this);
+        }
+
+        ActionMetadata findAction(String actionName) {
+            if (modelMetadata != null) {
+                ActionMetadata found = modelMetadata.findAction(actionName);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return parent != null ? parent.findAction(actionName) : null;
+        }
+
         Class<?> resolveRoot(String name) {
             if (localTypes.containsKey(name)) {
                 return localTypes.get(name);
@@ -131,7 +145,7 @@ public final class DeclarativeModelValidator {
             Map<String, String> componentEventRedirects,
             Diagnostic.Bag bag) {
         String tag = node.componentType();
-        if ("slot".equals(tag) || "template".equals(tag)) {
+        if ("slot".equalsIgnoreCase(tag) || "template".equalsIgnoreCase(tag)) {
             for (NodeIR child : node.children()) {
                 validateNode(child, document, registry, rootMeta, scope, componentEventRedirects, bag);
             }
@@ -156,6 +170,18 @@ public final class DeclarativeModelValidator {
                     compLocals.put(binding.targetProperty(), inferred != null ? inferred : Object.class);
                 }
             }
+            TypeScope childScope;
+            if (compDef.targetClass() != null && !compDef.targetClass().isBlank()) {
+                Class<?> targetCls = loadTargetClassOrNull(compDef.targetClass().trim());
+                if (targetCls != null) {
+                    ModelMetadata compMeta = UIModelIntrospector.introspect(targetCls);
+                    childScope = scope.childWithModel(compMeta, compLocals, compElemLocals);
+                } else {
+                    childScope = scope.child(compLocals, compElemLocals);
+                }
+            } else {
+                childScope = scope.child(compLocals, compElemLocals);
+            }
             Map<String, String> nextRedirects = new LinkedHashMap<>(node.eventHandlers());
             if (compDef.templateRoot() != null) {
                 validateNode(
@@ -163,7 +189,7 @@ public final class DeclarativeModelValidator {
                         document,
                         registry,
                         rootMeta,
-                        scope.child(compLocals, compElemLocals),
+                        childScope,
                         nextRedirects,
                         bag
                 );
@@ -336,7 +362,10 @@ public final class DeclarativeModelValidator {
             return;
         }
 
-        ActionMetadata action = rootMeta.findAction(actionName);
+        ActionMetadata action = scope.findAction(actionName);
+        if (action == null) {
+            action = rootMeta.findAction(actionName);
+        }
         if (action == null) {
             if ("navigate".equals(actionName)) {
                 validateBuiltInArgCountAndTypes(node, eventName, rawActionExpr, "navigate", explicitArgs, 1, scope, bag);
@@ -585,6 +614,15 @@ public final class DeclarativeModelValidator {
             return Double.class;
         }
         return Long.class;
+    }
+
+    private static Class<?> loadTargetClassOrNull(String fqcn) {
+        try {
+            ClassLoader cl = Thread.currentThread().getContextClassLoader();
+            return Class.forName(fqcn, false, cl != null ? cl : DeclarativeModelValidator.class.getClassLoader());
+        } catch (ClassNotFoundException ex) {
+            return null;
+        }
     }
 
     private static PropertyMetadata findPropertyOnType(Class<?> targetType, String propName, TypeScope scope) {

@@ -40,6 +40,8 @@ final class I18nLoginSliceTest {
         String routesXml = Files.readString(resDir.resolve("routes.xml"), StandardCharsets.UTF_8);
         String loginXml = Files.readString(resDir.resolve("login.xml"), StandardCharsets.UTF_8);
         String mainXml = Files.readString(resDir.resolve("main.xml"), StandardCharsets.UTF_8);
+        String navbarXml = Files.readString(resDir.resolve("components/navbar.xml"), StandardCharsets.UTF_8);
+        String drawerXml = Files.readString(resDir.resolve("components/drawer.xml"), StandardCharsets.UTF_8);
         String dashboardXml = Files.readString(resDir.resolve("fragments/dashboard.xml"), StandardCharsets.UTF_8);
         String tasksXml = Files.readString(resDir.resolve("fragments/tasks.xml"), StandardCharsets.UTF_8);
         String formXml = Files.readString(resDir.resolve("fragments/form.xml"), StandardCharsets.UTF_8);
@@ -54,6 +56,8 @@ final class I18nLoginSliceTest {
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
         runtime.registerXmlView("login.xml", loginXml);
         runtime.registerXmlView("main.xml", mainXml);
+        runtime.registerXmlView("components/navbar.xml", navbarXml);
+        runtime.registerXmlView("components/drawer.xml", drawerXml);
         runtime.registerXmlView("fragments/dashboard.xml", dashboardXml);
         runtime.registerXmlView("fragments/tasks.xml", tasksXml);
         runtime.registerXmlView("fragments/form.xml", formXml);

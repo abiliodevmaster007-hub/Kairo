@@ -7,6 +7,7 @@ import dev.kairo.components.api.SemanticIRValidator;
 import dev.kairo.components.api.SlotProjection;
 import dev.kairo.core.Diagnostic;
 import dev.kairo.core.KairoId;
+import dev.kairo.core.SourceLocation;
 import dev.kairo.core.StableKey;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
@@ -406,7 +407,7 @@ public final class KairoRuntime {
         }
         String normalized = normalizeViewPath(viewPath);
         registeredViews.put(normalized, new ViewSource(xml, stylesheet));
-        parsedDocumentCache.remove(normalized);
+        parsedDocumentCache.clear();
     }
 
     public record HotReloadOutcome(
@@ -544,6 +545,9 @@ public final class KairoRuntime {
         String canonical = canonicalViewKey(normalized);
 
         IRDocument parsed = xmlParser.parseDocument(normalized, newXml);
+        if (!parsed.diagnostics().hasErrors()) {
+            parsed = resolveComponentImports(normalized, parsed, new HashSet<>());
+        }
         if (parsed.diagnostics().hasErrors()) {
             return notifyHotReloadOutcome(HotReloadOutcome.rejected(normalized, firstDiagnosticError(parsed.diagnostics()), parsed.diagnostics()));
         }
@@ -602,7 +606,7 @@ public final class KairoRuntime {
 
             boolean matchesShell = activeShellViewPath != null && canonical.equals(canonicalViewKey(activeShellViewPath));
             boolean matchesRoot = activeRootViewPath != null && canonical.equals(canonicalViewKey(activeRootViewPath));
-            boolean matchesDirectSingleMount = (!navigationHostActive && activeShellViewPath == null);
+            boolean matchesDirectSingleMount = (!navigationHostActive && activeShellViewPath == null && parsed.root() != null);
 
             if (matchesShell || matchesRoot || matchesDirectSingleMount) {
                 Diagnostic.Bag rootDiag = validate(parsed, this.model);
@@ -622,8 +626,15 @@ public final class KairoRuntime {
             }
         }
 
-        // Not currently visible on screen (or unmounted): update cache/registry so next navigation picks it up.
+        // Not currently mounted directly as root/fragment (e.g., imported <component> file or inactive route):
         invalidateResourceAndCache(normalized, canonical, parsed, newXml);
+        parsedDocumentCache.clear();
+        if (mounted) {
+            HotReloadOutcome dependentOutcome = refreshMountedImportersIfAffected(normalized, canonical);
+            if (dependentOutcome != null) {
+                return notifyHotReloadOutcome(dependentOutcome);
+            }
+        }
         return notifyHotReloadOutcome(HotReloadOutcome.applied(normalized));
     }
 
@@ -1695,9 +1706,192 @@ public final class KairoRuntime {
         }
         IRDocument parsed = xmlParser.parseDocument(viewPath, xml);
         if (parsed != null && !parsed.diagnostics().hasErrors()) {
+            parsed = resolveComponentImports(viewPath, parsed, new HashSet<>());
+        }
+        if (parsed != null && !parsed.diagnostics().hasErrors()) {
             parsedDocumentCache.put(key, new ParsedDocumentEntry(xml, parsed));
         }
         return parsed;
+    }
+
+    private HotReloadOutcome refreshMountedImportersIfAffected(String normalizedComponentPath, String canonicalComponentKey) {
+        boolean anyRefreshed = false;
+        String rootOrShellPath = activeShellViewPath != null ? activeShellViewPath : activeRootViewPath;
+        if (rootOrShellPath != null) {
+            ViewSource rootSource = resolveViewSource(rootOrShellPath);
+            if (rootSource != null && rootSource.xml() != null) {
+                IRDocument reParsed = parseDocumentCached(rootOrShellPath, rootSource.xml());
+                if (reParsed != null && !reParsed.diagnostics().hasErrors()) {
+                    Diagnostic.Bag rootDiag = validate(reParsed, this.model);
+                    if (rootDiag.hasErrors()) {
+                        return HotReloadOutcome.rejected(normalizedComponentPath, firstDiagnosticError(rootDiag), rootDiag);
+                    }
+                    this.activeRootDocument = reParsed;
+                    this.rootIR = reParsed.root();
+                    this.componentDefinitions = reParsed.componentDefinitions();
+                    anyRefreshed = true;
+                }
+            }
+        }
+        for (Map.Entry<String, SlotFragmentMount> entry : new ArrayList<>(activeSlotFragments.entrySet())) {
+            SlotFragmentMount cur = entry.getValue();
+            if (cur == null || cur.viewPath() == null) continue;
+            ViewSource fragSource = resolveViewSource(cur.viewPath());
+            if (fragSource != null && fragSource.xml() != null) {
+                IRDocument reParsed = parseDocumentCached(cur.viewPath(), fragSource.xml());
+                if (reParsed != null && !reParsed.diagnostics().hasErrors()) {
+                    Diagnostic.Bag fragDiag = validate(reParsed, cur.model());
+                    if (fragDiag.hasErrors()) {
+                        return HotReloadOutcome.rejected(normalizedComponentPath, firstDiagnosticError(fragDiag), fragDiag);
+                    }
+                    activeSlotFragments.put(entry.getKey(), new SlotFragmentMount(
+                            cur.routeName(),
+                            cur.viewPath(),
+                            reParsed,
+                            cur.stylesheet(),
+                            cur.model(),
+                            cur.modelMetadata()
+                    ));
+                    anyRefreshed = true;
+                }
+            }
+        }
+        if (anyRefreshed) {
+            bindingCache.clear();
+            recompute();
+            return HotReloadOutcome.applied(normalizedComponentPath);
+        }
+        return null;
+    }
+
+    private IRDocument resolveComponentImports(String viewPath, IRDocument document, Set<String> activeAncestors) {
+        if (document == null || document.componentImports().isEmpty()) {
+            return document;
+        }
+        String normalizedSelf = normalizeViewPath(viewPath != null ? viewPath : "");
+        String canonicalSelf = canonicalViewKey(normalizedSelf);
+        String parentDir = parentDirectory(normalizedSelf);
+        if (!canonicalSelf.isEmpty()) {
+            activeAncestors.add(canonicalSelf);
+        }
+
+        Diagnostic.Bag mergedDiagnostics = new Diagnostic.Bag();
+        document.diagnostics().all().forEach(mergedDiagnostics::add);
+        List<String> mergedStyleImports = new ArrayList<>(document.styleImports());
+        Map<String, ComponentDefinition> mergedDefs = new LinkedHashMap<>();
+
+        for (Map.Entry<String, String> imp : document.componentImports().entrySet()) {
+            String alias = imp.getKey();
+            String rawTarget = imp.getValue();
+            if (rawTarget == null || rawTarget.isBlank()) {
+                continue;
+            }
+            if (!rawTarget.toLowerCase(Locale.ROOT).endsWith(".xml")) {
+                continue;
+            }
+
+            ResolvedComponentSource resolved = resolveImportedXmlSource(rawTarget, parentDir);
+            if (resolved == null) {
+                SourceLocation loc = document.root() != null
+                        ? document.root().sourceLocation()
+                        : new SourceLocation(document.sourceFile(), 1, 1);
+                mergedDiagnostics.error(
+                        "XML_IMPORT_NOT_FOUND",
+                        "Cannot resolve imported XML component '" + rawTarget + "'",
+                        loc
+                );
+                continue;
+            }
+
+            String impCanonical = canonicalViewKey(resolved.path());
+            if (activeAncestors.contains(impCanonical)) {
+                continue;
+            }
+            activeAncestors.add(impCanonical);
+            IRDocument impDoc;
+            try {
+                impDoc = xmlParser.parseDocument(resolved.path(), resolved.source().xml());
+                if (impDoc != null && !impDoc.diagnostics().hasErrors() && !impDoc.componentImports().isEmpty()) {
+                    impDoc = resolveComponentImports(resolved.path(), impDoc, activeAncestors);
+                }
+            } finally {
+                activeAncestors.remove(impCanonical);
+            }
+            if (impDoc == null) {
+                continue;
+            }
+            impDoc.diagnostics().all().forEach(mergedDiagnostics::add);
+            for (String styleImp : impDoc.styleImports()) {
+                if (!mergedStyleImports.contains(styleImp)) {
+                    mergedStyleImports.add(styleImp);
+                }
+            }
+
+            Map<String, ComponentDefinition> impDefs = impDoc.componentDefinitions();
+            if (impDefs.containsKey(alias)) {
+                mergedDefs.putAll(impDefs);
+                mergedDefs.put(alias, impDefs.get(alias));
+            } else if (impDefs.size() == 1 && !alias.equals(rawTarget)) {
+                ComponentDefinition single = impDefs.values().iterator().next();
+                mergedDefs.put(alias, single);
+            } else {
+                mergedDefs.putAll(impDefs);
+            }
+        }
+
+        if (!canonicalSelf.isEmpty()) {
+            activeAncestors.remove(canonicalSelf);
+        }
+
+        mergedDefs.putAll(document.componentDefinitions());
+        return new IRDocument(
+                document.sourceFile(),
+                document.root(),
+                mergedStyleImports,
+                document.componentImports(),
+                mergedDefs,
+                mergedDiagnostics
+        );
+    }
+
+    private record ResolvedComponentSource(String path, ViewSource source) {}
+
+    private ResolvedComponentSource resolveImportedXmlSource(String rawTarget, String parentDir) {
+        String normalizedImport = normalizeViewPath(rawTarget);
+        if (parentDir != null && !parentDir.isEmpty() && !rawTarget.trim().startsWith("/")) {
+            String relativePath = normalizeRelativeViewPath(parentDir, normalizedImport);
+            if (!relativePath.isEmpty()) {
+                ViewSource relSource = resolveViewSource(relativePath);
+                if (relSource != null) {
+                    return new ResolvedComponentSource(relativePath, relSource);
+                }
+            }
+        }
+        String collapsedDirect = normalizeRelativeViewPath("", normalizedImport);
+        ViewSource directSource = resolveViewSource(collapsedDirect);
+        if (directSource != null) {
+            return new ResolvedComponentSource(collapsedDirect, directSource);
+        }
+        return null;
+    }
+
+    private static String normalizeRelativeViewPath(String baseDir, String rawPath) {
+        String combined = (baseDir != null && !baseDir.isEmpty()) ? baseDir + "/" + rawPath : rawPath;
+        String[] rawSegments = combined.replace('\\', '/').split("/");
+        List<String> stack = new ArrayList<>(rawSegments.length);
+        for (String seg : rawSegments) {
+            if (seg.isEmpty() || ".".equals(seg)) {
+                continue;
+            }
+            if ("..".equals(seg)) {
+                if (!stack.isEmpty()) {
+                    stack.remove(stack.size() - 1);
+                }
+            } else {
+                stack.add(seg);
+            }
+        }
+        return String.join("/", stack);
     }
 
     private String resolveResourceTextWithFallback(String rawPath) {
@@ -3212,7 +3406,20 @@ public final class KairoRuntime {
         ExpressionEvaluator.EvaluationScope compScope;
         if (def.targetClass() != null && !def.targetClass().isBlank()) {
             String instanceKey = pathKey + "::" + def.name();
-            Object controller = componentControllers.computeIfAbsent(instanceKey, k -> instantiateTargetClass(def.targetClass(), "component '" + def.name() + "'"));
+            Object controller = componentControllers.get(instanceKey);
+            if (controller == null) {
+                controller = instantiateTargetClass(def.targetClass(), "component '" + def.name() + "'");
+                if (controller instanceof KairoView<?> compKv) {
+                    compKv.attachI18n(this.i18n);
+                    compKv.attachOfflineSyncQueue(this.offlineSyncQueue);
+                    compKv.ensureInitialized();
+                }
+                componentControllers.put(instanceKey, controller);
+                if (lifecycleScope.isMounted() || runtimeState == RuntimeState.MOUNTING) {
+                    ModelMetadata ctrlMeta = UIModelIntrospector.introspect(controller);
+                    subscribeTargetModel(controller, ctrlMeta, Collections.newSetFromMap(new IdentityHashMap<>()), null);
+                }
+            }
             compScope = callerScope.childWithModel(controller, compProps, compWritables);
         } else {
             compScope = callerScope.child(compProps, compWritables);

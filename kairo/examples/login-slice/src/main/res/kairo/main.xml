@@ -1,4 +1,7 @@
 <Screen id="mainScreen" target="dev.kairo.examples.login.MainScreen" class="shell-page">
+  <import src="components/navbar.xml" as="AppNavBar"/>
+  <import src="components/drawer.xml" as="AppDrawer"/>
+
   <Stack id="shellStack" class="shell-stack">
     <Column id="shellFrame" class="shell-frame">
       <TopBar id="appTopBar" class="topbar">
@@ -20,50 +23,12 @@
 
       <Slot id="mainSlot" name="content" class="main-slot"/>
 
-      <NavBar id="appNavBar" class="navbar">
-        <NavItem id="navDash" class="nav-tab" route="dashboard" text="{t('nav.home')}" selected="{currentRoute == 'dashboard'}"/>
-        <NavItem id="navTasks" class="nav-tab" route="tasks" text="{t('nav.tasks')}" selected="{currentRoute == 'tasks'}"/>
-        <NavItem id="navForm" class="nav-tab" route="form" text="{t('nav.form')}" selected="{currentRoute == 'form'}"/>
-        <NavItem id="navProfile" class="nav-tab" route="profile" text="{t('nav.profile')}" selected="{currentRoute == 'profile'}"/>
-      </NavBar>
+      <AppNavBar currentRoute="{currentRoute}"/>
     </Column>
 
     <Box id="drawerBackdrop" class="drawer-backdrop" if="{drawerOpen}" onClick="closeDrawer"/>
 
-    <Drawer id="appDrawer" class="drawer" if="{drawerOpen}" open="{drawerOpen}">
-      <DrawerHeader class="drawer-header">
-        <Row class="drawer-header-row" align="center" gap="10">
-          <Box class="avatar-circle-md">
-            <Text class="avatar-initials" value="AD"/>
-          </Box>
-          <Column class="drawer-user-col" gap="2">
-            <Row align="center" gap="6">
-              <Text id="drawerUser" class="drawer-title" value="Abílio Master"/>
-              <DrawerBadge class="badge-pro" value="PRO"/>
-            </Row>
-            <Text class="drawer-email" value="abilio@kairo.dev"/>
-          </Column>
-          <Button id="drawerCloseBtn" class="drawer-close-btn" onClick="closeDrawer">✕</Button>
-        </Row>
-      </DrawerHeader>
-
-      <DrawerDivider/>
-
-      <DrawerSection class="drawer-section" title="{t('drawer.modules')}">
-        <Text class="drawer-section-label" value="{t('drawer.modulesUpper')}"/>
-        <DrawerItem id="drawerItemDash" class="drawer-item" route="dashboard" text="{t('drawer.dashboard')}" selected="{currentRoute == 'dashboard'}" onClick="openRouteFromDrawer('dashboard')"/>
-        <DrawerItem id="drawerItemTasks" class="drawer-item" route="tasks" text="{t('drawer.tasks')}" selected="{currentRoute == 'tasks'}" onClick="openRouteFromDrawer('tasks')"/>
-        <DrawerItem id="drawerItemForm" class="drawer-item" route="form" text="{t('drawer.form')}" selected="{currentRoute == 'form'}" onClick="openRouteFromDrawer('form')"/>
-        <DrawerItem id="drawerItemProfile" class="drawer-item" route="profile" text="{t('drawer.profile')}" selected="{currentRoute == 'profile'}" onClick="openRouteFromDrawer('profile')"/>
-      </DrawerSection>
-
-      <Box class="drawer-spacer"/>
-      <DrawerDivider/>
-
-      <DrawerFooter class="drawer-footer">
-        <DrawerItem id="drawerLogout" class="drawer-logout-btn" text="{t('common.logout')}" onClick="logout"/>
-      </DrawerFooter>
-    </Drawer>
+    <AppDrawer drawerOpen="{drawerOpen}" currentRoute="{currentRoute}"/>
 
     <FloatActionButton id="shellFab" class="shell-fab" text="+" onClick="onFabClick" position="bottom-end"/>
   </Stack>
