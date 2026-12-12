@@ -4376,10 +4376,10 @@ public final class KairoRuntime {
             if (delegate != null) {
                 LayoutEngine.LeafMeasurer custom = delegate.leafMeasurer();
                 if (custom != null) {
-                    return custom.measure(node, constraints);
+                    return custom.measureLeaf(node, constraints);
                 }
             }
-            return base.measure(node, constraints);
+            return base.measureLeaf(node, constraints);
         };
     }
 
