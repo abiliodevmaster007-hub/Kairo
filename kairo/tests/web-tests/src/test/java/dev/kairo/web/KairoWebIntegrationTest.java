@@ -217,6 +217,10 @@ final class KairoWebIntegrationTest {
             assertThat(compact).contains("label.k-check-wrap { pointer-events: auto;");
             assertThat(compact).contains("div.k-clickable { cursor: pointer; pointer-events: auto;");
             assertThat(compact).contains("div.k-scrollable, div.k-selectable { pointer-events: auto;");
+            assertThat(compact).contains("div.k-chart-svg-host { pointer-events: auto; overflow: hidden; touch-action: pan-y;");
+            assertThat(compact).contains("function scheduleScrollEvent(id, el)");
+            assertThat(compact).contains("function renderChartSvg(id, el)");
+            assertThat(compact).contains("type === 'Scroll' || type === 'List'");
         } finally {
             server.stop();
         }

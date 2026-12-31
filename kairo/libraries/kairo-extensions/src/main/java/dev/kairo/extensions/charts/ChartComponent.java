@@ -179,6 +179,9 @@ public final class ChartComponent implements KairoComponent {
         plotProps.put("gap", String.valueOf(gapPx));
         plotProps.put("align", "end");
         plotProps.put("chartType", chartType);
+        plotProps.put("chartSeries", joinFormattedPoints(values));
+        plotProps.put("chartColor", accent);
+        plotProps.put("chartPalette", buildChartPalette(accent));
         plotProps.put("style", "min-height: " + plotHeight + "px; padding: 12px;");
         columnChildren.add(new NodeIR(
                 "Row",
@@ -281,6 +284,26 @@ public final class ChartComponent implements KairoComponent {
                 Collections.emptyList(),
                 loc
         );
+    }
+
+    private static String joinFormattedPoints(List<Double> values) {
+        if (values.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(ChartDataService.formatPoint(Math.max(0.0, values.get(i))));
+        }
+        return sb.toString();
+    }
+
+    private static String buildChartPalette(String accent) {
+        StringBuilder sb = new StringBuilder(accent);
+        for (int i = 1; i < PIE_PALETTE.length; i++) {
+            sb.append(',').append(PIE_PALETTE[i]);
+        }
+        return sb.toString();
     }
 
     private static Map<String, String> textProps(String text) {

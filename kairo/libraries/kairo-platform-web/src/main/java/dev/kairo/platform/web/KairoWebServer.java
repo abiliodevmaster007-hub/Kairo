@@ -81,10 +81,26 @@ public final class KairoWebServer {
                     div.k-scrollable {
                         -webkit-overflow-scrolling: touch;
                         overscroll-behavior: contain;
+                        touch-action: pan-y;
                     }
                     div.k-clickable {
                         cursor: pointer;
                         pointer-events: auto;
+                    }
+                    div.k-chart-svg-host {
+                        pointer-events: auto;
+                        overflow: hidden;
+                        touch-action: pan-y;
+                    }
+                    div.k-chart-svg-host > .k-node {
+                        display: none;
+                    }
+                    svg.k-chart-svg {
+                        display: block;
+                        width: 100%;
+                        height: 100%;
+                        overflow: visible;
+                        user-select: none;
                     }
                     input.k-node, textarea.k-node, select.k-node {
                         pointer-events: auto;
@@ -164,6 +180,8 @@ public final class KairoWebServer {
                     const nodeBounds = new Map();
                     const nodeChildren = new Map();
                     const inputTimers = new Map();
+                    const scrollTimers = new Map();
+                    const lastSentScroll = new Map();
                     const pendingInputValues = new Map();
                     const pendingEchoes = new Map();
                     let lastSentW = 0;
@@ -381,6 +399,33 @@ public final class KairoWebServer {
                         ws.send(JSON.stringify(payload));
                     }
 
+                    function sendScrollEvent(id, offsetX, offsetY) {
+                        const x = Math.max(0, Math.round((Number(offsetX) || 0) * 10) / 10);
+                        const y = Math.max(0, Math.round((Number(offsetY) || 0) * 10) / 10);
+                        const prev = lastSentScroll.get(id);
+                        if (prev && Math.abs(prev.x - x) < 1 && Math.abs(prev.y - y) < 1) {
+                            return;
+                        }
+                        lastSentScroll.set(id, { x, y });
+                        if (ws && ws.readyState === WebSocket.OPEN && navigator.onLine !== false) {
+                            ws.send(JSON.stringify({
+                                eventType: 'scroll',
+                                targetId: id,
+                                offsetX: x,
+                                offsetY: y
+                            }));
+                        }
+                    }
+
+                    function scheduleScrollEvent(id, el) {
+                        if (scrollTimers.has(id)) return;
+                        scrollTimers.set(id, setTimeout(() => {
+                            scrollTimers.delete(id);
+                            if (!domNodes.has(id)) return;
+                            sendScrollEvent(id, el.scrollLeft, el.scrollTop);
+                        }, 60));
+                    }
+
                     function sendEvent(eventType, targetId, value) {
                         if (eventType !== 'input') {
                             flushPendingInputs();
@@ -400,6 +445,10 @@ public final class KairoWebServer {
                         el.style.top = relY + 'px';
                         el.style.width = Math.max(0, b.width) + 'px';
                         el.style.height = Math.max(0, b.height) + 'px';
+                        const meta = nodeMeta.get(id);
+                        if (meta && meta.props && meta.props.chartSeries !== undefined) {
+                            renderChartSvg(id, el);
+                        }
                     }
 
                     function cleanupNodeMaps(id) {
@@ -418,6 +467,11 @@ public final class KairoWebServer {
                             clearTimeout(inputTimers.get(id));
                             inputTimers.delete(id);
                         }
+                        if (scrollTimers.has(id)) {
+                            clearTimeout(scrollTimers.get(id));
+                            scrollTimers.delete(id);
+                        }
+                        lastSentScroll.delete(id);
                         pendingInputValues.delete(id);
                         pendingEchoes.delete(id);
                     }
@@ -427,6 +481,9 @@ public final class KairoWebServer {
                             if (patch.componentType === 'Screen') {
                                 for (const t of inputTimers.values()) clearTimeout(t);
                                 inputTimers.clear();
+                                for (const t of scrollTimers.values()) clearTimeout(t);
+                                scrollTimers.clear();
+                                lastSentScroll.clear();
                                 pendingInputValues.clear();
                                 pendingEchoes.clear();
                                 domNodes.clear();
@@ -435,6 +492,8 @@ public final class KairoWebServer {
                                 nodeBounds.clear();
                                 nodeChildren.clear();
                                 root.innerHTML = '';
+                                root.scrollTop = 0;
+                                root.scrollLeft = 0;
                             }
                             const el = createDomElement(patch.id, patch.componentType);
                             domNodes.set(patch.id, el);
@@ -487,8 +546,9 @@ public final class KairoWebServer {
                                 nodeParent.set(patch.childId, patch.parentId);
                                 if (!nodeChildren.has(patch.parentId)) nodeChildren.set(patch.parentId, new Set());
                                 nodeChildren.get(patch.parentId).add(patch.childId);
-                                const idx = Math.max(0, Math.min(patch.index || 0, parent.children.length));
-                                const refNode = parent.children[idx] || null;
+                                const nodeKids = Array.from(parent.children).filter(c => c.classList && c.classList.contains('k-node'));
+                                const idx = Math.max(0, Math.min(patch.index || 0, nodeKids.length));
+                                const refNode = nodeKids[idx] || null;
                                 parent.insertBefore(child, refNode);
                                 applyRelativeBounds(patch.childId);
                             }
@@ -499,8 +559,9 @@ public final class KairoWebServer {
                                 nodeParent.set(patch.childId, patch.parentId);
                                 if (!nodeChildren.has(patch.parentId)) nodeChildren.set(patch.parentId, new Set());
                                 nodeChildren.get(patch.parentId).add(patch.childId);
-                                const idx = Math.max(0, Math.min(patch.toIndex || 0, parent.children.length));
-                                const refNode = parent.children[idx] || null;
+                                const nodeKids = Array.from(parent.children).filter(c => c.classList && c.classList.contains('k-node'));
+                                const idx = Math.max(0, Math.min(patch.toIndex || 0, nodeKids.length));
+                                const refNode = nodeKids[idx] || null;
                                 parent.insertBefore(child, refNode);
                                 applyRelativeBounds(patch.childId);
                             }
@@ -566,10 +627,10 @@ public final class KairoWebServer {
                             el.style.objectFit = 'contain';
                         } else {
                             el = document.createElement('div');
-                            if (type === 'Scroll') {
+                            if (type === 'Scroll' || type === 'List') {
                                 el.classList.add('k-scrollable');
-                                el.style.overflowY = 'auto';
-                                el.style.overflowX = 'hidden';
+                                applyScrollAxis(el, 'vertical');
+                                el.addEventListener('scroll', () => scheduleScrollEvent(id, el), { passive: true });
                             } else if (type === 'Divider' || type === 'DrawerDivider') {
                                 el.style.backgroundColor = '#27272A';
                             } else if (type === 'Drawer') {
@@ -579,6 +640,307 @@ public final class KairoWebServer {
                         el.id = 'k_' + id;
                         el.classList.add('k-node');
                         return el;
+                    }
+
+                    function applyScrollAxis(el, axis) {
+                        const a = String(axis || 'vertical').toLowerCase();
+                        if (a === 'horizontal') {
+                            el.style.overflowX = 'auto';
+                            el.style.overflowY = 'hidden';
+                            el.style.touchAction = 'pan-x';
+                        } else if (a === 'both') {
+                            el.style.overflowX = 'auto';
+                            el.style.overflowY = 'auto';
+                            el.style.touchAction = 'pan-x pan-y';
+                        } else {
+                            el.style.overflowY = 'auto';
+                            el.style.overflowX = 'hidden';
+                            el.style.touchAction = 'pan-y';
+                        }
+                    }
+
+                    function svgEl(tag, attrs) {
+                        const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+                        if (attrs) {
+                            for (const [k, v] of Object.entries(attrs)) {
+                                node.setAttribute(k, String(v));
+                            }
+                        }
+                        return node;
+                    }
+
+                    function formatChartVal(v) {
+                        if (!Number.isFinite(v)) return '0';
+                        const rounded = Math.round(v);
+                        if (Math.abs(v - rounded) < 0.05) return String(rounded);
+                        return (Math.round(v * 10) / 10).toString();
+                    }
+
+                    function renderChartSvg(id, el) {
+                        const meta = nodeMeta.get(id);
+                        if (!meta || !meta.props || meta.props.chartSeries === undefined) return;
+                        el.classList.add('k-chart-svg-host');
+
+                        const rawSeries = String(meta.props.chartSeries || '');
+                        const values = rawSeries.split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n >= 0);
+                        const chartType = String(meta.props.chartType || 'line').toLowerCase();
+                        const accent = normalizeColor(meta.props.chartColor || '#2563EB') || '#2563EB';
+                        const palette = String(meta.props.chartPalette || accent + ',#10B981,#F59E0B,#EF4444,#8B5CF6,#06B6D4')
+                                .split(',').map(c => normalizeColor(c.trim())).filter(Boolean);
+
+                        const b = nodeBounds.get(id);
+                        const W = Math.max(180, Math.round((b && b.width > 20 ? b.width : el.clientWidth) || 300));
+                        const H = Math.max(120, Math.round((b && b.height > 20 ? b.height : el.clientHeight) || 170));
+
+                        let svg = el.querySelector('svg.k-chart-svg');
+                        if (!svg) {
+                            svg = svgEl('svg', { class: 'k-chart-svg' });
+                            el.insertBefore(svg, el.firstChild);
+                        }
+                        svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+                        svg.innerHTML = '';
+
+                        if (values.length === 0) return;
+
+                        const safeId = String(id).replace(/[^a-zA-Z0-9_-]/g, '_');
+                        const tooltip = svgEl('g', { class: 'k-chart-tooltip', visibility: 'hidden' });
+                        svg.onpointerleave = () => tooltip.setAttribute('visibility', 'hidden');
+                        const ttBg = svgEl('rect', { rx: 5, ry: 5, fill: '#020617', stroke: '#475569', 'stroke-width': 1 });
+                        const ttTxt = svgEl('text', { fill: '#F8FAFC', 'font-size': 11, 'font-weight': 600, 'text-anchor': 'middle' });
+                        tooltip.appendChild(ttBg);
+                        tooltip.appendChild(ttTxt);
+
+                        function showTip(cx, cy, label) {
+                            ttTxt.textContent = label;
+                            const bw = Math.max(40, label.length * 7 + 14);
+                            const bh = 22;
+                            const tx = Math.max(bw / 2 + 4, Math.min(W - bw / 2 - 4, cx));
+                            const ty = Math.max(bh + 6, cy - 10);
+                            ttBg.setAttribute('x', tx - bw / 2);
+                            ttBg.setAttribute('y', ty - bh);
+                            ttBg.setAttribute('width', bw);
+                            ttBg.setAttribute('height', bh);
+                            ttTxt.setAttribute('x', tx);
+                            ttTxt.setAttribute('y', ty - 7);
+                            tooltip.setAttribute('visibility', 'visible');
+                        }
+
+                        if (chartType === 'pie') {
+                            const total = values.reduce((a, c) => a + c, 0) || 1;
+                            const sideLayout = W >= 245;
+                            const cx = sideLayout ? Math.round(Math.min(W * 0.34, 96)) : Math.round(W / 2);
+                            const cy = sideLayout ? Math.round(H / 2) : Math.round(H * 0.38);
+                            const outerR = Math.max(36, Math.min(sideLayout ? H * 0.40 : H * 0.32, sideLayout ? W * 0.25 : W * 0.28));
+                            const innerR = Math.round(outerR * 0.56);
+
+                            let angle = -Math.PI / 2;
+                            values.forEach((val, idx) => {
+                                const frac = val / total;
+                                const sweep = Math.max(0.02, frac * Math.PI * 2);
+                                const endAngle = angle + sweep;
+                                const largeArc = sweep > Math.PI ? 1 : 0;
+                                const col = palette[idx % palette.length];
+                                const x1 = cx + outerR * Math.cos(angle);
+                                const y1 = cy + outerR * Math.sin(angle);
+                                const x2 = cx + outerR * Math.cos(endAngle);
+                                const y2 = cy + outerR * Math.sin(endAngle);
+                                const x3 = cx + innerR * Math.cos(endAngle);
+                                const y3 = cy + innerR * Math.sin(endAngle);
+                                const x4 = cx + innerR * Math.cos(angle);
+                                const y4 = cy + innerR * Math.sin(angle);
+                                const d = [
+                                    'M', x1.toFixed(2), y1.toFixed(2),
+                                    'A', outerR, outerR, 0, largeArc, 1, x2.toFixed(2), y2.toFixed(2),
+                                    'L', x3.toFixed(2), y3.toFixed(2),
+                                    'A', innerR, innerR, 0, largeArc, 0, x4.toFixed(2), y4.toFixed(2),
+                                    'Z'
+                                ].join(' ');
+                                const slice = svgEl('path', {
+                                    d,
+                                    fill: col,
+                                    stroke: '#0F172A',
+                                    'stroke-width': 2,
+                                    style: 'cursor: pointer;'
+                                });
+                                const midA = angle + sweep / 2;
+                                const tipX = cx + ((outerR + innerR) * 0.5) * Math.cos(midA);
+                                const tipY = cy + ((outerR + innerR) * 0.5) * Math.sin(midA);
+                                const pct = Math.round(frac * 100);
+                                slice.addEventListener('pointerenter', () => showTip(tipX, tipY, '#' + (idx + 1) + ': ' + formatChartVal(val) + ' (' + pct + '%)'));
+                                slice.addEventListener('pointerdown', () => showTip(tipX, tipY, '#' + (idx + 1) + ': ' + formatChartVal(val) + ' (' + pct + '%)'));
+                                svg.appendChild(slice);
+                                angle = endAngle;
+                            });
+
+                            const centerVal = svgEl('text', {
+                                x: cx, y: cy + 2, fill: '#F8FAFC', 'font-size': 14, 'font-weight': 700, 'text-anchor': 'middle'
+                            });
+                            centerVal.textContent = formatChartVal(total);
+                            svg.appendChild(centerVal);
+                            const centerSub = svgEl('text', {
+                                x: cx, y: cy + 15, fill: '#94A3B8', 'font-size': 9, 'font-weight': 600, 'text-anchor': 'middle'
+                            });
+                            centerSub.textContent = 'TOTAL';
+                            svg.appendChild(centerSub);
+
+                            if (sideLayout) {
+                                const legX = Math.round(cx + outerR + 18);
+                                const rowH = Math.min(24, Math.max(16, Math.floor((H - 24) / values.length)));
+                                const startY = Math.round((H - rowH * values.length) / 2 + rowH * 0.65);
+                                values.forEach((val, idx) => {
+                                    const y = startY + idx * rowH;
+                                    const col = palette[idx % palette.length];
+                                    const pct = Math.round((val / total) * 100);
+                                    svg.appendChild(svgEl('circle', { cx: legX, cy: y - 4, r: 4.5, fill: col }));
+                                    const lbl = svgEl('text', {
+                                        x: legX + 11, y, fill: '#CBD5E1', 'font-size': 11, 'font-weight': 500
+                                    });
+                                    lbl.textContent = 'S' + (idx + 1) + ': ' + formatChartVal(val) + ' (' + pct + '%)';
+                                    svg.appendChild(lbl);
+                                });
+                            } else {
+                                const cols = Math.min(3, values.length);
+                                const cellW = Math.floor((W - 20) / cols);
+                                const baseLegY = Math.round(cy + outerR + 22);
+                                values.forEach((val, idx) => {
+                                    const colIdx = idx % cols;
+                                    const rowIdx = Math.floor(idx / cols);
+                                    const lx = 14 + colIdx * cellW;
+                                    const ly = baseLegY + rowIdx * 18;
+                                    if (ly > H - 4) return;
+                                    const col = palette[idx % palette.length];
+                                    const pct = Math.round((val / total) * 100);
+                                    svg.appendChild(svgEl('circle', { cx: lx, cy: ly - 4, r: 4, fill: col }));
+                                    const lbl = svgEl('text', { x: lx + 9, y: ly, fill: '#CBD5E1', 'font-size': 10 });
+                                    lbl.textContent = formatChartVal(val) + ' (' + pct + '%)';
+                                    svg.appendChild(lbl);
+                                });
+                            }
+                            svg.appendChild(tooltip);
+                            return;
+                        }
+
+                        const padL = 16;
+                        const padR = 16;
+                        const padT = 24;
+                        const padB = 18;
+                        const plotW = Math.max(80, W - padL - padR);
+                        const plotH = Math.max(60, H - padT - padB);
+                        const maxVal = Math.max(1, ...values);
+
+                        for (let g = 0; g <= 3; g++) {
+                            const gy = padT + (plotH * g) / 3;
+                            svg.appendChild(svgEl('line', {
+                                x1: padL, y1: gy.toFixed(1), x2: W - padR, y2: gy.toFixed(1),
+                                stroke: g === 3 ? '#334155' : '#1E293B',
+                                'stroke-width': 1,
+                                'stroke-dasharray': g === 3 ? '' : '3 4'
+                            }));
+                        }
+
+                        if (chartType === 'line') {
+                            const defs = svgEl('defs');
+                            const grad = svgEl('linearGradient', { id: 'kgrad_' + safeId, x1: '0', y1: '0', x2: '0', y2: '1' });
+                            grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': accent, 'stop-opacity': '0.36' }));
+                            grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': accent, 'stop-opacity': '0.02' }));
+                            defs.appendChild(grad);
+                            svg.appendChild(defs);
+
+                            const n = values.length;
+                            const stepX = n > 1 ? plotW / (n - 1) : 0;
+                            const pts = values.map((val, idx) => {
+                                const px = n > 1 ? (padL + idx * stepX) : (padL + plotW / 2);
+                                const py = padT + plotH - (val / maxVal) * plotH;
+                                return { x: px, y: py, val };
+                            });
+
+                            if (pts.length > 1) {
+                                const baseY = padT + plotH;
+                                const areaD = 'M ' + pts[0].x.toFixed(1) + ' ' + baseY.toFixed(1)
+                                        + pts.map(p => ' L ' + p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join('')
+                                        + ' L ' + pts[pts.length - 1].x.toFixed(1) + ' ' + baseY.toFixed(1) + ' Z';
+                                svg.appendChild(svgEl('path', { d: areaD, fill: 'url(#kgrad_' + safeId + ')' }));
+                                svg.appendChild(svgEl('polyline', {
+                                    points: pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' '),
+                                    fill: 'none',
+                                    stroke: accent,
+                                    'stroke-width': 2.75,
+                                    'stroke-linecap': 'round',
+                                    'stroke-linejoin': 'round'
+                                }));
+                            }
+
+                            pts.forEach((p, idx) => {
+                                const labelTxt = formatChartVal(p.val);
+                                const labelY = Math.max(12, p.y - 9);
+                                const txt = svgEl('text', {
+                                    x: p.x.toFixed(1),
+                                    y: labelY.toFixed(1),
+                                    fill: '#E2E8F0',
+                                    'font-size': 10,
+                                    'font-weight': 600,
+                                    'text-anchor': 'middle'
+                                });
+                                txt.textContent = labelTxt;
+                                svg.appendChild(txt);
+
+                                const dot = svgEl('circle', {
+                                    cx: p.x.toFixed(1),
+                                    cy: p.y.toFixed(1),
+                                    r: 4.5,
+                                    fill: '#F8FAFC',
+                                    stroke: accent,
+                                    'stroke-width': 2.5,
+                                    style: 'cursor: pointer;'
+                                });
+                                dot.addEventListener('pointerenter', () => showTip(p.x, p.y, labelTxt));
+                                dot.addEventListener('pointerdown', () => showTip(p.x, p.y, labelTxt));
+                                svg.appendChild(dot);
+                            });
+                        } else {
+                            const defs = svgEl('defs');
+                            const grad = svgEl('linearGradient', { id: 'kbgrad_' + safeId, x1: '0', y1: '0', x2: '0', y2: '1' });
+                            grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': accent, 'stop-opacity': '1' }));
+                            grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': accent, 'stop-opacity': '0.68' }));
+                            defs.appendChild(grad);
+                            svg.appendChild(defs);
+
+                            const n = values.length;
+                            const slotW = plotW / n;
+                            const bw = Math.max(12, Math.min(44, Math.floor(slotW * 0.62)));
+                            values.forEach((val, idx) => {
+                                const bh = Math.max(8, (val / maxVal) * plotH);
+                                const bx = padL + idx * slotW + (slotW - bw) / 2;
+                                const by = padT + plotH - bh;
+                                const bar = svgEl('rect', {
+                                    x: bx.toFixed(1),
+                                    y: by.toFixed(1),
+                                    width: bw,
+                                    height: bh.toFixed(1),
+                                    rx: 5,
+                                    ry: 5,
+                                    fill: 'url(#kbgrad_' + safeId + ')',
+                                    style: 'cursor: pointer;'
+                                });
+                                const labelTxt = formatChartVal(val);
+                                bar.addEventListener('pointerenter', () => showTip(bx + bw / 2, by, labelTxt));
+                                bar.addEventListener('pointerdown', () => showTip(bx + bw / 2, by, labelTxt));
+                                svg.appendChild(bar);
+
+                                const txt = svgEl('text', {
+                                    x: (bx + bw / 2).toFixed(1),
+                                    y: Math.max(12, by - 5).toFixed(1),
+                                    fill: '#E2E8F0',
+                                    'font-size': 10,
+                                    'font-weight': 600,
+                                    'text-anchor': 'middle'
+                                });
+                                txt.textContent = labelTxt;
+                                svg.appendChild(txt);
+                            });
+                        }
+
+                        svg.appendChild(tooltip);
                     }
 
                     function renderProgress(el, meta) {
@@ -671,6 +1033,10 @@ public final class KairoWebServer {
                             if (desiredVal) el.value = desiredVal;
                         } else if ((prop === 'progressRatio' || prop === 'max' || prop === 'indeterminate') && type === 'Progress') {
                             renderProgress(el, meta);
+                        } else if (prop === 'axis' && (type === 'Scroll' || type === 'List')) {
+                            applyScrollAxis(el, val);
+                        } else if ((prop === 'chartSeries' || prop === 'chartType' || prop === 'chartColor' || prop === 'chartPalette') && el.tagName === 'DIV') {
+                            renderChartSvg(id, el);
                         } else if (prop === '__hasClick' && el.tagName === 'DIV') {
                             const isClickable = val === 'true';
                             el.dataset.clickable = isClickable ? 'true' : 'false';

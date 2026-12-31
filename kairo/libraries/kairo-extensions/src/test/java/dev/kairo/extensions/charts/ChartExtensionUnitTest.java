@@ -83,6 +83,7 @@ final class ChartExtensionUnitTest {
                 Collections.emptyMap(), Collections.emptyMap(), null, Collections.emptyList(), SourceLocation.UNKNOWN
         );
         NodeIR linePlot = chart.expand(lineInv, Collections.emptyMap()).children().get(0).children().get(0);
+        assertThat(linePlot.properties()).containsEntry("chartSeries", "40,120,210").containsEntry("chartColor", "#2563EB");
         assertThat(linePlot.children().get(0).children().get(0).styleClasses()).contains("kairo-chart-bar-cap");
         assertThat(linePlot.children().get(2).children()).hasSize(2);
         assertThat(linePlot.children().get(2).children().get(1).properties().get("text")).isEqualTo("210");
