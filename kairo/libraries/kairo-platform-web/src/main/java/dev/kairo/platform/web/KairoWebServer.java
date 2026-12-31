@@ -53,14 +53,16 @@ public final class KairoWebServer {
                         padding: 0;
                         width: 100%;
                         height: 100%;
-                        overflow: hidden;
+                        overflow: auto;
                     }
                     #kairo-root {
                         position: relative;
                         width: 100%;
                         height: 100%;
                         height: 100dvh;
-                        overflow: hidden;
+                        overflow-y: auto;
+                        overflow-x: auto;
+                        -webkit-overflow-scrolling: touch;
                         background-color: #09090B;
                         color: #F4F4F5;
                     }
@@ -74,6 +76,10 @@ public final class KairoWebServer {
                     div.k-scrollable,
                     div.k-selectable {
                         pointer-events: auto;
+                    }
+                    div.k-scrollable {
+                        -webkit-overflow-scrolling: touch;
+                        overscroll-behavior: contain;
                     }
                     div.k-clickable {
                         cursor: pointer;

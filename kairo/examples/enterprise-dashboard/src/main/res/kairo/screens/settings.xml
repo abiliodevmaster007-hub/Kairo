@@ -1,5 +1,6 @@
 <Screen id="settings" target="dev.kairo.enterprise.models.SettingsScreenModel">
-  <Column gap="16" padding="24">
+  <Scroll>
+    <Column gap="16" padding="24">
     <Column gap="12">
       <Column gap="4">
         <Text class="heading" value="System Settings &amp; Preferences"/>
@@ -23,5 +24,6 @@
         </Row>
       </Column>
     </Card>
-  </Column>
+    </Column>
+  </Scroll>
 </Screen>

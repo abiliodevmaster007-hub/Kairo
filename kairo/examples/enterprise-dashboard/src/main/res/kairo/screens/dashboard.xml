@@ -1,5 +1,6 @@
 <Screen id="dashboard" target="dev.kairo.enterprise.models.DashboardScreenModel">
-  <Column gap="16" padding="24">
+  <Scroll>
+    <Column gap="16" padding="24">
     <Column gap="12">
       <Column gap="4">
         <Text class="heading" value="{welcomeTitle}"/>
@@ -47,5 +48,6 @@
         <Text value="{statusMessage}"/>
       </Column>
     </Card>
-  </Column>
+    </Column>
+  </Scroll>
 </Screen>
