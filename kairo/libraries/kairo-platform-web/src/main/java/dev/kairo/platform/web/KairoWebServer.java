@@ -62,6 +62,7 @@ public final class KairoWebServer {
                         height: 100dvh;
                         overflow: hidden;
                         background-color: #09090B;
+                        color: #F4F4F5;
                     }
                     .k-node {
                         position: absolute;
@@ -85,8 +86,14 @@ public final class KairoWebServer {
                     }
                     button.k-node {
                         cursor: pointer;
-                        border: 1px solid transparent;
+                        background-color: #1E293B;
+                        color: #F8FAFC;
+                        border: 1px solid #334155;
+                        border-radius: 8px;
+                        padding: 8px 14px;
                         font-family: inherit;
+                        font-size: 13px;
+                        font-weight: 500;
                         line-height: 1.25;
                         white-space: nowrap;
                         overflow: hidden;

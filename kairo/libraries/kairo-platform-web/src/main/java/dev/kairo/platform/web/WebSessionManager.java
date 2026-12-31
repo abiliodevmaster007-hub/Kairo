@@ -95,7 +95,7 @@ public final class WebSessionManager {
         NavigationComponents.registerAll(registry);
 
         String routesXml = resolveFirstAvailableText(resourceManager, new String[] { "kairo/routes.xml", "routes.xml" });
-        String css = resolveFirstAvailableText(resourceManager, new String[] { "kairo/app.css", "app.css", "kairo/login.css", "login.css" });
+        String css = resolveFirstAvailableText(resourceManager, new String[] { "kairo/app.kcss", "app.kcss", "kairo/app.css", "app.css", "kairo/login.css", "login.css" });
         logInfo("Preloaded resources: routesXml="
                 + (routesXml != null ? routesXml.length() + " chars" : "MISSING")
                 + ", css=" + (css != null ? css.length() + " chars" : "none"));

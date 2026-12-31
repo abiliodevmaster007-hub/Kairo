@@ -9,8 +9,13 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-zinc-50 text-zinc-900 dark:bg-[#09090B] dark:text-zinc-100 antialiased selection:bg-[#4F46E5]/25 selection:text-zinc-900 dark:selection:text-zinc-100;
   }
 
   code,

@@ -3,9 +3,12 @@ Theme {
   color.primaryHover: #1D4ED8;
   color.surface: #0F172A;
   color.cardBg: #1E293B;
+  color.cardBorder: #334155;
+  color.secondaryBg: #1E293B;
+  color.secondaryHover: #334155;
   color.text: #F8FAFC;
   color.muted: #94A3B8;
-  color.success: #10B981;
+  color.success: #34D399;
   color.border: #334155;
 }
 
@@ -16,34 +19,94 @@ Screen {
 
 Card {
   background: token(color.cardBg);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 16px;
   border: 1px solid token(color.border);
+  color: token(color.text);
+}
+
+Card.kpi-card {
+  width: 260px;
+  background: token(color.cardBg);
+  border-radius: 10px;
+  padding: 16px;
+  border: 1px solid token(color.cardBorder);
+  color: token(color.text);
+}
+
+Text {
+  color: token(color.text);
+  font-size: 14px;
 }
 
 Text.heading {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: bold;
   color: token(color.text);
 }
 
 Text.subheading {
-  font-size: 16px;
+  font-size: 14px;
   color: token(color.muted);
+}
+
+Text.kpi-value {
+  font-size: 26px;
+  font-weight: bold;
+  color: token(color.text);
+}
+
+Text.text-success {
+  font-size: 13px;
+  color: token(color.success);
+}
+
+Text.text-muted {
+  font-size: 13px;
+  color: token(color.muted);
+}
+
+Button {
+  background: token(color.secondaryBg);
+  color: token(color.text);
+  border: 1px solid token(color.border);
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 Button.primary {
   background: token(color.primary);
   color: #FFFFFF;
-  border-radius: 6px;
-  padding: 10px 16px;
+  border: 1px solid token(color.primary);
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 Button.primary:hover {
   background: token(color.primaryHover);
+  border: 1px solid token(color.primaryHover);
+}
+
+Button.secondary {
+  background: token(color.secondaryBg);
+  color: token(color.text);
+  border: 1px solid token(color.border);
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+Button.secondary:hover {
+  background: token(color.secondaryHover);
 }
 
 .kairo-chart {
   background: token(color.cardBg);
   border-radius: 8px;
+  color: token(color.text);
 }
