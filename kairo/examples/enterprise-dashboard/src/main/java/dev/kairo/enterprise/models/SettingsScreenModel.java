@@ -22,7 +22,7 @@ public final class SettingsScreenModel extends KairoScreen {
     public void navUsers() { navigate().to("users"); }
     public void navSettings() { navigate().to("settings"); }
 
-    public void toggleTheme() {
+    public void switchTheme() {
         super.toggleTheme();
         syncThemeStatus();
     }
