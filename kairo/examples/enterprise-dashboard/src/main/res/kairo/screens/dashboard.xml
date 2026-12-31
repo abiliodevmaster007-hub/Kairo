@@ -48,6 +48,13 @@
         <Text value="{statusMessage}"/>
       </Column>
     </Card>
+
+    <Card class="full-card">
+      <Column gap="10">
+        <Text class="card-title" value="Gateway Throughput Overview"/>
+        <Chart id="dashboardThroughputChart" type="line" title="Requests / Sec (Last 5 Windows)" data="{throughputSeries}" color="#2563EB" height="175" showLegend="true"/>
+      </Column>
+    </Card>
     </Column>
   </Scroll>
 </Screen>

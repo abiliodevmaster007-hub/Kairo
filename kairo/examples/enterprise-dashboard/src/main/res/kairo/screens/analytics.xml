@@ -27,6 +27,12 @@
           <Chart id="trafficChart" type="bar" title="Active Sessions by Region" data="{trafficData}" color="#10B981" height="190" showLegend="true"/>
         </Column>
       </Card>
+      <Card class="chart-card">
+        <Column gap="10">
+          <Text class="card-title" value="Channel Mix (Pie Chart)"/>
+          <Chart id="shareChart" type="pie" title="Traffic Share by Channel (%)" data="{channelShareData}" color="#8B5CF6" height="190" showLegend="true"/>
+        </Column>
+      </Card>
     </Row>
 
     <Card class="full-card">
@@ -34,7 +40,7 @@
         <Text class="card-title" value="Simulate Live Telemetry Stream"/>
         <Row gap="12" wrap="wrap" align="center">
           <Button class="primary" text="Randomize Metrics" variant="primary" onClick="randomizeCharts"/>
-          <Text class="subheading" value="Current Series: {revenueData}"/>
+          <Text class="subheading" value="Series MRR: {revenueData} | Regions: {trafficData} | Share: {channelShareData}"/>
         </Row>
       </Column>
     </Card>

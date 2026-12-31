@@ -89,6 +89,8 @@ final class KairoWebIntegrationTest {
             assertThat(session.runtime().navigation().currentEntry()).isNotNull();
             assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
             assertNodeFitsViewport(requireNode(dashboardRoot, "dashboard"), 1280, 800);
+            assertThat(findNode(dashboardRoot, "dashboardThroughputChart")).isNotNull();
+            assertChartSeriesBottomAligned(dashboardRoot);
 
             VirtualNode triggerAlertBtn = findButtonByText(dashboardRoot, "Trigger Alert");
             assertThat(triggerAlertBtn).isNotNull();
@@ -109,11 +111,13 @@ final class KairoWebIntegrationTest {
             assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("analytics");
             VirtualNode analyticsRoot = session.runtime().currentTree();
             assertThat(analyticsRoot).isNotNull();
-            assertThat(findNode(analyticsRoot, "pt-0")).isNotNull();
+            assertThat(findNode(analyticsRoot, "revenueChart")).isNotNull();
+            assertThat(findNode(analyticsRoot, "trafficChart")).isNotNull();
+            assertThat(findNode(analyticsRoot, "shareChart")).isNotNull();
             List<VirtualNode> chartBars = new ArrayList<>();
             collectNodesByPrefix(analyticsRoot, "pt-", chartBars);
-            assertThat(chartBars).hasSize(10);
-            assertThat(chartBars.stream().map(VirtualNode::id).distinct().count()).isEqualTo(10);
+            assertThat(chartBars).hasSize(15);
+            assertThat(chartBars.stream().map(VirtualNode::id).distinct().count()).isEqualTo(15);
             assertChartSeriesBottomAligned(analyticsRoot);
 
             KairoId usersBtnId = requireButtonIdByText(analyticsRoot, "Users");
@@ -156,6 +160,7 @@ final class KairoWebIntegrationTest {
             VirtualNode dashboardRoot = session.runtime().currentTree();
             assertThat(dashboardRoot).isNotNull();
             assertNodeFitsViewport(requireNode(dashboardRoot, "dashboard"), 390, 844);
+            assertThat(findNode(dashboardRoot, "dashboardThroughputChart")).isNotNull();
             assertThat(requireNode(dashboardRoot, "btnRefreshTelemetry").props()).containsEntry("__hasClick", "true");
             assertThat(requireNode(dashboardRoot, "btnTriggerAlert").props()).containsEntry("__hasClick", "true");
 
@@ -168,11 +173,12 @@ final class KairoWebIntegrationTest {
             assertNodeFitsViewport(requireNode(analyticsRoot, "analytics"), 390, 844);
             assertThat(findNode(analyticsRoot, "revenueChart")).isNotNull();
             assertThat(findNode(analyticsRoot, "trafficChart")).isNotNull();
+            assertThat(findNode(analyticsRoot, "shareChart")).isNotNull();
 
             List<VirtualNode> chartBars = new ArrayList<>();
             collectNodesByPrefix(analyticsRoot, "pt-", chartBars);
-            assertThat(chartBars).hasSize(10);
-            assertThat(chartBars.stream().map(VirtualNode::id).distinct().count()).isEqualTo(10);
+            assertThat(chartBars).hasSize(15);
+            assertThat(chartBars.stream().map(VirtualNode::id).distinct().count()).isEqualTo(15);
             assertChartSeriesBottomAligned(analyticsRoot);
             for (VirtualNode bar : chartBars) {
                 assertThat(bar.bounds().x() + bar.bounds().width())
