@@ -558,6 +558,25 @@ final class KairoWebIntegrationTest {
         return null;
     }
 
+    private static VirtualNode requireChartSeriesRow(VirtualNode root, String chartLogicalId) {
+        VirtualNode card = requireNode(root, chartLogicalId);
+        VirtualNode row = findFirstRowWithChartSeries(card);
+        assertThat(row).as("Row with chartSeries inside %s", chartLogicalId).isNotNull();
+        return row;
+    }
+
+    private static VirtualNode findFirstRowWithChartSeries(VirtualNode node) {
+        if (node == null) return null;
+        if ("Row".equals(node.componentType()) && node.props().containsKey("chartSeries")) {
+            return node;
+        }
+        for (VirtualNode child : node.children()) {
+            VirtualNode match = findFirstRowWithChartSeries(child);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
     private static void collectNodesByPrefix(VirtualNode node, String prefix, List<VirtualNode> out) {
         if (node == null) return;
         if (node.logicalId() != null && node.logicalId().startsWith(prefix)) {

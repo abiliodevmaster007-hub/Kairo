@@ -697,6 +697,9 @@ public final class KairoWebServer {
                             svg = svgEl('svg', { class: 'k-chart-svg' });
                             el.insertBefore(svg, el.firstChild);
                         }
+                        svg.setAttribute('width', W);
+                        svg.setAttribute('height', H);
+                        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
                         svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
                         svg.innerHTML = '';
 
@@ -736,7 +739,7 @@ public final class KairoWebServer {
                             let angle = -Math.PI / 2;
                             values.forEach((val, idx) => {
                                 const frac = val / total;
-                                const sweep = Math.max(0.02, frac * Math.PI * 2);
+                                const sweep = Math.min(Math.PI * 1.999, Math.max(0.02, frac * Math.PI * 2));
                                 const endAngle = angle + sweep;
                                 const largeArc = sweep > Math.PI ? 1 : 0;
                                 const col = palette[idx % palette.length];
