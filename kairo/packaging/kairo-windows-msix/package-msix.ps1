@@ -231,9 +231,9 @@ if ($copiedJars.Count -eq 0) {
 Write-Host "[KairoMSIX] Staged $($copiedJars.Count) runtime & app JARs into app\libs"
 
 if (-not $AppResDir) {
-    $loginKairoRes = Join-Path $ProjectDir "examples\login-slice\src\main\res\kairo"
-    if (Test-Path $loginKairoRes) {
-        $AppResDir = $loginKairoRes
+    $defaultKairoRes = Join-Path $ProjectDir "examples\enterprise-dashboard\src\main\res\kairo"
+    if (Test-Path $defaultKairoRes) {
+        $AppResDir = $defaultKairoRes
     } else {
         $AppResDir = Join-Path $ProjectDir "src\main\res\kairo"
     }

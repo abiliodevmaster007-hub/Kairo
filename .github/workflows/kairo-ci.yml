@@ -57,7 +57,7 @@ jobs:
             libraries/kairo-components-list libraries/kairo-components-navigation libraries/kairo-navigation libraries/kairo-async \
             libraries/kairo-resources libraries/kairo-renderer-api libraries/kairo-api libraries/kairo-runtime \
             libraries/kairo-extension-runtime libraries/kairo-extensions \
-            libraries/kairo-inspector libraries/kairo-testkit libraries/kairo-renderer-web libraries/kairo-platform-web examples/gallery tests/web-tests; then
+            libraries/kairo-inspector libraries/kairo-testkit libraries/kairo-renderer-web libraries/kairo-platform-web examples/enterprise-dashboard tests/web-tests; then
             echo "ERROR: Forbidden platform import detected in neutral module!"
             exit 1
           fi
@@ -66,7 +66,7 @@ jobs:
         working-directory: kairo
         run: |
           if grep -rnE --include="*.java" --exclude-dir=build "(^import javax\.xml\.stream|\.toList\(\)|Collectors\.toUnmodifiable|Predicate\.not|Optional\.(or|ifPresentOrElse|stream)|Character\.toString\(|\.(strip|repeat|lines|formatted|indent|transform)\(|Objects\.requireNonNullElse|Objects\.checkIndex|\.toString\(StandardCharsets|readAllBytes\(|readNBytes\(|transferTo\(|Files\.(readString|writeString)\(|Path\.of\(|\.isRecord\(|getRecordComponents\(|getParameterCount\()" \
-            libraries/*/src/main examples/login-slice/src/main; then
+            libraries/*/src/main examples/enterprise-dashboard/src/main; then
             echo "ERROR: Android-incompatible JDK API detected in runtime module!"
             exit 1
           fi
