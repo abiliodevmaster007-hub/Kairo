@@ -256,9 +256,9 @@ final class KairoCliTest {
         try (dev.kairo.platform.windows.KairoWindowsApplication.RunningApp app =
                      dev.kairo.platform.windows.KairoWindowsApplication.launch(opts)) {
             assertThat(app.routesPath()).isEqualTo("routes.xml");
-            assertThat(app.stylesheetPath()).isEqualTo("login.css");
+            assertThat(app.stylesheetPath()).isEqualTo("app.kcss");
             assertThat(app.host().renderer().mountedIds()).isNotEmpty();
-            assertThat(app.runtime().navigation().currentEntry().routeName()).isEqualTo("login");
+            assertThat(app.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
         }
     }
 }

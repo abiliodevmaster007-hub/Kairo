@@ -24,7 +24,5 @@ dependencies {
     api(project(":libraries:kairo-api"))
     api(project(":libraries:kairo-extension-runtime"))
     api(project(":libraries:kairo-extensions"))
-    api(project(":libraries:kairo-platform-windows"))
-    api(project(":libraries:kairo-platform-web"))
     testImplementation(project(":libraries:kairo-testkit"))
 }

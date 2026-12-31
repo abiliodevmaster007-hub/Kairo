@@ -41,6 +41,9 @@ includeBuild("../..") {
         substitute(module("dev.kairo:kairo-renderer-android")).using(project(":libraries:kairo-renderer-android"))
         substitute(module("dev.kairo:kairo-platform-android")).using(project(":libraries:kairo-platform-android"))
         substitute(module("dev.kairo:kairo-components-navigation")).using(project(":libraries:kairo-components-navigation"))
+        substitute(module("dev.kairo:kairo-api")).using(project(":libraries:kairo-api"))
+        substitute(module("dev.kairo:kairo-extension-runtime")).using(project(":libraries:kairo-extension-runtime"))
+        substitute(module("dev.kairo:kairo-extensions")).using(project(":libraries:kairo-extensions"))
         substitute(module("dev.kairo:enterprise-dashboard")).using(project(":examples:enterprise-dashboard"))
     }
 }

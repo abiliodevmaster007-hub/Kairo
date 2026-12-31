@@ -80,7 +80,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":examples:enterprise-dashboard"))
+    implementation("dev.kairo:enterprise-dashboard:0.1.0-SNAPSHOT")
     implementation("dev.kairo:kairo-platform-android:0.1.0-SNAPSHOT")
     implementation("dev.kairo:kairo-renderer-android:0.1.0-SNAPSHOT")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
