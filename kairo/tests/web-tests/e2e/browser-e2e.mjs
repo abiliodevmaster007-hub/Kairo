@@ -151,11 +151,38 @@ async function runDesktopSuite(browser, baseUrl, screenshotsDir) {
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByText('System Settings & Preferences').waitFor({ timeout: 10_000 });
+    await page.getByText('Dark (Default)').waitFor({ timeout: 10_000 });
+    const initialThemeState = await page.evaluate(() => ({
+      isDark: document.documentElement.classList.contains('dark'),
+      rootBg: getComputedStyle(document.getElementById('kairo-root')).backgroundColor,
+    }));
+    assert.equal(initialThemeState.isDark, true, 'Initial browser theme should be dark');
+
     await page.getByRole('button', { name: 'Toggle Dark/Light' }).click();
-    await page.getByText('High-Contrast Enterprise').waitFor({ timeout: 10_000 });
+    await page.waitForFunction(
+      () =>
+        document.documentElement.classList.contains('light') &&
+        document.documentElement.dataset.theme === 'light' &&
+        getComputedStyle(document.getElementById('kairo-root')).backgroundColor === 'rgb(248, 250, 252)',
+      null,
+      { timeout: 10_000 }
+    );
+    await page.getByText('Light', { exact: true }).waitFor({ timeout: 10_000 });
 
     await page.getByRole('button', { name: 'Dashboard' }).click();
     await page.getByText('Real-time Kairo Enterprise telemetry').waitFor({ timeout: 10_000 });
+    const lightDashChartInfo = await page.evaluate(() => {
+      const svg = document.querySelector('svg.k-chart-svg');
+      const labels = svg ? Array.from(svg.querySelectorAll('text')).map((t) => t.getAttribute('fill')) : [];
+      return {
+        isLight: document.documentElement.classList.contains('light'),
+        screenBg: getComputedStyle(document.querySelector('#kairo-root > .k-node')).backgroundColor,
+        chartLabelFills: labels,
+      };
+    });
+    assert.equal(lightDashChartInfo.isLight, true, 'Light theme should persist across navigation');
+    assert.equal(lightDashChartInfo.screenBg, 'rgb(248, 250, 252)', 'Dashboard screen surface must switch to light palette');
+    assert.ok(lightDashChartInfo.chartLabelFills.includes('#1E293B'), 'Dashboard SVG chart labels must adapt for light mode');
 
     // DevTools endpoints verification in real browser
     const snapRes = await page.request.get(baseUrl + '/devtools/snapshot.json');
@@ -163,6 +190,7 @@ async function runDesktopSuite(browser, baseUrl, screenshotsDir) {
     const snapJson = await snapRes.json();
     assert.equal(snapJson.type, 'inspectorSnapshot');
     assert.ok(snapJson.active === true, 'DevTools snapshot should report active session');
+    assert.equal(snapJson.theme, 'light', 'DevTools snapshot should reflect switched runtime theme');
 
     const devRes = await page.request.get(baseUrl + '/devtools');
     assert.equal(devRes.status(), 200);

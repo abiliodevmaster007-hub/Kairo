@@ -21,10 +21,17 @@ public final class WebServerProtocol {
     private WebServerProtocol() {}
 
     public static String encodePatchBatch(String sessionId, long seq, List<RenderPatch> patches) {
+        return encodePatchBatch(sessionId, seq, patches, null);
+    }
+
+    public static String encodePatchBatch(String sessionId, long seq, List<RenderPatch> patches, String activeTheme) {
         StringBuilder sb = new StringBuilder();
-        sb.append("{\"type\":\"patchBatch\",\"sessionId\":\"").append(sessionId)
-          .append("\",\"seq\":").append(seq)
-          .append(",\"patches\":[");
+        sb.append("{\"type\":\"patchBatch\",\"sessionId\":\"").append(escapeJson(sessionId))
+          .append("\",\"seq\":").append(seq);
+        if (activeTheme != null && !activeTheme.isBlank()) {
+            sb.append(",\"theme\":\"").append(escapeJson(activeTheme)).append('"');
+        }
+        sb.append(",\"patches\":[");
         for (int i = 0; i < patches.size(); i++) {
             if (i > 0) sb.append(",");
             sb.append(encodePatch(patches.get(i)));
@@ -34,7 +41,25 @@ public final class WebServerProtocol {
     }
 
     public static String encodeWelcome(String sessionId, String reconnectToken, String backendName) {
-        return "{\"type\":\"welcome\",\"sessionId\":\"" + sessionId + "\",\"reconnectToken\":\"" + reconnectToken + "\",\"backend\":\"" + backendName + "\"}";
+        return encodeWelcome(sessionId, reconnectToken, backendName, null);
+    }
+
+    public static String encodeWelcome(String sessionId, String reconnectToken, String backendName, String activeTheme) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"type\":\"welcome\",\"sessionId\":\"").append(escapeJson(sessionId))
+          .append("\",\"reconnectToken\":\"").append(escapeJson(reconnectToken))
+          .append("\",\"backend\":\"").append(escapeJson(backendName)).append('"');
+        if (activeTheme != null && !activeTheme.isBlank()) {
+            sb.append(",\"theme\":\"").append(escapeJson(activeTheme)).append('"');
+        }
+        sb.append('}');
+        return sb.toString();
+    }
+
+    public static String encodeThemeSync(String sessionId, String activeTheme) {
+        String normalized = (activeTheme != null && !activeTheme.isBlank()) ? activeTheme : "dark";
+        return "{\"type\":\"themeSync\",\"sessionId\":\"" + escapeJson(sessionId)
+                + "\",\"theme\":\"" + escapeJson(normalized) + "\"}";
     }
 
     public static String encodeRouteSync(String sessionId, String routeName, String path) {

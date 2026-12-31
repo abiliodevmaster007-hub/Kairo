@@ -161,6 +161,32 @@ public final class KairoWebServer {
                         overflow: hidden;
                         text-overflow: ellipsis;
                     }
+                    html.dark div.k-divider {
+                        background-color: #27272A;
+                    }
+                    html.light, html.light body, html.light #kairo-root {
+                        background-color: #F8FAFC;
+                        color: #0F172A;
+                    }
+                    html.light input.k-node, html.light textarea.k-node, html.light select.k-node {
+                        background-color: #FFFFFF;
+                        color: #0F172A;
+                        border-color: #CBD5E1;
+                    }
+                    html.light input.k-node:focus, html.light textarea.k-node:focus, html.light select.k-node:focus {
+                        border-color: #4F46E5 !important;
+                    }
+                    html.light button.k-node {
+                        background-color: #FFFFFF;
+                        color: #0F172A;
+                        border-color: #CBD5E1;
+                    }
+                    html.light label.k-check-wrap {
+                        color: #0F172A;
+                    }
+                    html.light div.k-divider {
+                        background-color: #E2E8F0;
+                    }
                 </style>
             </head>
             <body>
@@ -186,6 +212,26 @@ public final class KairoWebServer {
                     const pendingEchoes = new Map();
                     let lastSentW = 0;
                     let lastSentH = 0;
+                    let currentTheme = 'dark';
+
+                    function applyTheme(nextTheme) {
+                        const normalized = String(nextTheme || '').trim().toLowerCase() === 'light' ? 'light' : 'dark';
+                        const docEl = document.documentElement;
+                        const changed = currentTheme !== normalized || docEl.dataset.theme !== normalized;
+                        currentTheme = normalized;
+                        docEl.classList.toggle('light', normalized === 'light');
+                        docEl.classList.toggle('dark', normalized !== 'light');
+                        docEl.dataset.theme = normalized;
+                        if (changed) {
+                            for (const [id, el] of domNodes.entries()) {
+                                const meta = nodeMeta.get(id);
+                                if (meta && meta.props && meta.props.chartSeries !== undefined) {
+                                    renderChartSvg(id, el);
+                                }
+                            }
+                        }
+                    }
+                    applyTheme('dark');
 
                     function loadOfflineEvents() {
                         try {
@@ -279,6 +325,9 @@ public final class KairoWebServer {
                         ws.onmessage = (event) => {
                             try {
                                 const msg = JSON.parse(event.data);
+                                if (msg.theme) {
+                                    applyTheme(msg.theme);
+                                }
                                 if (msg.type === 'patchBatch' && Array.isArray(msg.patches)) {
                                     for (const patch of msg.patches) {
                                         applyPatch(patch);
@@ -632,7 +681,7 @@ public final class KairoWebServer {
                                 applyScrollAxis(el, 'vertical');
                                 el.addEventListener('scroll', () => scheduleScrollEvent(id, el), { passive: true });
                             } else if (type === 'Divider' || type === 'DrawerDivider') {
-                                el.style.backgroundColor = '#27272A';
+                                el.classList.add('k-divider');
                             } else if (type === 'Drawer') {
                                 el.style.zIndex = '40';
                             }
@@ -706,10 +755,22 @@ public final class KairoWebServer {
                         if (values.length === 0) return;
 
                         const safeId = String(id).replace(/[^a-zA-Z0-9_-]/g, '_');
+                        const isLight = currentTheme === 'light';
+                        const tipBg = isLight ? '#FFFFFF' : '#020617';
+                        const tipBorder = isLight ? '#CBD5E1' : '#475569';
+                        const tipText = isLight ? '#0F172A' : '#F8FAFC';
+                        const sliceBorder = isLight ? '#FFFFFF' : '#0F172A';
+                        const centerValFill = isLight ? '#0F172A' : '#F8FAFC';
+                        const centerSubFill = isLight ? '#64748B' : '#94A3B8';
+                        const legendFill = isLight ? '#334155' : '#CBD5E1';
+                        const gridMajor = isLight ? '#CBD5E1' : '#334155';
+                        const gridMinor = isLight ? '#E2E8F0' : '#1E293B';
+                        const valueLabelFill = isLight ? '#1E293B' : '#E2E8F0';
+                        const dotFill = isLight ? '#FFFFFF' : '#F8FAFC';
                         const tooltip = svgEl('g', { class: 'k-chart-tooltip', visibility: 'hidden' });
                         svg.onpointerleave = () => tooltip.setAttribute('visibility', 'hidden');
-                        const ttBg = svgEl('rect', { rx: 5, ry: 5, fill: '#020617', stroke: '#475569', 'stroke-width': 1 });
-                        const ttTxt = svgEl('text', { fill: '#F8FAFC', 'font-size': 11, 'font-weight': 600, 'text-anchor': 'middle' });
+                        const ttBg = svgEl('rect', { rx: 5, ry: 5, fill: tipBg, stroke: tipBorder, 'stroke-width': 1 });
+                        const ttTxt = svgEl('text', { fill: tipText, 'font-size': 11, 'font-weight': 600, 'text-anchor': 'middle' });
                         tooltip.appendChild(ttBg);
                         tooltip.appendChild(ttTxt);
 
@@ -761,7 +822,7 @@ public final class KairoWebServer {
                                 const slice = svgEl('path', {
                                     d,
                                     fill: col,
-                                    stroke: '#0F172A',
+                                    stroke: sliceBorder,
                                     'stroke-width': 2,
                                     style: 'cursor: pointer;'
                                 });
@@ -776,12 +837,12 @@ public final class KairoWebServer {
                             });
 
                             const centerVal = svgEl('text', {
-                                x: cx, y: cy + 2, fill: '#F8FAFC', 'font-size': 14, 'font-weight': 700, 'text-anchor': 'middle'
+                                x: cx, y: cy + 2, fill: centerValFill, 'font-size': 14, 'font-weight': 700, 'text-anchor': 'middle'
                             });
                             centerVal.textContent = formatChartVal(total);
                             svg.appendChild(centerVal);
                             const centerSub = svgEl('text', {
-                                x: cx, y: cy + 15, fill: '#94A3B8', 'font-size': 9, 'font-weight': 600, 'text-anchor': 'middle'
+                                x: cx, y: cy + 15, fill: centerSubFill, 'font-size': 9, 'font-weight': 600, 'text-anchor': 'middle'
                             });
                             centerSub.textContent = 'TOTAL';
                             svg.appendChild(centerSub);
@@ -796,7 +857,7 @@ public final class KairoWebServer {
                                     const pct = Math.round((val / total) * 100);
                                     svg.appendChild(svgEl('circle', { cx: legX, cy: y - 4, r: 4.5, fill: col }));
                                     const lbl = svgEl('text', {
-                                        x: legX + 11, y, fill: '#CBD5E1', 'font-size': 11, 'font-weight': 500
+                                        x: legX + 11, y, fill: legendFill, 'font-size': 11, 'font-weight': 500
                                     });
                                     lbl.textContent = 'S' + (idx + 1) + ': ' + formatChartVal(val) + ' (' + pct + '%)';
                                     svg.appendChild(lbl);
@@ -814,7 +875,7 @@ public final class KairoWebServer {
                                     const col = palette[idx % palette.length];
                                     const pct = Math.round((val / total) * 100);
                                     svg.appendChild(svgEl('circle', { cx: lx, cy: ly - 4, r: 4, fill: col }));
-                                    const lbl = svgEl('text', { x: lx + 9, y: ly, fill: '#CBD5E1', 'font-size': 10 });
+                                    const lbl = svgEl('text', { x: lx + 9, y: ly, fill: legendFill, 'font-size': 10 });
                                     lbl.textContent = formatChartVal(val) + ' (' + pct + '%)';
                                     svg.appendChild(lbl);
                                 });
@@ -835,7 +896,7 @@ public final class KairoWebServer {
                             const gy = padT + (plotH * g) / 3;
                             svg.appendChild(svgEl('line', {
                                 x1: padL, y1: gy.toFixed(1), x2: W - padR, y2: gy.toFixed(1),
-                                stroke: g === 3 ? '#334155' : '#1E293B',
+                                stroke: g === 3 ? gridMajor : gridMinor,
                                 'stroke-width': 1,
                                 'stroke-dasharray': g === 3 ? '' : '3 4'
                             }));
@@ -879,7 +940,7 @@ public final class KairoWebServer {
                                 const txt = svgEl('text', {
                                     x: p.x.toFixed(1),
                                     y: labelY.toFixed(1),
-                                    fill: '#E2E8F0',
+                                    fill: valueLabelFill,
                                     'font-size': 10,
                                     'font-weight': 600,
                                     'text-anchor': 'middle'
@@ -891,7 +952,7 @@ public final class KairoWebServer {
                                     cx: p.x.toFixed(1),
                                     cy: p.y.toFixed(1),
                                     r: 4.5,
-                                    fill: '#F8FAFC',
+                                    fill: dotFill,
                                     stroke: accent,
                                     'stroke-width': 2.5,
                                     style: 'cursor: pointer;'
@@ -933,7 +994,7 @@ public final class KairoWebServer {
                                 const txt = svgEl('text', {
                                     x: (bx + bw / 2).toFixed(1),
                                     y: Math.max(12, by - 5).toFixed(1),
-                                    fill: '#E2E8F0',
+                                    fill: valueLabelFill,
                                     'font-size': 10,
                                     'font-weight': 600,
                                     'text-anchor': 'middle'
@@ -1068,7 +1129,7 @@ public final class KairoWebServer {
                         if (type === 'Progress') {
                             renderProgress(el, nodeMeta.get(id));
                         } else if (type === 'Divider' || type === 'DrawerDivider') {
-                            el.style.backgroundColor = bg ? normalizeColor(bg) : '#27272A';
+                            el.style.backgroundColor = bg ? normalizeColor(bg) : '';
                         } else {
                             el.style.backgroundColor = bg ? normalizeColor(bg) : '';
                         }
@@ -1337,6 +1398,7 @@ public final class KairoWebServer {
                         </div>
                         <div class="controls">
                             <select id="sessionSelect"></select>
+                            <button id="toggleThemeBtn" type="button">Theme: -</button>
                             <button id="refreshBtn" type="button">Refresh Snapshot</button>
                         </div>
                     </header>
@@ -1391,6 +1453,7 @@ public final class KairoWebServer {
 
                     const connStatus = document.getElementById('connStatus');
                     const sessionSelect = document.getElementById('sessionSelect');
+                    const toggleThemeBtn = document.getElementById('toggleThemeBtn');
                     const refreshBtn = document.getElementById('refreshBtn');
                     const routeBadge = document.getElementById('routeBadge');
                     const summaryGrid = document.getElementById('summaryGrid');
@@ -1471,6 +1534,7 @@ public final class KairoWebServer {
                         summaryGrid.innerHTML = '';
                         if (snap.active === false) {
                             addCard('Status', 'No active session');
+                            toggleThemeBtn.textContent = 'Theme: -';
                             stateRows.innerHTML = '';
                             treeContainer.textContent = 'Open "/" in another tab to start a Kairo Web session.';
                             treeStats.textContent = '0 nodes';
@@ -1478,6 +1542,7 @@ public final class KairoWebServer {
                         }
                         const perf = snap.performance || {};
                         const sync = snap.offlineSync || {};
+                        toggleThemeBtn.textContent = 'Theme: ' + (snap.theme || 'dark');
                         addCard('Runtime', (snap.runtimeState || '-') + (snap.consistent ? ' (OK)' : ' (DRIFT)'));
                         addCard('Theme / Locale', (snap.theme || '-') + ' / ' + (snap.locale || '-'));
                         addCard('Total / p95 Frame', (perf.totalMillis || 0) + ' / ' + (perf.p95TotalMillis || 0) + ' ms');
@@ -1575,6 +1640,15 @@ public final class KairoWebServer {
                         selectedNodeId = null;
                         selectedLogicalId = null;
                         sendMsg({ type: 'selectSession', sessionId: sessionSelect.value });
+                    });
+                    toggleThemeBtn.addEventListener('click', () => {
+                        const cur = (latestSnapshot && latestSnapshot.theme) ? String(latestSnapshot.theme).toLowerCase() : 'dark';
+                        const next = cur === 'light' ? 'dark' : 'light';
+                        sendMsg({
+                            type: 'setTheme',
+                            sessionId: latestSnapshot ? latestSnapshot.sessionId : '',
+                            theme: next
+                        });
                     });
                     refreshBtn.addEventListener('click', () => {
                         sendMsg({ type: 'inspectSnapshot' });
@@ -1804,16 +1878,33 @@ public final class KairoWebServer {
         final Object writeLock = new Object();
         WebSessionManager.Session session = null;
         Disposable syncSubscription = null;
+        Disposable frameSubscription = null;
         try {
             session = sessionManager.createSession(path, initW, initH);
             final WebSessionManager.Session activeSession = session;
+            final String[] lastSentTheme = new String[] { activeSession.runtime().activeTheme() };
 
             activeSession.renderer().setPatchListener(patches -> {
                 try {
-                    String json = WebServerProtocol.encodePatchBatch(activeSession.sessionId(), activeSession.nextSeq(), patches);
+                    String themeNow = activeSession.runtime().activeTheme();
+                    lastSentTheme[0] = themeNow;
+                    String json = WebServerProtocol.encodePatchBatch(activeSession.sessionId(), activeSession.nextSeq(), patches, themeNow);
                     sendWebSocketFrame(out, writeLock, 0x1, json.getBytes(StandardCharsets.UTF_8));
                 } catch (IOException ex) {
                     logError("WS failed sending patch batch for session " + activeSession.sessionId(), ex);
+                }
+            });
+
+            frameSubscription = activeSession.runtime().addFrameListener(() -> {
+                String themeNow = activeSession.runtime().activeTheme();
+                if (!java.util.Objects.equals(lastSentTheme[0], themeNow)) {
+                    lastSentTheme[0] = themeNow;
+                    try {
+                        String themeJson = WebServerProtocol.encodeThemeSync(activeSession.sessionId(), themeNow);
+                        sendWebSocketFrame(out, writeLock, 0x1, themeJson.getBytes(StandardCharsets.UTF_8));
+                    } catch (IOException ex) {
+                        logError("WS failed sending themeSync for session " + activeSession.sessionId(), ex);
+                    }
                 }
             });
 
@@ -1826,13 +1917,24 @@ public final class KairoWebServer {
                 }
             });
 
-            String welcome = WebServerProtocol.encodeWelcome(activeSession.sessionId(), activeSession.reconnectToken(), "web-dom");
+            String welcome = WebServerProtocol.encodeWelcome(
+                    activeSession.sessionId(),
+                    activeSession.reconnectToken(),
+                    "web-dom",
+                    lastSentTheme[0]
+            );
             sendWebSocketFrame(out, writeLock, 0x1, welcome.getBytes(StandardCharsets.UTF_8));
 
             List<RenderPatch> initialPatches = activeSession.renderer().drainPendingPatches();
             logInfo("WS session " + activeSession.sessionId() + " sending initial patches=" + initialPatches.size());
             if (!initialPatches.isEmpty()) {
-                String batchJson = WebServerProtocol.encodePatchBatch(activeSession.sessionId(), activeSession.nextSeq(), initialPatches);
+                lastSentTheme[0] = activeSession.runtime().activeTheme();
+                String batchJson = WebServerProtocol.encodePatchBatch(
+                        activeSession.sessionId(),
+                        activeSession.nextSeq(),
+                        initialPatches,
+                        lastSentTheme[0]
+                );
                 sendWebSocketFrame(out, writeLock, 0x1, batchJson.getBytes(StandardCharsets.UTF_8));
             }
             String initialSync = WebServerProtocol.encodeSyncStatus(
@@ -1908,6 +2010,16 @@ public final class KairoWebServer {
                     } catch (Throwable ex) {
                         logError("WS offlineSyncFlush error on session " + activeSession.sessionId(), ex);
                     }
+                } else if ("setTheme".equals(msgType)) {
+                    try {
+                        String nextTheme = WebServerProtocol.extractJsonField(text, "theme");
+                        if (nextTheme != null && !nextTheme.isBlank()) {
+                            activeSession.runtime().setTheme(nextTheme.trim());
+                            logInfo("WS session " + activeSession.sessionId() + " theme -> " + activeSession.runtime().activeTheme());
+                        }
+                    } catch (Throwable ex) {
+                        logError("WS theme update error on session " + activeSession.sessionId(), ex);
+                    }
                 } else {
                     try {
                         UIEvent event = WebServerProtocol.parseUiEvent(text);
@@ -1926,6 +2038,9 @@ public final class KairoWebServer {
                 logError("WS connection error" + (session != null ? " (session=" + session.sessionId() + ")" : ""), ex);
             }
         } finally {
+            if (frameSubscription != null) {
+                frameSubscription.dispose();
+            }
             if (syncSubscription != null) {
                 syncSubscription.dispose();
             }
@@ -2060,6 +2175,20 @@ public final class KairoWebServer {
                         targetSessionId[0] = nextSid;
                     }
                     rebindTarget.run();
+                } else if ("setTheme".equals(msgType)) {
+                    String sid = WebServerProtocol.extractJsonField(text, "sessionId");
+                    if (sid == null || sid.isBlank()) {
+                        synchronized (attachLock) {
+                            sid = attachedSessionId[0];
+                        }
+                    }
+                    String nextTheme = WebServerProtocol.extractJsonField(text, "theme");
+                    if (sid != null && !sid.isBlank() && nextTheme != null && !nextTheme.isBlank()) {
+                        WebSessionManager.Session target = sessionManager.getSession(sid);
+                        if (target != null) {
+                            target.runtime().setTheme(nextTheme.trim());
+                        }
+                    }
                 } else if ("inspectStyleTrace".equals(msgType)) {
                     String sid = WebServerProtocol.extractJsonField(text, "sessionId");
                     if (sid == null || sid.isBlank()) {

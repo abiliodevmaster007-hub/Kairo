@@ -20,6 +20,7 @@ import dev.kairo.components.navigation.NavigationComponents;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
 import dev.kairo.layout.LayoutConstraints;
+import dev.kairo.lifecycle.Disposable;
 import dev.kairo.navigation.Router;
 import dev.kairo.renderer.android.AndroidRenderer;
 import dev.kairo.resources.ResourceManager;
@@ -44,6 +45,8 @@ public class KairoMainActivity extends Activity {
     private AndroidPlatformHost.MountedHost mountedHost;
     private FrameLayout insetHost;
     private AndroidDevErrorOverlay devErrorOverlay;
+    private Disposable themeFrameSubscription;
+    private String lastAppliedTheme;
     private int lastViewportW = -1;
     private int lastViewportH = -1;
 
@@ -51,7 +54,7 @@ public class KairoMainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        configureSystemBars();
+        configureSystemBars(0xFF09090B, 0xFF101014, false);
 
         try {
             ComponentRegistry registry = new ComponentRegistry();
@@ -114,7 +117,9 @@ public class KairoMainActivity extends Activity {
             lastViewportW = width;
             lastViewportH = height;
             LayoutConstraints viewport = LayoutConstraints.fixed(width, height);
+            themeFrameSubscription = runtime.addFrameListener(() -> applyHostTheme(runtime.activeTheme(), rootHost));
             runtime.mountRoutes(routesXml, stylesheet, viewport);
+            applyHostTheme(runtime.activeTheme(), rootHost);
 
             insetHost.addView(rootHost, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -178,15 +183,38 @@ public class KairoMainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (themeFrameSubscription != null) {
+            themeFrameSubscription.dispose();
+            themeFrameSubscription = null;
+        }
         if (mountedHost != null) {
             mountedHost.destroy();
             mountedHost = null;
         }
         devErrorOverlay = null;
+        lastAppliedTheme = null;
         super.onDestroy();
     }
 
-    private void configureSystemBars() {
+    private void applyHostTheme(String themeName, ViewGroup rootHost) {
+        String normalized = "light".equalsIgnoreCase(themeName) ? "light" : "dark";
+        if (normalized.equals(lastAppliedTheme)) {
+            return;
+        }
+        lastAppliedTheme = normalized;
+        boolean isLight = "light".equals(normalized);
+        int bgColor = isLight ? 0xFFF8FAFC : 0xFF09090B;
+        int navColor = isLight ? 0xFFFFFFFF : 0xFF101014;
+        if (rootHost != null) {
+            rootHost.setBackgroundColor(bgColor);
+        }
+        if (insetHost != null) {
+            insetHost.setBackgroundColor(bgColor);
+        }
+        configureSystemBars(bgColor, navColor, isLight);
+    }
+
+    private void configureSystemBars(int statusBarColor, int navBarColor, boolean lightIcons) {
         if (Build.VERSION.SDK_INT < 21) {
             return;
         }
@@ -195,10 +223,25 @@ public class KairoMainActivity extends Activity {
             return;
         }
         try {
-            Window.class.getMethod("setStatusBarColor", int.class).invoke(window, 0xFF09090B);
-            Window.class.getMethod("setNavigationBarColor", int.class).invoke(window, 0xFF101014);
+            Window.class.getMethod("setStatusBarColor", int.class).invoke(window, statusBarColor);
+            Window.class.getMethod("setNavigationBarColor", int.class).invoke(window, navBarColor);
         } catch (Throwable ignored) {
             // Optional API 21+ window tinting
+        }
+        try {
+            android.view.View decor = window.getDecorView();
+            if (decor != null) {
+                int flags = decor.getSystemUiVisibility();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    flags = lightIcons ? (flags | 0x00002000) : (flags & ~0x00002000);
+                }
+                if (Build.VERSION.SDK_INT >= 26) {
+                    flags = lightIcons ? (flags | 0x00000010) : (flags & ~0x00000010);
+                }
+                decor.setSystemUiVisibility(flags);
+            }
+        } catch (Throwable ignored) {
+            // Optional API 23+/26+ system bar icon appearance
         }
     }
 

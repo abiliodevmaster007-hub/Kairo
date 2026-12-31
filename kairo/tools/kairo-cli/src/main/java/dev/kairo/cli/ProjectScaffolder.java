@@ -408,10 +408,29 @@ public final class ProjectScaffolder {
                   color.primary: #2563EB;
                   color.surface: #09090B;
                   color.cardBg: #18181B;
+                  color.secondaryBg: #27272A;
                   color.border: #27272A;
                   color.text: #F4F4F5;
                   color.muted: #A1A1AA;
                   color.success: #34D399;
+                }
+
+                Theme dark {
+                  color.surface: #09090B;
+                  color.cardBg: #18181B;
+                  color.secondaryBg: #27272A;
+                  color.border: #27272A;
+                  color.text: #F4F4F5;
+                  color.muted: #A1A1AA;
+                }
+
+                Theme light {
+                  color.surface: #F8FAFC;
+                  color.cardBg: #FFFFFF;
+                  color.secondaryBg: #E2E8F0;
+                  color.border: #CBD5E1;
+                  color.text: #0F172A;
+                  color.muted: #475569;
                 }
 
                 Screen {
@@ -473,7 +492,7 @@ public final class ProjectScaffolder {
                 }
 
                 Button.secondary {
-                  background: #27272A;
+                  background: token(color.secondaryBg);
                   color: token(color.text);
                   border-radius: 8px;
                   padding: 10px 14px;
@@ -617,20 +636,34 @@ public final class ProjectScaffolder {
         created.add(write(root.resolve("src/main/java/" + packagePath + "/SettingsScreenModel.java"), """
                 package %s;
 
+                import dev.kairo.navigation.NavigationArgs;
                 import dev.kairo.runtime.KairoScreen;
                 import dev.kairo.state.State;
 
                 public final class SettingsScreenModel extends KairoScreen {
-                    public final State<String> modeLabel = new State<>("Theme: Obsidian Dark");
+                    public final State<String> modeLabel = new State<>("Theme: dark");
+
+                    @Override
+                    protected void onInitialize() {
+                        syncLabel();
+                    }
+
+                    @Override
+                    protected void onEnter(NavigationArgs args) {
+                        syncLabel();
+                    }
 
                     public void navDashboard() { navigate().to("dashboard"); }
                     public void navAnalytics() { navigate().to("analytics"); }
                     public void navSettings() { navigate().to("settings"); }
 
                     public void toggleMode() {
-                        modeLabel.set("Theme: Obsidian Dark".equals(modeLabel.get())
-                                ? "Theme: High-Contrast"
-                                : "Theme: Obsidian Dark");
+                        super.toggleTheme();
+                        syncLabel();
+                    }
+
+                    private void syncLabel() {
+                        modeLabel.set("Theme: " + activeTheme());
                     }
                 }
                 """.formatted(pkg)));

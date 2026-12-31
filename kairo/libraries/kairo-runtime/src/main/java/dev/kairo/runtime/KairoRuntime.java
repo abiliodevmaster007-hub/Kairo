@@ -1111,6 +1111,7 @@ public final class KairoRuntime {
         if (model instanceof KairoView<?> kv) {
             kv.attachI18n(this.i18n);
             kv.attachOfflineSyncQueue(this.offlineSyncQueue);
+            kv.attachThemeBridge(this::activeTheme, this::setTheme);
             if (!mountingFromNavigation) {
                 kv.attachNavigationContext(navigation, NavigationArgs.empty());
             }
@@ -1557,6 +1558,7 @@ public final class KairoRuntime {
         if (targetModel instanceof KairoView<?> kv) {
             kv.attachI18n(this.i18n);
             kv.attachOfflineSyncQueue(this.offlineSyncQueue);
+            kv.attachThemeBridge(this::activeTheme, this::setTheme);
             kv.attachNavigationContext(navigation, entry.args());
             kv.ensureInitialized();
             kv.notifyOnEnter(entry.args());
@@ -1627,6 +1629,7 @@ public final class KairoRuntime {
             bindingCache.clear();
             refreshSlotSubscriptions();
             if (this.model instanceof KairoView<?> shellKv) {
+                shellKv.attachThemeBridge(this::activeTheme, this::setTheme);
                 shellKv.attachNavigationContext(navigation, entry.args());
             }
             recompute();
@@ -1649,6 +1652,7 @@ public final class KairoRuntime {
         if (shellModel instanceof KairoView<?> shellKv) {
             shellKv.attachI18n(this.i18n);
             shellKv.attachOfflineSyncQueue(this.offlineSyncQueue);
+            shellKv.attachThemeBridge(this::activeTheme, this::setTheme);
             shellKv.attachNavigationContext(navigation, entry.args());
             shellKv.ensureInitialized();
             shellKv.notifyOnEnter(entry.args());
@@ -3447,6 +3451,7 @@ public final class KairoRuntime {
                 if (controller instanceof KairoView<?> compKv) {
                     compKv.attachI18n(this.i18n);
                     compKv.attachOfflineSyncQueue(this.offlineSyncQueue);
+                    compKv.attachThemeBridge(this::activeTheme, this::setTheme);
                     compKv.ensureInitialized();
                 }
                 componentControllers.put(instanceKey, controller);

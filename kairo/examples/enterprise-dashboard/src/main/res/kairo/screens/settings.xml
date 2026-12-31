@@ -19,8 +19,8 @@
         <Text class="card-title" value="Appearance"/>
         <Row gap="12" wrap="wrap" align="center">
           <Text value="Active Theme:"/>
-          <Button class="primary" text="Toggle Dark/Light" variant="primary" onClick="toggleTheme"/>
-          <Text value="{themeStatus}"/>
+          <Button id="btnToggleTheme" class="primary" text="Toggle Dark/Light" variant="primary" onClick="toggleTheme"/>
+          <Text id="themeStatusText" value="{themeStatus}"/>
         </Row>
       </Column>
     </Card>

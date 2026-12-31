@@ -39,12 +39,17 @@ final class KairoWebIntegrationTest {
     void verifiesWebServerProtocolEncodingAndParsing() {
         KairoId id = KairoId.of("btn_login");
         RenderPatch patch = new RenderPatch.UpdateProp(id, "text", "Entrar");
-        String json = WebServerProtocol.encodePatchBatch("sess_123", 1L, List.of(patch));
+        String json = WebServerProtocol.encodePatchBatch("sess_123", 1L, List.of(patch), "light");
 
         assertThat(json).contains("patchBatch");
         assertThat(json).contains("sess_123");
         assertThat(json).contains("updateProp");
         assertThat(json).contains("btn_login");
+        assertThat(json).contains("\"theme\":\"light\"");
+
+        String welcomeJson = WebServerProtocol.encodeWelcome("sess_123", "tok", "web-dom", "dark");
+        assertThat(welcomeJson).contains("\"theme\":\"dark\"");
+        assertThat(WebServerProtocol.encodeThemeSync("sess_123", "light")).contains("\"type\":\"themeSync\"");
 
         String eventJson = "{\"eventType\":\"click\",\"targetId\":\"btn_login\"}";
         UIEvent event = WebServerProtocol.parseUiEvent(eventJson);
@@ -134,13 +139,21 @@ final class KairoWebIntegrationTest {
             assertThat(settingsRoot).isNotNull();
             assertNodeFitsViewport(requireNode(settingsRoot, "settings"), 1280, 800);
 
+            assertThat(session.runtime().activeTheme()).isEqualTo("dark");
+            assertThat(containsTextValue(settingsRoot, "Dark (Default)")).isTrue();
+            assertThat(requireNode(settingsRoot, "settings").style().asMap().get("background")).isEqualTo("#0F172A");
+
             KairoId toggleThemeBtnId = requireButtonIdByText(settingsRoot, "Toggle Dark/Light");
             session.renderer().dispatchEvent(new CommonEvents.ClickEvent(toggleThemeBtnId));
-            assertThat(containsTextValue(session.runtime().currentTree(), "High-Contrast Enterprise")).isTrue();
+            assertThat(session.runtime().activeTheme()).isEqualTo("light");
+            assertThat(containsTextValue(session.runtime().currentTree(), "Light")).isTrue();
+            assertThat(requireNode(session.runtime().currentTree(), "settings").style().asMap().get("background")).isEqualTo("#F8FAFC");
 
             KairoId backToDashboardBtnId = requireButtonIdByText(session.runtime().currentTree(), "Dashboard");
             session.renderer().dispatchEvent(new CommonEvents.ClickEvent(backToDashboardBtnId));
             assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
+            assertThat(session.runtime().activeTheme()).isEqualTo("light");
+            assertThat(requireNode(session.runtime().currentTree(), "dashboard").style().asMap().get("background")).isEqualTo("#F8FAFC");
         } finally {
             session.destroy();
         }

@@ -4,12 +4,49 @@ Theme {
   color.surface: #0F172A;
   color.cardBg: #1E293B;
   color.cardBorder: #334155;
-  color.secondaryBg: #1E293B;
-  color.secondaryHover: #334155;
+  color.secondaryBg: #334155;
+  color.secondaryBorder: #475569;
+  color.secondaryHover: #475569;
+  color.chartBg: #0F172A;
+  color.chartBorder: #334155;
   color.text: #F8FAFC;
   color.muted: #94A3B8;
   color.success: #34D399;
   color.border: #334155;
+}
+
+Theme dark {
+  color.primary: #2563EB;
+  color.primaryHover: #1D4ED8;
+  color.surface: #0F172A;
+  color.cardBg: #1E293B;
+  color.cardBorder: #334155;
+  color.secondaryBg: #334155;
+  color.secondaryBorder: #475569;
+  color.secondaryHover: #475569;
+  color.chartBg: #0F172A;
+  color.chartBorder: #334155;
+  color.text: #F8FAFC;
+  color.muted: #94A3B8;
+  color.success: #34D399;
+  color.border: #334155;
+}
+
+Theme light {
+  color.primary: #2563EB;
+  color.primaryHover: #1D4ED8;
+  color.surface: #F8FAFC;
+  color.cardBg: #FFFFFF;
+  color.cardBorder: #E2E8F0;
+  color.secondaryBg: #E2E8F0;
+  color.secondaryBorder: #CBD5E1;
+  color.secondaryHover: #CBD5E1;
+  color.chartBg: #F1F5F9;
+  color.chartBorder: #CBD5E1;
+  color.text: #0F172A;
+  color.muted: #475569;
+  color.success: #059669;
+  color.border: #E2E8F0;
 }
 
 Screen {
@@ -106,10 +143,10 @@ Text.text-muted {
 }
 
 Button {
-  background: #334155;
+  background: token(color.secondaryBg);
   color: token(color.text);
   border-width: 1px;
-  border-color: #475569;
+  border-color: token(color.secondaryBorder);
   border-radius: 8px;
   padding: 10px 14px;
   font-size: 13px;
@@ -134,10 +171,10 @@ Button.primary:hover {
 }
 
 Button.secondary {
-  background: #334155;
+  background: token(color.secondaryBg);
   color: token(color.text);
   border-width: 1px;
-  border-color: #475569;
+  border-color: token(color.secondaryBorder);
   border-radius: 8px;
   padding: 10px 14px;
   font-size: 13px;
@@ -145,7 +182,7 @@ Button.secondary {
 }
 
 Button.secondary:hover {
-  background: #475569;
+  background: token(color.secondaryHover);
 }
 
 .kairo-chart {
@@ -163,10 +200,10 @@ Button.secondary:hover {
 
 .kairo-chart-series {
   width: 100%;
-  background: #0F172A;
+  background: token(color.chartBg);
   border-radius: 8px;
   border-width: 1px;
-  border-color: #334155;
+  border-color: token(color.chartBorder);
   padding: 12px;
 }
 

@@ -60,6 +60,7 @@ public final class KairoCli {
             };
         } catch (Exception ex) {
             err.println("Error: " + ex.getMessage());
+            ex.printStackTrace(err);
             return 1;
         }
     }

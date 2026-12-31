@@ -11,7 +11,7 @@ import java.util.Map;
  * Theme (base) -> Theme &lt;activeTheme&gt; -> programmatic overrides.
  */
 public final class ThemeRegistry {
-    private String activeTheme = "light";
+    private String activeTheme = "dark";
     private final Map<String, String> programmaticTokens = new LinkedHashMap<>();
     private long version = 0L;
 

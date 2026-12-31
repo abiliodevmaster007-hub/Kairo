@@ -250,6 +250,77 @@ final class RuntimePhase2RemediationTest {
         runtime.destroy();
     }
 
+    @Test
+    void verifiesRuntimeThemeSwitchingViaViewBridgeAndRecomputesTokens() {
+        ComponentRegistry registry = new ComponentRegistry();
+        BasicComponents.registerAll(registry);
+
+        String kcss = """
+                Theme dark {
+                  color.surface: #0F172A;
+                  color.text: #F8FAFC;
+                }
+                Theme light {
+                  color.surface: #F8FAFC;
+                  color.text: #0F172A;
+                }
+                Screen {
+                  background: token(color.surface);
+                }
+                Text {
+                  color: token(color.text);
+                }
+                """;
+        var stylesheet = new dev.kairo.css.KairoCssParser().parse(kcss);
+        var parsed = new KairoXmlParser().parse(
+                "theme_switch.xml",
+                "<Screen id=\"root\"><Column><Text id=\"status\" value=\"{{ label }}\"/><Button id=\"toggle\" onClick=\"switchTheme\">Switch</Button></Column></Screen>"
+        );
+
+        final class ThemeTestScreen extends KairoScreen {
+            private final State<String> label = State.of("dark");
+
+            @Override
+            protected void onInitialize() {
+                sync();
+            }
+
+            public String label() {
+                return label.get();
+            }
+
+            public void switchTheme() {
+                toggleTheme();
+                sync();
+            }
+
+            private void sync() {
+                label.set(activeTheme());
+            }
+        }
+
+        FakeRenderer renderer = new FakeRenderer();
+        KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        ThemeTestScreen screen = new ThemeTestScreen();
+        runtime.mount(parsed.root(), stylesheet, screen, Fixtures.STANDARD_PHONE);
+
+        assertThat(runtime.activeTheme()).isEqualTo("dark");
+        assertThat(renderer.findByLogicalId("root").style.asMap().get("background")).isEqualTo("#0F172A");
+        assertThat(renderer.findByLogicalId("status").style.asMap().get("color")).isEqualTo("#F8FAFC");
+        assertThat(renderer.findByLogicalId("status").props.get("value")).isEqualTo("dark");
+
+        renderer.dispatch(new CommonEvents.ClickEvent(renderer.findByLogicalId("toggle").id()));
+        assertThat(runtime.activeTheme()).isEqualTo("light");
+        assertThat(renderer.findByLogicalId("root").style.asMap().get("background")).isEqualTo("#F8FAFC");
+        assertThat(renderer.findByLogicalId("status").style.asMap().get("color")).isEqualTo("#0F172A");
+        assertThat(renderer.findByLogicalId("status").props.get("value")).isEqualTo("light");
+
+        renderer.dispatch(new CommonEvents.ClickEvent(renderer.findByLogicalId("toggle").id()));
+        assertThat(runtime.activeTheme()).isEqualTo("dark");
+        assertThat(renderer.findByLogicalId("root").style.asMap().get("background")).isEqualTo("#0F172A");
+        runtime.destroy();
+    }
+
     private static KairoRuntime.ScreenModel modelOf(
             Map<String, Supplier<Object>> bindings,
             Map<String, State<String>> twoWay,

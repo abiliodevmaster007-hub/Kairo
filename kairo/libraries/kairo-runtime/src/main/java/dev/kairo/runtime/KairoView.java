@@ -6,6 +6,9 @@ import dev.kairo.navigation.NavigationController;
 import dev.kairo.resources.KairoI18n;
 import dev.kairo.state.State;
 
+import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -23,6 +26,9 @@ public abstract class KairoView<S> {
     private NavigationArgs navigationArgs = NavigationArgs.empty();
     private KairoI18n i18n;
     private OfflineSyncQueue offlineSyncQueue;
+    private Supplier<String> themeSupplier;
+    private Consumer<String> themeSetter;
+    private String fallbackTheme = "dark";
 
     protected S initialState() {
         return null;
@@ -108,6 +114,27 @@ public abstract class KairoView<S> {
         return offlineQueue().syncStatusState().get();
     }
 
+    protected final String activeTheme() {
+        return themeSupplier != null ? themeSupplier.get() : fallbackTheme;
+    }
+
+    protected final void setTheme(String themeName) {
+        if (themeName == null || themeName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Theme name cannot be blank");
+        }
+        String normalized = themeName.trim().toLowerCase(Locale.ROOT);
+        this.fallbackTheme = normalized;
+        if (themeSetter != null) {
+            themeSetter.accept(normalized);
+        }
+    }
+
+    protected final String toggleTheme() {
+        String next = "light".equalsIgnoreCase(activeTheme()) ? "dark" : "light";
+        setTheme(next);
+        return next;
+    }
+
     final void attachI18n(KairoI18n i18n) {
         if (i18n != null) {
             this.i18n = i18n;
@@ -118,6 +145,11 @@ public abstract class KairoView<S> {
         if (queue != null) {
             this.offlineSyncQueue = queue;
         }
+    }
+
+    final void attachThemeBridge(Supplier<String> activeThemeSupplier, Consumer<String> themeSetter) {
+        this.themeSupplier = activeThemeSupplier;
+        this.themeSetter = themeSetter;
     }
 
     final void attachNavigationContext(NavigationController controller, NavigationArgs args) {
