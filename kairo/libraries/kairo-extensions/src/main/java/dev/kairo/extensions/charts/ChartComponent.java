@@ -76,7 +76,7 @@ public final class ChartComponent implements KairoComponent {
             barProps.put("chartPoint", String.valueOf(val));
             seriesNodes.add(new NodeIR(
                     "Box",
-                    null,
+                    "pt-" + i,
                     "pt-" + i,
                     Collections.singletonList("kairo-chart-bar"),
                     Collections.unmodifiableMap(barProps),

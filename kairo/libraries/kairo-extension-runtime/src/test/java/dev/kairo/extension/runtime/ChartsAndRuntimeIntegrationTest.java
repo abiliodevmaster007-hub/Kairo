@@ -210,7 +210,9 @@ final class ChartsAndRuntimeIntegrationTest {
 
         String xml = """
                 <Screen id="home" target="dev.kairo.extension.runtime.ChartsAndRuntimeIntegrationTest$AnalyticsScreenModel">
-                  <NativeGauge id="gauge" label="{gaugeLabel}" />
+                  <Row>
+                    <NativeGauge id="gauge" label="{gaugeLabel}" />
+                  </Row>
                 </Screen>
                 """;
         IRDocument doc = new KairoXmlParser().parseDocument("gauge.xml", xml);
@@ -222,7 +224,7 @@ final class ChartsAndRuntimeIntegrationTest {
         assertThat(mountedGauge.componentType()).isEqualTo("NativeGauge");
         assertThat(mountedGauge.bounds.width()).isEqualTo(140);
         assertThat(mountedGauge.bounds.height()).isEqualTo(72);
-        assertThat(delegateEvents).contains("mount:NativeGauge:72%", "bounds:140x72");
+        assertThat(delegateEvents).contains("mount:NativeGauge:72%", "bounds:140.0x72.0");
 
         model.gaugeLabel.set("95%");
         assertThat(delegateEvents).contains("props:NativeGauge:95%");
