@@ -87,6 +87,7 @@ public final class KairoWebServer {
                         pointer-events: auto;
                     }
                     input.k-node, textarea.k-node, select.k-node {
+                        pointer-events: auto;
                         outline: none;
                         font-family: inherit;
                         font-size: 14px;
@@ -100,6 +101,7 @@ public final class KairoWebServer {
                         border-color: #6366F1 !important;
                     }
                     button.k-node {
+                        pointer-events: auto;
                         cursor: pointer;
                         background-color: #1E293B;
                         color: #F8FAFC;
@@ -122,6 +124,7 @@ public final class KairoWebServer {
                         cursor: not-allowed;
                     }
                     label.k-check-wrap {
+                        pointer-events: auto;
                         display: flex;
                         align-items: center;
                         gap: 8px;
