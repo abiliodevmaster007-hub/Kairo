@@ -9,8 +9,10 @@ import dev.kairo.components.form.FormController;
 import dev.kairo.components.input.InputComponents;
 import dev.kairo.components.list.KairoListDiff;
 import dev.kairo.components.navigation.NavigationComponents;
+import dev.kairo.core.CapabilityRegistry;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
+import dev.kairo.extension.runtime.ExtensionManager;
 import dev.kairo.inspector.TreeInspector;
 import dev.kairo.layout.LayoutConstraints;
 import dev.kairo.lifecycle.Disposable;
@@ -43,14 +45,20 @@ public final class WebSessionManager {
         private final KairoRuntime runtime;
         private final WebRenderer renderer;
         private final ResourceManager resourceManager;
+        private final AutoCloseable extensionAttachment;
         private long sequence = 0;
 
         public Session(String sessionId, String reconnectToken, KairoRuntime runtime, WebRenderer renderer, ResourceManager resourceManager) {
+            this(sessionId, reconnectToken, runtime, renderer, resourceManager, null);
+        }
+
+        public Session(String sessionId, String reconnectToken, KairoRuntime runtime, WebRenderer renderer, ResourceManager resourceManager, AutoCloseable extensionAttachment) {
             this.sessionId = sessionId;
             this.reconnectToken = reconnectToken;
             this.runtime = runtime;
             this.renderer = renderer;
             this.resourceManager = resourceManager;
+            this.extensionAttachment = extensionAttachment;
         }
 
         public String sessionId() { return sessionId; }
@@ -66,6 +74,13 @@ public final class WebSessionManager {
             } catch (Throwable ex) {
                 logError("Failed to destroy runtime for session " + sessionId, ex);
             }
+            if (extensionAttachment != null) {
+                try {
+                    extensionAttachment.close();
+                } catch (Throwable ex) {
+                    logWarn("Failed to detach extension runtime for session " + sessionId + ": " + ex.getMessage());
+                }
+            }
         }
     }
 
@@ -74,6 +89,7 @@ public final class WebSessionManager {
     private final ResourceManager resourceManager;
     private final Path offlineStoreDir;
     private final ComponentRegistry registry;
+    private final ExtensionManager extensionManager;
     private final XmlHotReloader hotReloader = new XmlHotReloader();
     private final TreeInspector inspector = new TreeInspector();
     private volatile dev.kairo.ir.IRDocument cachedRoutesDoc;
@@ -93,6 +109,18 @@ public final class WebSessionManager {
         KairoListDiff.registerAll(registry);
         Router.registerAll(registry);
         NavigationComponents.registerAll(registry);
+
+        this.extensionManager = new ExtensionManager(registry, new CapabilityRegistry());
+        try {
+            this.extensionManager.discoverClasspath();
+            this.extensionManager.validateAll();
+            this.extensionManager.loadAll();
+            this.extensionManager.initializeAll();
+            this.extensionManager.activateAll();
+            logInfo("Activated classpath extensions: " + this.extensionManager.listExtensions().size());
+        } catch (Throwable ex) {
+            logWarn("Classpath extension activation skipped: " + ex.getMessage());
+        }
 
         String routesXml = resolveFirstAvailableText(resourceManager, new String[] { "kairo/routes.xml", "routes.xml" });
         String css = resolveFirstAvailableText(resourceManager, new String[] { "kairo/app.kcss", "app.kcss", "kairo/app.css", "app.css", "kairo/login.css", "login.css" });
@@ -116,6 +144,7 @@ public final class WebSessionManager {
 
         WebRenderer renderer = new WebRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
+        AutoCloseable extensionAttachment = extensionManager.attachRuntime(runtime);
         runtime.setResourceManager(resourceManager);
         runtime.attachHotReloader(hotReloader);
         if (offlineStoreDir != null) {
@@ -151,7 +180,7 @@ public final class WebSessionManager {
             logWarn("Session " + sessionId + " started without routes.xml (checked kairo/routes.xml, routes.xml)");
         }
 
-        Session session = new Session(sessionId, reconnectToken, runtime, renderer, resourceManager);
+        Session session = new Session(sessionId, reconnectToken, runtime, renderer, resourceManager, extensionAttachment);
         int activeCount;
         synchronized (this) {
             sessions.put(sessionId, session);
@@ -227,6 +256,10 @@ public final class WebSessionManager {
 
     public XmlHotReloader hotReloader() {
         return hotReloader;
+    }
+
+    public ExtensionManager extensionManager() {
+        return extensionManager;
     }
 
     public synchronized boolean applyHotReload(String resourcePath, String content) {

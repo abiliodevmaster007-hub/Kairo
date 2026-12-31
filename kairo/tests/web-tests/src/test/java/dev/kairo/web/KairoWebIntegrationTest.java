@@ -94,7 +94,14 @@ final class KairoWebIntegrationTest {
             session.renderer().dispatchEvent(new CommonEvents.ClickEvent(refreshBtnId));
             assertThat(containsTextValue(session.runtime().currentTree(), "1,504")).isTrue();
 
-            KairoId usersBtnId = requireButtonIdByText(session.runtime().currentTree(), "Users");
+            KairoId analyticsBtnId = requireButtonIdByText(session.runtime().currentTree(), "Analytics");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(analyticsBtnId));
+            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("analytics");
+            VirtualNode analyticsRoot = session.runtime().currentTree();
+            assertThat(analyticsRoot).isNotNull();
+            assertThat(findNode(analyticsRoot, "pt-0")).isNotNull();
+
+            KairoId usersBtnId = requireButtonIdByText(analyticsRoot, "Users");
             session.renderer().dispatchEvent(new CommonEvents.ClickEvent(usersBtnId));
             assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("users");
             VirtualNode usersRoot = session.runtime().currentTree();

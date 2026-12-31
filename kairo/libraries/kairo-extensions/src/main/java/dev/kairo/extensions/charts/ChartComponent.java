@@ -70,9 +70,9 @@ public final class ChartComponent implements KairoComponent {
         List<NodeIR> seriesNodes = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
             double val = Math.max(0.0, values.get(i));
-            long barPx = Math.max(8L, Math.round((val / max) * 96.0));
+            long barPx = Math.max(10L, Math.round((val / max) * 120.0));
             Map<String, String> barProps = new LinkedHashMap<>();
-            barProps.put("style", "width: 18px; height: " + barPx + "px; background: " + accent + "; border-radius: 4px;");
+            barProps.put("style", "width: 28px; height: " + barPx + "px; background: " + accent + "; border-radius: 4px;");
             barProps.put("chartPoint", String.valueOf(val));
             seriesNodes.add(new NodeIR(
                     "Box",
