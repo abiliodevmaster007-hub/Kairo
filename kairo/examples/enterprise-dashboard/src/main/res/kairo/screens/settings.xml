@@ -1,6 +1,6 @@
 <Screen id="settings" target="dev.kairo.enterprise.models.SettingsScreenModel">
   <Scroll>
-    <Column gap="16" padding="24">
+    <Column class="screen-body" gap="16">
     <Column gap="12">
       <Column gap="4">
         <Text class="heading" value="System Settings &amp; Preferences"/>
@@ -14,9 +14,9 @@
       </Row>
     </Column>
 
-    <Card>
+    <Card class="full-card">
       <Column gap="12">
-        <Text class="heading" value="Appearance"/>
+        <Text class="card-title" value="Appearance"/>
         <Row gap="12" wrap="wrap" align="center">
           <Text value="Active Theme:"/>
           <Button class="primary" text="Toggle Dark/Light" variant="primary" onClick="toggleTheme"/>

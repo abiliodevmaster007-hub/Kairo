@@ -22,9 +22,13 @@ Scroll {
   height: 100%;
 }
 
+Column.screen-body {
+  padding: 16px;
+}
+
 Card {
   background: token(color.cardBg);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 16px;
   border-width: 1px;
   border-color: token(color.border);
@@ -32,9 +36,31 @@ Card {
 }
 
 Card.kpi-card {
-  width: 260px;
+  width: 100%;
+  max-width: 360px;
   background: token(color.cardBg);
-  border-radius: 10px;
+  border-radius: 12px;
+  padding: 16px;
+  border-width: 1px;
+  border-color: token(color.cardBorder);
+  color: token(color.text);
+}
+
+Card.chart-card {
+  width: 100%;
+  max-width: 440px;
+  background: token(color.cardBg);
+  border-radius: 12px;
+  padding: 16px;
+  border-width: 1px;
+  border-color: token(color.cardBorder);
+  color: token(color.text);
+}
+
+Card.full-card {
+  width: 100%;
+  background: token(color.cardBg);
+  border-radius: 12px;
   padding: 16px;
   border-width: 1px;
   border-color: token(color.cardBorder);
@@ -47,18 +73,24 @@ Text {
 }
 
 Text.heading {
-  font-size: 22px;
+  font-size: 20px;
+  font-weight: bold;
+  color: token(color.text);
+}
+
+Text.card-title {
+  font-size: 16px;
   font-weight: bold;
   color: token(color.text);
 }
 
 Text.subheading {
-  font-size: 14px;
+  font-size: 13px;
   color: token(color.muted);
 }
 
 Text.kpi-value {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: bold;
   color: token(color.text);
 }
@@ -79,7 +111,7 @@ Button {
   border-width: 1px;
   border-color: #475569;
   border-radius: 8px;
-  padding: 8px 16px;
+  padding: 10px 14px;
   font-size: 13px;
   font-weight: 600;
 }
@@ -90,7 +122,7 @@ Button.primary {
   border-width: 1px;
   border-color: token(color.primary);
   border-radius: 8px;
-  padding: 8px 16px;
+  padding: 10px 14px;
   font-size: 13px;
   font-weight: 600;
 }
@@ -107,7 +139,7 @@ Button.secondary {
   border-width: 1px;
   border-color: #475569;
   border-radius: 8px;
-  padding: 8px 16px;
+  padding: 10px 14px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -117,7 +149,28 @@ Button.secondary:hover {
 }
 
 .kairo-chart {
-  background: token(color.cardBg);
-  border-radius: 8px;
+  width: 100%;
+  background: transparent;
+  border-width: 0px;
+  padding: 0px;
   color: token(color.text);
+}
+
+.kairo-chart-title {
+  font-size: 13px;
+  color: token(color.muted);
+}
+
+.kairo-chart-series {
+  width: 100%;
+  background: #0F172A;
+  border-radius: 8px;
+  border-width: 1px;
+  border-color: #334155;
+  padding: 12px;
+}
+
+.kairo-chart-legend {
+  font-size: 12px;
+  color: token(color.muted);
 }

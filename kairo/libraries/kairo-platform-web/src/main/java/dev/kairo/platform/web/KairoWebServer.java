@@ -41,7 +41,7 @@ public final class KairoWebServer {
             <html lang="pt" class="dark">
             <head>
                 <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
                 <title>Kairo Web — UI Declarativa Java</title>
                 <style>
                     * { box-sizing: border-box; }
@@ -49,6 +49,7 @@ public final class KairoWebServer {
                         background-color: #09090B;
                         color: #F4F4F5;
                         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                        -webkit-text-size-adjust: 100%;
                         margin: 0;
                         padding: 0;
                         width: 100%;
@@ -147,7 +148,7 @@ public final class KairoWebServer {
                 <div id="kairo-root"></div>
                 <script>
                     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-                    const wsUrl = wsProtocol + '//' + window.location.host + '/ws?path=' + encodeURIComponent(window.location.pathname);
+                    const wsBaseUrl = wsProtocol + '//' + window.location.host + '/ws?path=' + encodeURIComponent(window.location.pathname);
                     const offlineStorageKey = 'kairo_offline_events:' + window.location.pathname;
                     let ws = null;
                     let reconnectAttempts = 0;
@@ -237,6 +238,9 @@ public final class KairoWebServer {
                         if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
                             return;
                         }
+                        const initW = Math.max(320, Math.round(window.innerWidth));
+                        const initH = Math.max(320, Math.round(window.innerHeight));
+                        const wsUrl = wsBaseUrl + '&w=' + initW + '&h=' + initH;
                         ws = new WebSocket(wsUrl);
                         ws.onopen = () => {
                             reconnectAttempts = 0;
@@ -292,25 +296,32 @@ public final class KairoWebServer {
                         sendConnectivityState();
                     });
 
+                    function sendViewportResize() {
+                        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+                        const w = Math.max(320, Math.round(window.innerWidth));
+                        const h = Math.max(320, Math.round(window.innerHeight));
+                        if (w === lastSentW && h === lastSentH) return;
+                        const active = document.activeElement;
+                        const isEditing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT');
+                        if (isEditing && w === lastSentW && h < lastSentH) return;
+                        lastSentW = w;
+                        lastSentH = h;
+                        ws.send(JSON.stringify({
+                            type: 'viewportResize',
+                            width: w,
+                            height: h
+                        }));
+                    }
+
                     let resizeTimer = null;
                     window.addEventListener('resize', () => {
                         if (resizeTimer) clearTimeout(resizeTimer);
-                        resizeTimer = setTimeout(() => {
-                            if (!ws || ws.readyState !== WebSocket.OPEN) return;
-                            const w = Math.max(320, Math.round(window.innerWidth));
-                            const h = Math.max(320, Math.round(window.innerHeight));
-                            if (w === lastSentW && h === lastSentH) return;
-                            const active = document.activeElement;
-                            const isEditing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT');
-                            if (isEditing && w === lastSentW && h < lastSentH) return;
-                            lastSentW = w;
-                            lastSentH = h;
-                            ws.send(JSON.stringify({
-                                type: 'viewportResize',
-                                width: w,
-                                height: h
-                            }));
-                        }, 150);
+                        resizeTimer = setTimeout(sendViewportResize, 150);
+                    });
+
+                    window.addEventListener('orientationchange', () => {
+                        if (resizeTimer) clearTimeout(resizeTimer);
+                        resizeTimer = setTimeout(sendViewportResize, 120);
                     });
 
                     window.addEventListener('popstate', () => {
@@ -1395,17 +1406,32 @@ public final class KairoWebServer {
         out.write(handshake.getBytes(StandardCharsets.US_ASCII));
         out.flush();
 
-        String path = "/";
-        if (query != null && query.contains("path=")) {
-            path = URLDecoder.decode(query.split("path=")[1].split("&")[0], StandardCharsets.UTF_8);
+        String path = extractQueryParam(query, "path");
+        if (path == null || path.isBlank()) {
+            path = "/";
         }
-        logInfo("WS upgraded -> 101 (path=" + path + ", remote=" + socket.getRemoteSocketAddress() + ")");
+        int initW = 1280;
+        int initH = 800;
+        try {
+            String wParam = extractQueryParam(query, "w");
+            String hParam = extractQueryParam(query, "h");
+            if (wParam != null) {
+                initW = Math.max(320, Math.min(7680, Integer.parseInt(wParam.trim())));
+            }
+            if (hParam != null) {
+                initH = Math.max(320, Math.min(4320, Integer.parseInt(hParam.trim())));
+            }
+        } catch (NumberFormatException ignored) {
+            initW = 1280;
+            initH = 800;
+        }
+        logInfo("WS upgraded -> 101 (path=" + path + ", viewport=" + initW + "x" + initH + ", remote=" + socket.getRemoteSocketAddress() + ")");
 
         final Object writeLock = new Object();
         WebSessionManager.Session session = null;
         Disposable syncSubscription = null;
         try {
-            session = sessionManager.createSession(path, 1280, 800);
+            session = sessionManager.createSession(path, initW, initH);
             final WebSessionManager.Session activeSession = session;
 
             activeSession.renderer().setPatchListener(patches -> {
