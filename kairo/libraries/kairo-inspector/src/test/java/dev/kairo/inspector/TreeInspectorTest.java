@@ -185,6 +185,7 @@ final class TreeInspectorTest {
 
         String json = inspector.snapshotJson("sess-1", runtime, renderer);
         assertThat(json).contains("\"type\":\"inspectorSnapshot\"");
+        assertThat(json).contains("\"active\":true");
         assertThat(json).contains("\"sessionId\":\"sess-1\"");
         assertThat(json).contains("\"leafMeasureMillis\":");
         assertThat(json).contains("\"layoutMeasureMillis\":");

@@ -261,4 +261,141 @@ final class KairoCliTest {
             assertThat(app.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
         }
     }
+
+    @Test
+    void listsStartersAndScaffoldsDashboardAndTabsTemplatesPassingInspect() throws Exception {
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+
+        int startersCode = KairoCli.execute(
+                new String[]{"starters"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(startersCode).isZero();
+        String startersOut = outBuf.toString(StandardCharsets.UTF_8);
+        assertThat(startersOut).contains("basic").contains("dashboard").contains("tabs");
+
+        outBuf.reset();
+        errBuf.reset();
+        int dashCode = KairoCli.execute(
+                new String[]{"create", "pulse-dash", "--dir", tempDir.toString(), "--package", "com.acme.dash", "--template", "dashboard"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(dashCode).isZero();
+        assertThat(outBuf.toString(StandardCharsets.UTF_8)).contains("Created Kairo v1 project (dashboard)");
+
+        Path dashRoot = tempDir.resolve("pulse-dash");
+        assertThat(dashRoot.resolve("src/main/res/kairo/routes.xml")).exists();
+        assertThat(dashRoot.resolve("src/main/res/kairo/screens/dashboard.xml")).exists();
+        assertThat(dashRoot.resolve("src/main/res/kairo/screens/analytics.xml")).exists();
+        assertThat(dashRoot.resolve("src/main/res/kairo/screens/settings.xml")).exists();
+        assertThat(dashRoot.resolve("src/main/java/com/acme/dash/WebMain.java")).exists();
+        assertThat(dashRoot.resolve("src/test/java/com/acme/dash/DashboardStarterTest.java")).exists();
+
+        assertThat(KairoCli.resolveWebResourceRoot(dashRoot))
+                .isEqualTo(dashRoot.resolve("src/main/res/kairo").toAbsolutePath().normalize());
+        assertThat(KairoCli.resolveWebResourceRoot(dashRoot.resolve("src/main/res")))
+                .isEqualTo(dashRoot.resolve("src/main/res").toAbsolutePath().normalize());
+
+        outBuf.reset();
+        errBuf.reset();
+        int inspectDashCode = KairoCli.execute(
+                new String[]{"inspect", dashRoot.toString()},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(inspectDashCode).isZero();
+        assertThat(outBuf.toString(StandardCharsets.UTF_8)).contains("XML=4, KCSS=1, Diagnostics=0");
+
+        outBuf.reset();
+        errBuf.reset();
+        int inspectJsonCode = KairoCli.execute(
+                new String[]{"inspect", dashRoot.toString(), "--json"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(inspectJsonCode).isZero();
+        assertThat(outBuf.toString(StandardCharsets.UTF_8))
+                .contains("\"xmlFilesChecked\": 4")
+                .contains("\"styleFilesChecked\": 1")
+                .contains("\"hasErrors\": false");
+
+        outBuf.reset();
+        errBuf.reset();
+        int tabsCode = KairoCli.execute(
+                new String[]{"create", "team-tabs", "--dir", tempDir.toString(), "--package", "com.acme.tabs", "--starter", "tabs"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(tabsCode).isZero();
+        Path tabsRoot = tempDir.resolve("team-tabs");
+        assertThat(tabsRoot.resolve("src/main/res/kairo/routes.xml")).exists();
+        assertThat(tabsRoot.resolve("src/main/res/kairo/screens/home.xml")).exists();
+        assertThat(tabsRoot.resolve("src/main/res/kairo/screens/tasks.xml")).exists();
+        assertThat(tabsRoot.resolve("src/test/java/com/acme/tabs/TabsStarterTest.java")).exists();
+
+        outBuf.reset();
+        errBuf.reset();
+        int inspectTabsCode = KairoCli.execute(
+                new String[]{"inspect", tabsRoot.toString()},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(inspectTabsCode).isZero();
+        assertThat(outBuf.toString(StandardCharsets.UTF_8)).contains("XML=3, KCSS=1, Diagnostics=0");
+
+        outBuf.reset();
+        errBuf.reset();
+        int unknownStarterCode = KairoCli.execute(
+                new String[]{"create", "bad-dash", "--dir", tempDir.toString(), "--template", "nonexistent"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(unknownStarterCode).isEqualTo(1);
+        assertThat(errBuf.toString(StandardCharsets.UTF_8)).contains("Unknown starter template");
+    }
+
+    @Test
+    void inspectsEnterpriseDashboardWithChartsExtensionAndReportsDoctorChecks() throws Exception {
+        Path cwd = Path.of("").toAbsolutePath().normalize();
+        Path enterpriseRes = cwd.resolve("examples/enterprise-dashboard/src/main/res");
+        if (!Files.isDirectory(enterpriseRes)) {
+            enterpriseRes = cwd.resolve("../../examples/enterprise-dashboard/src/main/res").normalize();
+        }
+        if (!Files.isDirectory(enterpriseRes)) {
+            enterpriseRes = cwd.resolve("kairo/examples/enterprise-dashboard/src/main/res").normalize();
+        }
+        Path enterpriseRoot = enterpriseRes.getParent().getParent().getParent();
+        assertThat(Files.isDirectory(enterpriseRoot)).isTrue();
+
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        int inspectCode = KairoCli.execute(
+                new String[]{"inspect", enterpriseRoot.toString(), "--json"},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(inspectCode).isZero();
+        String json = outBuf.toString(StandardCharsets.UTF_8);
+        assertThat(json)
+                .contains("\"xmlFilesChecked\": 5")
+                .contains("\"styleFilesChecked\": 1")
+                .contains("\"hasErrors\": false");
+        assertThat(json).doesNotContain("SEM_UNKNOWN_COMPONENT");
+
+        outBuf.reset();
+        errBuf.reset();
+        int doctorCode = KairoCli.execute(
+                new String[]{"doctor", "--dir", enterpriseRoot.toString()},
+                new PrintStream(outBuf),
+                new PrintStream(errBuf)
+        );
+        assertThat(doctorCode).isZero();
+        assertThat(outBuf.toString(StandardCharsets.UTF_8))
+                .contains("Kairo Extensions")
+                .contains("Charts ready")
+                .contains("Browser E2E (Node/Playwright)");
+    }
 }

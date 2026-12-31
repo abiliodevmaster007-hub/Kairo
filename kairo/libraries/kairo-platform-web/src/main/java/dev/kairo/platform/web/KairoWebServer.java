@@ -1736,7 +1736,9 @@ public final class KairoWebServer {
                         "Method Not Allowed".getBytes(StandardCharsets.UTF_8), false);
             }
         } catch (Throwable ex) {
-            logError("Client connection error", ex);
+            if (!isClientDisconnect(ex)) {
+                logError("Client connection error", ex);
+            }
         }
     }
 
@@ -1846,11 +1848,19 @@ public final class KairoWebServer {
                 }
                 if (frame.opcode == 0x8) {
                     logInfo("WS close frame received for session " + activeSession.sessionId());
-                    sendWebSocketFrame(out, writeLock, 0x8, new byte[0]);
+                    try {
+                        sendWebSocketFrame(out, writeLock, 0x8, new byte[0]);
+                    } catch (IOException ignored) {
+                        // Peer already closed socket after sending close frame
+                    }
                     break;
                 }
                 if (frame.opcode == 0x9) {
-                    sendWebSocketFrame(out, writeLock, 0xA, frame.payload);
+                    try {
+                        sendWebSocketFrame(out, writeLock, 0xA, frame.payload);
+                    } catch (IOException ignored) {
+                        break;
+                    }
                     continue;
                 }
                 if (frame.opcode == 0xA) {
@@ -1912,7 +1922,9 @@ public final class KairoWebServer {
                 }
             }
         } catch (Throwable ex) {
-            logError("WS connection error" + (session != null ? " (session=" + session.sessionId() + ")" : ""), ex);
+            if (!isClientDisconnect(ex)) {
+                logError("WS connection error" + (session != null ? " (session=" + session.sessionId() + ")" : ""), ex);
+            }
         } finally {
             if (syncSubscription != null) {
                 syncSubscription.dispose();
@@ -2019,11 +2031,19 @@ public final class KairoWebServer {
                     break;
                 }
                 if (frame.opcode == 0x8) {
-                    sendWebSocketFrame(out, writeLock, 0x8, new byte[0]);
+                    try {
+                        sendWebSocketFrame(out, writeLock, 0x8, new byte[0]);
+                    } catch (IOException ignored) {
+                        // Peer already closed socket after sending close frame
+                    }
                     break;
                 }
                 if (frame.opcode == 0x9) {
-                    sendWebSocketFrame(out, writeLock, 0xA, frame.payload);
+                    try {
+                        sendWebSocketFrame(out, writeLock, 0xA, frame.payload);
+                    } catch (IOException ignored) {
+                        break;
+                    }
                     continue;
                 }
                 if (frame.opcode == 0xA) {
@@ -2053,7 +2073,9 @@ public final class KairoWebServer {
                 }
             }
         } catch (Throwable ex) {
-            logError("DevTools WS connection error", ex);
+            if (!isClientDisconnect(ex)) {
+                logError("DevTools WS connection error", ex);
+            }
         } finally {
             sessionSub.dispose();
             synchronized (attachLock) {
@@ -2061,6 +2083,26 @@ public final class KairoWebServer {
                 if (syncSub[0] != null) syncSub[0].dispose();
             }
         }
+    }
+
+    private static boolean isClientDisconnect(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            if (cur instanceof java.net.SocketException || cur instanceof java.io.EOFException) {
+                return true;
+            }
+            String msg = cur.getMessage();
+            if (cur instanceof IOException && msg != null) {
+                String lower = msg.toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("broken pipe")
+                        || lower.contains("connection reset")
+                        || lower.contains("socket closed")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private record WsFrame(int opcode, byte[] payload) {}

@@ -34,6 +34,7 @@ public final class KairoCli {
         try {
             return switch (command) {
                 case "create" -> handleCreate(args, workDir, out, err);
+                case "starters", "templates" -> handleStarters(out);
                 case "doctor" -> handleDoctor(workDir, out);
                 case "inspect" -> handleInspect(args, workDir, out, err);
                 case "apk" -> handleApk(args, workDir, out, err);
@@ -154,17 +155,37 @@ public final class KairoCli {
         return new MsixPackagerCommand().execute(config, out, err);
     }
 
+    private static int handleStarters(PrintStream out) {
+        out.println("Available Kairo Starter Templates:");
+        for (ProjectScaffolder.StarterTemplate t : ProjectScaffolder.StarterTemplate.values()) {
+            out.println("  - " + t.id() + ": " + t.description());
+        }
+        out.println("Usage: kairo create <project-name> --template <basic|dashboard|tabs> [--package <pkg>]");
+        return 0;
+    }
+
     private static int handleCreate(String[] args, Path parentDir, PrintStream out, PrintStream err)
             throws IOException {
         if (args.length < 2 || args[1].startsWith("--")) {
-            err.println("Usage: kairo create <project-name> [--dir <parent>] [--package <pkg>]");
+            err.println("Usage: kairo create <project-name> [--dir <parent>] [--package <pkg>] [--template <basic|dashboard|tabs>]");
             return 1;
         }
         String name = args[1];
         String pkg = resolveOptionValue(args, "--package");
-        ProjectScaffolder.ScaffoldResult result = new ProjectScaffolder().create(name, parentDir, pkg);
-        out.println("Created Kairo v1 project at: " + result.projectRoot());
+        String templateRaw = resolveOptionValue(args, "--template");
+        if (templateRaw == null) {
+            templateRaw = resolveOptionValue(args, "--starter");
+        }
+        ProjectScaffolder.StarterTemplate template = ProjectScaffolder.StarterTemplate.fromCli(templateRaw);
+        ProjectScaffolder.ScaffoldResult result = new ProjectScaffolder().create(name, parentDir, pkg, template);
+        out.println("Created Kairo v1 project (" + result.template().id() + ") at: " + result.projectRoot());
         out.println("Files generated: " + result.createdFiles().size());
+        out.println("Next steps:");
+        out.println("  1. kairo inspect " + result.projectRoot());
+        if (result.template() != ProjectScaffolder.StarterTemplate.BASIC) {
+            out.println("  2. kairo web --dir " + result.projectRoot() + " --port 3030");
+        }
+        out.println("  3. kairo test --dir " + result.projectRoot());
         return 0;
     }
 
@@ -183,12 +204,17 @@ public final class KairoCli {
         if (args.length >= 2 && !args[1].startsWith("--")) {
             target = Path.of(args[1]).toAbsolutePath().normalize();
         }
+        boolean json = hasFlag(args, "--json") || "json".equalsIgnoreCase(resolveOptionValue(args, "--format"));
         ProjectInspector.InspectionReport report = new ProjectInspector().inspectProject(target);
-        out.println("Inspected XML=" + report.xmlFilesChecked()
-                + ", KCSS=" + report.styleFilesChecked()
-                + ", Diagnostics=" + report.diagnostics().size());
-        for (Diagnostic d : report.diagnostics()) {
-            (d.severity() == Diagnostic.Severity.ERROR ? err : out).println("  " + d);
+        if (json) {
+            out.println(ProjectInspector.formatJson(report));
+        } else {
+            out.println("Inspected XML=" + report.xmlFilesChecked()
+                    + ", KCSS=" + report.styleFilesChecked()
+                    + ", Diagnostics=" + report.diagnostics().size());
+            for (Diagnostic d : report.diagnostics()) {
+                (d.severity() == Diagnostic.Severity.ERROR ? err : out).println("  " + d);
+            }
         }
         return report.hasErrors() ? 1 : 0;
     }
@@ -219,20 +245,21 @@ public final class KairoCli {
     private static int handleWeb(String[] args, Path workDir, PrintStream out, PrintStream err) {
         String portStr = resolveOptionValue(args, "--port");
         int port = portStr != null ? Integer.parseInt(portStr) : 3030;
+        Path resolvedRoot = resolveWebResourceRoot(workDir);
         out.println("[KairoCLI] Starting Kairo Web Server...");
-        out.println("[KairoCLI]   port=" + port + ", workDir=" + workDir + " (exists=" + java.nio.file.Files.isDirectory(workDir) + ")");
+        out.println("[KairoCLI]   port=" + port + ", workDir=" + resolvedRoot + " (exists=" + java.nio.file.Files.isDirectory(resolvedRoot) + ")");
         out.println("[KairoCLI]   routes.xml exists: direct="
-                + java.nio.file.Files.isRegularFile(workDir.resolve("routes.xml"))
-                + ", nested=" + java.nio.file.Files.isRegularFile(workDir.resolve("kairo/routes.xml")));
+                + java.nio.file.Files.isRegularFile(resolvedRoot.resolve("routes.xml"))
+                + ", nested=" + java.nio.file.Files.isRegularFile(resolvedRoot.resolve("kairo/routes.xml")));
         try {
             dev.kairo.resources.ResourceManager.Loader diskLoader = normalizedPath -> {
                 try {
-                    java.nio.file.Path target = workDir.resolve(normalizedPath).normalize();
+                    java.nio.file.Path target = resolvedRoot.resolve(normalizedPath).normalize();
                     if (java.nio.file.Files.exists(target) && java.nio.file.Files.isRegularFile(target)) {
                         byte[] bytes = java.nio.file.Files.readAllBytes(target);
                         return java.util.Optional.of(new dev.kairo.resources.ResourceManager.LocalResource(normalizedPath, bytes, null));
                     }
-                    java.nio.file.Path prefixed = workDir.resolve("kairo/" + normalizedPath).normalize();
+                    java.nio.file.Path prefixed = resolvedRoot.resolve("kairo/" + normalizedPath).normalize();
                     if (java.nio.file.Files.exists(prefixed) && java.nio.file.Files.isRegularFile(prefixed)) {
                         byte[] bytes = java.nio.file.Files.readAllBytes(prefixed);
                         return java.util.Optional.of(new dev.kairo.resources.ResourceManager.LocalResource(normalizedPath, bytes, null));
@@ -247,10 +274,10 @@ public final class KairoCli {
             dev.kairo.platform.web.KairoWebServer server = new dev.kairo.platform.web.KairoWebServer(port, rm);
             boolean watch = !hasFlag(args, "--no-watch");
             if (watch) {
-                server.enableHotReload(workDir);
+                server.enableHotReload(resolvedRoot);
             }
             server.start();
-            out.println("Kairo Web Server started at http://localhost:" + port + " (project dir: " + workDir
+            out.println("Kairo Web Server started at http://localhost:" + port + " (project dir: " + resolvedRoot
                     + ", hotReload=" + watch + ")");
             out.println("Press Ctrl+C to stop.");
             Thread.currentThread().join();
@@ -262,24 +289,34 @@ public final class KairoCli {
         }
     }
 
+    static Path resolveWebResourceRoot(Path rawDir) {
+        if (rawDir == null) {
+            return Path.of(".").toAbsolutePath().normalize();
+        }
+        Path normalized = rawDir.toAbsolutePath().normalize();
+        if (java.nio.file.Files.isRegularFile(normalized.resolve("routes.xml"))
+                || java.nio.file.Files.isRegularFile(normalized.resolve("kairo/routes.xml"))) {
+            return normalized;
+        }
+        return dev.kairo.runtime.dev.KairoDevBridgeServer.resolveWatchRoot(normalized);
+    }
+
     private static void printHelp(PrintStream out) {
         out.println("""
                 Kairo CLI v0.1 (Declarative Java UI for Android, Windows & Web)
-                Comandos:
-                  kairo create <nome> [--dir <pasta>] [--package <pkg>]   Criar projeto Kairo v1 completo
-                  kairo doctor [--dir <pasta>]                            Verificar Java 17+, Gradle, SDKs e ArchGuard
-                  kairo inspect [pasta]                                   Validar XML, IR semântico e dialeto .kcss
-                  kairo web [--dir <pasta>] [--port <porta>]              Arrancar servidor Kairo Web na JVM 17
-                  kairo windows [--dir <pasta>] [--title <t>]             Executar app Kairo nativo Windows (Win32/Direct2D)
-                  kairo windows-dev [--dir <pasta>]                       Executar Windows com hot reload XML/CSS em tempo real
-                  kairo msix [--dir <pasta>] [--arch x64|arm64] [--dry-run] Empacotar MSIX para Windows / Microsoft Store
-                  kairo android-dev [--dir <pasta>] [--port <porta>]      Hot reload XML/CSS em tempo real no Android (adb reverse)
-                  kairo apk [--dir <pasta>] [--release]                   Empacotar APK Android headless (sem Android Studio)
-                  kairo build [--dir <pasta>]                             Compilar APK via assembleDebug
-                  kairo run [--dir <pasta>]                               Instalar no emulador/dispositivo
-                  kairo clean [--dir <pasta>]                             Limpar build Gradle
-                  kairo test [--dir <pasta>]                              Correr suites JVM + ArchUnit
-                  kairo extension <create|inspect|install|list|remove>    Gerir extensões dinâmicas Kairo
+                Commands:
+                  kairo create <name> [--template <id>] [--dir <dir>]     Create starter project (basic | dashboard | tabs)
+                  kairo starters                                          List official starter templates
+                  kairo doctor [--dir <dir>]                              Verify Java 17+, Gradle, SDKs, Extensions & ArchGuard
+                  kairo inspect [dir] [--json]                            Validate XML, Routes, Charts & .kcss diagnostics
+                  kairo web [--dir <dir>] [--port <port>] [--no-watch]    Start Kairo Web Server (JVM 17 + WebSocket)
+                  kairo windows [--dir <dir>] [--title <t>]               Launch Windows native desktop host (Win32/Direct2D)
+                  kairo windows-dev [--dir <dir>]                         Launch Windows desktop host with live hot-reload
+                  kairo msix [--dir <dir>] [--arch x64|arm64] [--dry-run] Package MSIX installer for Windows
+                  kairo android-dev [--dir <dir>] [--port <port>]         Live hot-reload bridge over adb reverse
+                  kairo apk [--dir <dir>] [--release]                     Package Android APK cleanly (no Android Studio)
+                  kairo build | run | clean | test [--dir <dir>]          Gradle project lifecycle commands
+                  kairo extension <create|inspect|install|list|remove>    Manage dynamic Kairo extensions
                 """);
     }
 }

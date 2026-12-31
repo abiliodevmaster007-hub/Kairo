@@ -6,8 +6,11 @@ import dev.kairo.components.basic.BasicComponents;
 import dev.kairo.components.form.FormController;
 import dev.kairo.components.input.InputComponents;
 import dev.kairo.components.list.KairoListDiff;
+import dev.kairo.components.navigation.NavigationComponents;
+import dev.kairo.core.CapabilityRegistry;
 import dev.kairo.core.Diagnostic;
 import dev.kairo.css.KairoCssParser;
+import dev.kairo.extension.runtime.ExtensionManager;
 import dev.kairo.ir.IRDocument;
 import dev.kairo.ir.IRValidator;
 import dev.kairo.navigation.Router;
@@ -49,6 +52,18 @@ public final class ProjectInspector {
         FormController.registerAll(reg);
         KairoListDiff.registerAll(reg);
         Router.registerAll(reg);
+        NavigationComponents.registerAll(reg);
+
+        ExtensionManager extensionManager = new ExtensionManager(reg, new CapabilityRegistry());
+        try {
+            extensionManager.discoverClasspath();
+            extensionManager.validateAll();
+            extensionManager.loadAll();
+            extensionManager.initializeAll();
+            extensionManager.activateAll();
+        } catch (RuntimeException ignored) {
+            // Optional classpath extensions may not be present in minimal distributions
+        }
         return reg;
     }
 
@@ -73,7 +88,9 @@ public final class ProjectInspector {
                 if (pathStr.contains("/build/") || pathStr.contains("/.gradle/")) {
                     continue;
                 }
-                if (pathStr.endsWith(".xml") && (pathStr.contains("/kairo/") || pathStr.contains("\\kairo\\"))) {
+                boolean isKairoPath = pathStr.contains("/kairo/") || pathStr.contains("\\kairo\\")
+                        || pathStr.endsWith("/routes.xml") || pathStr.endsWith(".kcss");
+                if (pathStr.endsWith(".xml") && isKairoPath) {
                     xmlCount++;
                     String content = Files.readString(file, StandardCharsets.UTF_8);
                     IRDocument doc = xmlParser.parseDocument(projectDir.relativize(file).toString(), content);
@@ -98,5 +115,35 @@ public final class ProjectInspector {
             }
         }
         return new InspectionReport(xmlCount, cssCount, List.copyOf(allDiagnostics));
+    }
+
+    public static String formatJson(InspectionReport report) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\n");
+        sb.append("  \"xmlFilesChecked\": ").append(report.xmlFilesChecked()).append(",\n");
+        sb.append("  \"styleFilesChecked\": ").append(report.styleFilesChecked()).append(",\n");
+        sb.append("  \"hasErrors\": ").append(report.hasErrors()).append(",\n");
+        sb.append("  \"diagnostics\": [");
+        List<Diagnostic> diags = report.diagnostics();
+        for (int i = 0; i < diags.size(); i++) {
+            Diagnostic d = diags.get(i);
+            if (i > 0) sb.append(",");
+            sb.append("\n    {")
+              .append("\"severity\":\"").append(escapeJson(d.severity().name())).append("\",")
+              .append("\"code\":\"").append(escapeJson(d.code())).append("\",")
+              .append("\"message\":\"").append(escapeJson(d.message())).append("\"")
+              .append("}");
+        }
+        if (!diags.isEmpty()) sb.append("\n  ");
+        sb.append("]\n}");
+        return sb.toString();
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
     }
 }

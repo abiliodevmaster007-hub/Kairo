@@ -415,6 +415,7 @@ public final class TreeInspector {
         InspectorSnapshot s = collectSnapshot(runtime, renderer);
         StringBuilder sb = new StringBuilder(1024);
         sb.append("{\"type\":\"inspectorSnapshot\"");
+        sb.append(",\"active\":").append(runtime != null);
         if (sessionId != null) {
             sb.append(",\"sessionId\":");
             appendJsonString(sb, sessionId);

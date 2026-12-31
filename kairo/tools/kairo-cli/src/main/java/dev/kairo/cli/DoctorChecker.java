@@ -90,6 +90,29 @@ public final class DoctorChecker {
                         : "Violations: " + String.join(", ", boundaryViolations)
         ));
 
+        dev.kairo.extension.runtime.ExtensionManager extManager = new dev.kairo.extension.runtime.ExtensionManager(
+                new dev.kairo.components.api.ComponentRegistry(),
+                new dev.kairo.core.CapabilityRegistry()
+        );
+        int extCount = 0;
+        try {
+            extCount = extManager.discoverClasspath().size();
+        } catch (RuntimeException ignored) {
+            // Optional extension discovery check
+        }
+        checks.add(new CheckResult(
+                "Kairo Extensions",
+                true,
+                extCount > 0 ? extCount + " classpath extension(s) discovered (Charts ready)" : "none discovered"
+        ));
+
+        boolean hasNode = isCommandOnPath(isWindowsHost() ? "node.exe" : "node");
+        checks.add(new CheckResult(
+                "Browser E2E (Node/Playwright)",
+                true,
+                hasNode ? "node detected on PATH (ready for tests/web-tests/e2e)" : "node not found on PATH (optional for browser E2E)"
+        ));
+
         return new DoctorReport(checks);
     }
 
