@@ -233,12 +233,12 @@ final class KairoCliTest {
     @Test
     void launchesLoginSliceHeadlesslyViaWindowsHost() throws Exception {
         Path cwd = Path.of("").toAbsolutePath().normalize();
-        Path loginRes = cwd.resolve("examples/login-slice/src/main/res");
+        Path loginRes = cwd.resolve("examples/enterprise-dashboard/src/main/res");
         if (!Files.isDirectory(loginRes)) {
-            loginRes = cwd.resolve("../../examples/login-slice/src/main/res").normalize();
+            loginRes = cwd.resolve("../../examples/enterprise-dashboard/src/main/res").normalize();
         }
         if (!Files.isDirectory(loginRes)) {
-            loginRes = cwd.resolve("kairo/examples/login-slice/src/main/res").normalize();
+            loginRes = cwd.resolve("kairo/examples/enterprise-dashboard/src/main/res").normalize();
         }
         assertThat(Files.isDirectory(loginRes)).isTrue();
 

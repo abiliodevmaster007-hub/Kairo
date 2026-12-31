@@ -55,7 +55,7 @@ final class KairoWebIntegrationTest {
     @Test
     void verifiesWebSessionManagerLoadsLoginSliceRoutes() throws IOException {
         Path resDir = locateKairoDirectory()
-                .resolve("examples/login-slice/src/main/res/kairo")
+                .resolve("examples/enterprise-dashboard/src/main/res/kairo")
                 .normalize();
 
         var builder = ResourceManager.inMemoryBuilder();
@@ -451,11 +451,11 @@ final class KairoWebIntegrationTest {
         Path candidate = Path.of("").toAbsolutePath().normalize();
         for (int depth = 0; candidate != null && depth < 8; depth++) {
             if (Files.isRegularFile(candidate.resolve("settings.gradle.kts"))
-                    && Files.isDirectory(candidate.resolve("examples/login-slice/src/main/res/kairo"))) {
+                    && Files.isDirectory(candidate.resolve("examples/enterprise-dashboard/src/main/res/kairo"))) {
                 return candidate;
             }
             candidate = candidate.getParent();
         }
-        throw new IllegalStateException("Cannot locate kairo/examples/login-slice/src/main/res/kairo");
+        throw new IllegalStateException("Cannot locate kairo/examples/enterprise-dashboard/src/main/res/kairo");
     }
 }

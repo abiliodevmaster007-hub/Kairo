@@ -284,7 +284,7 @@ public final class MsixPackagerCommand {
     private static void stageAppResourcesAndLibs(MsixPlan plan) throws IOException {
         Path appResTarget = plan.stagingDir().resolve("app/kairo");
         Files.createDirectories(appResTarget);
-        Path loginRes = plan.kairoRoot().resolve("examples/login-slice/src/main/res/kairo");
+        Path loginRes = plan.kairoRoot().resolve("examples/enterprise-dashboard/src/main/res/kairo");
         if (Files.isDirectory(loginRes)) {
             copyTree(loginRes, appResTarget);
         }

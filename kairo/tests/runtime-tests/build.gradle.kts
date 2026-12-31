@@ -9,5 +9,5 @@ dependencies {
     testImplementation(project(":libraries:kairo-components-navigation"))
     testImplementation(project(":libraries:kairo-inspector"))
     testImplementation(project(":libraries:kairo-testkit"))
-    testImplementation(project(":examples:login-slice"))
+    testImplementation(project(":examples:enterprise-dashboard"))
 }

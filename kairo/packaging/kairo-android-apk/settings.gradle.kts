@@ -41,6 +41,6 @@ includeBuild("../..") {
         substitute(module("dev.kairo:kairo-renderer-android")).using(project(":libraries:kairo-renderer-android"))
         substitute(module("dev.kairo:kairo-platform-android")).using(project(":libraries:kairo-platform-android"))
         substitute(module("dev.kairo:kairo-components-navigation")).using(project(":libraries:kairo-components-navigation"))
-        substitute(module("dev.kairo:login-slice")).using(project(":examples:login-slice"))
+        substitute(module("dev.kairo:enterprise-dashboard")).using(project(":examples:enterprise-dashboard"))
     }
 }

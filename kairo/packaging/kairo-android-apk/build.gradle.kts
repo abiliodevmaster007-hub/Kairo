@@ -68,7 +68,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDirs("../../examples/login-slice/src/main/res")
+            assets.srcDirs("../../examples/enterprise-dashboard/src/main/res")
         }
     }
 
@@ -80,7 +80,7 @@ android {
 }
 
 dependencies {
-    implementation("dev.kairo:login-slice:0.1.0-SNAPSHOT")
+    implementation(project(":examples:enterprise-dashboard"))
     implementation("dev.kairo:kairo-platform-android:0.1.0-SNAPSHOT")
     implementation("dev.kairo:kairo-renderer-android:0.1.0-SNAPSHOT")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")

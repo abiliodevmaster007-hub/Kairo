@@ -25,7 +25,7 @@ dependencies {
     implementation(project(":libraries:kairo-api"))
     implementation(project(":libraries:kairo-extension-runtime"))
     implementation(project(":libraries:kairo-resources"))
-    runtimeOnly(project(":examples:login-slice"))
+    runtimeOnly(project(":examples:enterprise-dashboard"))
 }
 
 tasks.named<JavaExec>("run") {
