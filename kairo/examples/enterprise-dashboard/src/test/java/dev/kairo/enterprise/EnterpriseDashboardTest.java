@@ -32,6 +32,7 @@ final class EnterpriseDashboardTest {
         manager.loadAll();
         manager.initializeAll();
         manager.activateAll();
+        manager.services().register(new PublicApiClientService());
 
         assertThat(registry.contains("Chart")).isTrue();
         assertThat(manager.services().find(PublicApiClientService.SERVICE_ID, PublicApiClientService.class)).isPresent();

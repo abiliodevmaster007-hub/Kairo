@@ -8,10 +8,10 @@ public final class UsersScreenModel extends KairoScreen {
     public final State<String> fetchStatus = new State<>("Click 'Fetch Users from API' to load live JSONPlaceholder users.");
     public final State<String> usersSummary = new State<>("No users loaded yet.");
 
-    public void navDashboard() { navigate("dashboard"); }
-    public void navAnalytics() { navigate("analytics"); }
-    public void navUsers() { navigate("users"); }
-    public void navSettings() { navigate("settings"); }
+    public void navDashboard() { navigate().to("dashboard"); }
+    public void navAnalytics() { navigate().to("analytics"); }
+    public void navUsers() { navigate().to("users"); }
+    public void navSettings() { navigate().to("settings"); }
 
     public void fetchApiUsers() {
         fetchStatus.set("Fetching users from JSONPlaceholder...");

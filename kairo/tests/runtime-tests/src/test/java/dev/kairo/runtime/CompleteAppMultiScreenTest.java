@@ -46,7 +46,7 @@ final class CompleteAppMultiScreenTest {
         runtime.mountRoutes(routesDoc, sheet, Fixtures.STANDARD_PHONE);
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("dashboard");
 
-        runtime.navigation().navigateTo("analytics");
+        runtime.navigation().to("analytics");
         assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("analytics");
 
         runtime.destroy();

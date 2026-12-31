@@ -11,19 +11,19 @@ public final class DashboardScreenModel extends KairoScreen {
     public final State<String> statusMessage = new State<>("Ready. Connected to public API gateway.");
 
     public void navDashboard() {
-        navigate("dashboard");
+        navigate().to("dashboard");
     }
 
     public void navAnalytics() {
-        navigate("analytics");
+        navigate().to("analytics");
     }
 
     public void navUsers() {
-        navigate("users");
+        navigate().to("users");
     }
 
     public void navSettings() {
-        navigate("settings");
+        navigate().to("settings");
     }
 
     public void refreshTelemetry() {
