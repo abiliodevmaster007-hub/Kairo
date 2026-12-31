@@ -74,7 +74,7 @@ public final class Reconciler {
             }
             if (!prevProps.isEmpty()) {
                 for (String prevKey : prevProps.keySet()) {
-                    if (!prevKey.startsWith("__") && !nextProps.containsKey(prevKey)) {
+                    if ((!prevKey.startsWith("__") || "__hasClick".equals(prevKey)) && !nextProps.containsKey(prevKey)) {
                         patches.add(new RenderPatch.UpdateProp(next.id(), prevKey, null));
                     }
                 }

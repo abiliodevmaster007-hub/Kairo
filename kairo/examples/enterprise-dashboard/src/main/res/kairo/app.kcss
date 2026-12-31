@@ -21,7 +21,8 @@ Card {
   background: token(color.cardBg);
   border-radius: 10px;
   padding: 16px;
-  border: 1px solid token(color.border);
+  border-width: 1px;
+  border-color: token(color.border);
   color: token(color.text);
 }
 
@@ -30,7 +31,8 @@ Card.kpi-card {
   background: token(color.cardBg);
   border-radius: 10px;
   padding: 16px;
-  border: 1px solid token(color.cardBorder);
+  border-width: 1px;
+  border-color: token(color.cardBorder);
   color: token(color.text);
 }
 
@@ -67,9 +69,10 @@ Text.text-muted {
 }
 
 Button {
-  background: token(color.secondaryBg);
+  background: #334155;
   color: token(color.text);
-  border: 1px solid token(color.border);
+  border-width: 1px;
+  border-color: #475569;
   border-radius: 8px;
   padding: 8px 16px;
   font-size: 13px;
@@ -79,7 +82,8 @@ Button {
 Button.primary {
   background: token(color.primary);
   color: #FFFFFF;
-  border: 1px solid token(color.primary);
+  border-width: 1px;
+  border-color: token(color.primary);
   border-radius: 8px;
   padding: 8px 16px;
   font-size: 13px;
@@ -88,13 +92,15 @@ Button.primary {
 
 Button.primary:hover {
   background: token(color.primaryHover);
-  border: 1px solid token(color.primaryHover);
+  border-width: 1px;
+  border-color: token(color.primaryHover);
 }
 
 Button.secondary {
-  background: token(color.secondaryBg);
+  background: #334155;
   color: token(color.text);
-  border: 1px solid token(color.border);
+  border-width: 1px;
+  border-color: #475569;
   border-radius: 8px;
   padding: 8px 16px;
   font-size: 13px;
@@ -102,7 +108,7 @@ Button.secondary {
 }
 
 Button.secondary:hover {
-  background: token(color.secondaryHover);
+  background: #475569;
 }
 
 .kairo-chart {

@@ -90,7 +90,17 @@ final class KairoWebIntegrationTest {
             assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
             assertNodeFitsViewport(requireNode(dashboardRoot, "dashboard"), 1280, 800);
 
-            KairoId refreshBtnId = requireButtonIdByText(dashboardRoot, "Refresh Telemetry");
+            VirtualNode triggerAlertBtn = findButtonByText(dashboardRoot, "Trigger Alert");
+            assertThat(triggerAlertBtn).isNotNull();
+            assertThat(triggerAlertBtn.props()).containsEntry("__hasClick", "true");
+            assertThat(hasNonClickableCardWithClickFlag(dashboardRoot)).isFalse();
+
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(triggerAlertBtn.id()));
+            assertThat(containsTextValue(session.runtime().currentTree(),
+                    "WARNING: Simulated enterprise alert dispatched successfully.")).isTrue();
+            assertThat(containsTextValue(session.runtime().currentTree(), "1,482")).isTrue();
+
+            KairoId refreshBtnId = requireButtonIdByText(session.runtime().currentTree(), "Refresh Telemetry");
             session.renderer().dispatchEvent(new CommonEvents.ClickEvent(refreshBtnId));
             assertThat(containsTextValue(session.runtime().currentTree(), "1,504")).isTrue();
 
@@ -100,6 +110,11 @@ final class KairoWebIntegrationTest {
             VirtualNode analyticsRoot = session.runtime().currentTree();
             assertThat(analyticsRoot).isNotNull();
             assertThat(findNode(analyticsRoot, "pt-0")).isNotNull();
+            List<VirtualNode> chartBars = new ArrayList<>();
+            collectNodesByPrefix(analyticsRoot, "pt-", chartBars);
+            assertThat(chartBars).hasSize(10);
+            assertThat(chartBars.stream().map(VirtualNode::id).distinct().count()).isEqualTo(10);
+            assertChartSeriesBottomAligned(analyticsRoot);
 
             KairoId usersBtnId = requireButtonIdByText(analyticsRoot, "Users");
             session.renderer().dispatchEvent(new CommonEvents.ClickEvent(usersBtnId));
@@ -434,6 +449,19 @@ final class KairoWebIntegrationTest {
         return false;
     }
 
+    private static boolean hasNonClickableCardWithClickFlag(VirtualNode node) {
+        if (node == null) return false;
+        if ("Card".equals(node.componentType())
+                && !node.eventHandlers().containsKey("onClick")
+                && "true".equals(node.props().get("__hasClick"))) {
+            return true;
+        }
+        for (VirtualNode child : node.children()) {
+            if (hasNonClickableCardWithClickFlag(child)) return true;
+        }
+        return false;
+    }
+
     private static VirtualNode findNode(VirtualNode node, String logicalId) {
         if (node == null) return null;
         if (logicalId.equals(node.logicalId())) {
@@ -444,6 +472,37 @@ final class KairoWebIntegrationTest {
             if (match != null) return match;
         }
         return null;
+    }
+
+    private static void collectNodesByPrefix(VirtualNode node, String prefix, List<VirtualNode> out) {
+        if (node == null) return;
+        if (node.logicalId() != null && node.logicalId().startsWith(prefix)) {
+            out.add(node);
+        }
+        for (VirtualNode child : node.children()) {
+            collectNodesByPrefix(child, prefix, out);
+        }
+    }
+
+    private static void assertChartSeriesBottomAligned(VirtualNode node) {
+        if (node == null) return;
+        if ("Row".equals(node.componentType()) && node.props().containsKey("chartType")) {
+            List<VirtualNode> bars = node.children();
+            assertThat(bars).hasSize(5);
+            double expectedBottom = bars.get(0).bounds().y() + bars.get(0).bounds().height();
+            for (VirtualNode bar : bars) {
+                double barBottom = bar.bounds().y() + bar.bounds().height();
+                assertThat(Math.abs(barBottom - expectedBottom))
+                        .as("bar %s bottom aligned with baseline", bar.logicalId())
+                        .isLessThanOrEqualTo(0.5);
+            }
+            assertThat(bars.get(0).bounds().y())
+                    .as("shortest bar starts lower than tallest bar")
+                    .isGreaterThan(bars.get(4).bounds().y());
+        }
+        for (VirtualNode child : node.children()) {
+            assertChartSeriesBottomAligned(child);
+        }
     }
 
     private static void assertNodeFitsViewport(VirtualNode node, double maxW, double maxH) {

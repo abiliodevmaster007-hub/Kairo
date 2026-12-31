@@ -41,8 +41,8 @@
       <Column gap="12">
         <Text class="heading" value="Quick Actions &amp; Live Telemetry"/>
         <Row gap="12" wrap="wrap">
-          <Button class="primary" text="Refresh Telemetry" variant="primary" onClick="refreshTelemetry"/>
-          <Button class="secondary" text="Trigger Alert" variant="secondary" onClick="triggerAlert"/>
+          <Button id="btnRefreshTelemetry" class="primary" text="Refresh Telemetry" variant="primary" onClick="refreshTelemetry"/>
+          <Button id="btnTriggerAlert" class="secondary" text="Trigger Alert" variant="secondary" onClick="triggerAlert"/>
         </Row>
         <Text value="{statusMessage}"/>
       </Column>

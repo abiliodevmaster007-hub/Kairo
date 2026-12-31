@@ -3084,7 +3084,9 @@ public final class KairoRuntime {
             );
         }
 
+        NodeIR beforeExpand = ir;
         ir = expandIfCustom(ir, scope, 0);
+        boolean customExpanded = (ir != beforeExpand);
         if (ir == null || !evaluateConditionDirective(ir, scope, pathKey, dirtySnapshot)) {
             return null;
         }
@@ -3166,9 +3168,6 @@ public final class KairoRuntime {
         if (mutableProps != null) {
             synchronizeTextAndEnabledProps(ir, mutableProps);
         }
-        Map<String, String> props = mutableProps == null || mutableProps.isEmpty()
-                ? Map.of()
-                : Collections.unmodifiableMap(mutableProps);
 
         Map<String, ActionBinding> resolvedEvents = null;
         if (!ir.eventHandlers().isEmpty()) {
@@ -3186,6 +3185,15 @@ public final class KairoRuntime {
                 }
             }
         }
+        if (resolvedEvents != null && resolvedEvents.containsKey("onClick")) {
+            if (mutableProps == null) {
+                mutableProps = new LinkedHashMap<>(2);
+            }
+            mutableProps.put("__hasClick", "true");
+        }
+        Map<String, String> props = mutableProps == null || mutableProps.isEmpty()
+                ? Map.of()
+                : Collections.unmodifiableMap(mutableProps);
 
         EnumSet<VisualState> mutableStates = null;
         if ("true".equalsIgnoreCase(props.get("disabled")) || "false".equalsIgnoreCase(props.get("enabled"))) {
@@ -3281,6 +3289,9 @@ public final class KairoRuntime {
                     mutableChildren.add(fragmentNode);
                 }
             } else {
+                String childIdNamespace = customExpanded
+                        ? idNamespace + (beforeExpand.logicalId() != null ? beforeExpand.logicalId() : pathKey) + "::"
+                        : idNamespace;
                 mutableChildren = new ArrayList<>(ir.children().size());
                 for (int i = 0; i < ir.children().size(); i++) {
                     NodeIR childIR = ir.children().get(i);
@@ -3291,7 +3302,7 @@ public final class KairoRuntime {
                                 childIR,
                                 scope,
                                 eventRedirects,
-                                idNamespace,
+                                childIdNamespace,
                                 id,
                                 ir.componentType(),
                                 props,
@@ -3320,7 +3331,7 @@ public final class KairoRuntime {
                                 evaluatedListItems,
                                 scope,
                                 eventRedirects,
-                                idNamespace,
+                                childIdNamespace,
                                 id,
                                 props,
                                 style,
@@ -3346,7 +3357,7 @@ public final class KairoRuntime {
                             childIR,
                             scope,
                             eventRedirects,
-                            idNamespace,
+                            childIdNamespace,
                             id,
                             pathKey + "/" + childKeyHint + ":" + childIR.componentType(),
                             style,

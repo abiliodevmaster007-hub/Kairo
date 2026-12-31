@@ -68,8 +68,16 @@ public final class KairoWebServer {
                         position: absolute;
                         box-sizing: border-box;
                     }
+                    div.k-node {
+                        pointer-events: none;
+                    }
+                    div.k-scrollable,
+                    div.k-selectable {
+                        pointer-events: auto;
+                    }
                     div.k-clickable {
                         cursor: pointer;
+                        pointer-events: auto;
                     }
                     input.k-node, textarea.k-node, select.k-node {
                         outline: none;
@@ -539,19 +547,13 @@ public final class KairoWebServer {
                         } else {
                             el = document.createElement('div');
                             if (type === 'Scroll') {
+                                el.classList.add('k-scrollable');
                                 el.style.overflowY = 'auto';
                                 el.style.overflowX = 'hidden';
                             } else if (type === 'Divider' || type === 'DrawerDivider') {
                                 el.style.backgroundColor = '#27272A';
                             } else if (type === 'Drawer') {
                                 el.style.zIndex = '40';
-                            }
-                            if (type === 'Card' || type === 'Box') {
-                                el.classList.add('k-clickable');
-                                el.addEventListener('click', (e) => {
-                                    e.stopPropagation();
-                                    sendEvent('click', id);
-                                });
                             }
                         }
                         el.id = 'k_' + id;
@@ -649,6 +651,25 @@ public final class KairoWebServer {
                             if (desiredVal) el.value = desiredVal;
                         } else if ((prop === 'progressRatio' || prop === 'max' || prop === 'indeterminate') && type === 'Progress') {
                             renderProgress(el, meta);
+                        } else if (prop === '__hasClick' && el.tagName === 'DIV') {
+                            const isClickable = val === 'true';
+                            el.dataset.clickable = isClickable ? 'true' : 'false';
+                            el.classList.toggle('k-clickable', isClickable);
+                            if (isClickable && !el.dataset.clickBound) {
+                                el.dataset.clickBound = '1';
+                                el.addEventListener('click', (e) => {
+                                    if (el.dataset.clickable === 'true') {
+                                        e.stopPropagation();
+                                        const m = nodeMeta.get(id);
+                                        const p = m && m.props ? m.props : {};
+                                        if (p.disabled !== 'true' && p.enabled !== 'false') {
+                                            sendEvent('click', id);
+                                        }
+                                    }
+                                });
+                            }
+                        } else if (prop === 'selectable' && el.tagName === 'DIV') {
+                            el.classList.toggle('k-selectable', val === 'true');
                         }
                     }
 
