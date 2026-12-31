@@ -143,6 +143,80 @@ final class KairoWebIntegrationTest {
     }
 
     @Test
+    void verifiesEnterpriseDashboardMobileViewportAndCharts() throws Exception {
+        Path resDir = locateKairoDirectory()
+                .resolve("examples/enterprise-dashboard/src/main/res/kairo")
+                .normalize();
+
+        ResourceManager rm = loadResourceManager(resDir);
+        WebSessionManager sessionManager = new WebSessionManager(rm);
+        WebSessionManager.Session session = sessionManager.createSession("/", 390, 844);
+
+        try {
+            VirtualNode dashboardRoot = session.runtime().currentTree();
+            assertThat(dashboardRoot).isNotNull();
+            assertNodeFitsViewport(requireNode(dashboardRoot, "dashboard"), 390, 844);
+            assertThat(requireNode(dashboardRoot, "btnRefreshTelemetry").props()).containsEntry("__hasClick", "true");
+            assertThat(requireNode(dashboardRoot, "btnTriggerAlert").props()).containsEntry("__hasClick", "true");
+
+            KairoId analyticsBtnId = requireButtonIdByText(dashboardRoot, "Analytics");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(analyticsBtnId));
+            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("analytics");
+
+            VirtualNode analyticsRoot = session.runtime().currentTree();
+            assertThat(analyticsRoot).isNotNull();
+            assertNodeFitsViewport(requireNode(analyticsRoot, "analytics"), 390, 844);
+            assertThat(findNode(analyticsRoot, "revenueChart")).isNotNull();
+            assertThat(findNode(analyticsRoot, "trafficChart")).isNotNull();
+
+            List<VirtualNode> chartBars = new ArrayList<>();
+            collectNodesByPrefix(analyticsRoot, "pt-", chartBars);
+            assertThat(chartBars).hasSize(10);
+            assertThat(chartBars.stream().map(VirtualNode::id).distinct().count()).isEqualTo(10);
+            assertChartSeriesBottomAligned(analyticsRoot);
+            for (VirtualNode bar : chartBars) {
+                assertThat(bar.bounds().x() + bar.bounds().width())
+                        .as("bar %s fits within 390px mobile viewport", bar.logicalId())
+                        .isLessThanOrEqualTo(391.0);
+            }
+
+            KairoId usersBtnId = requireButtonIdByText(analyticsRoot, "Users");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(usersBtnId));
+            assertNodeFitsViewport(requireNode(session.runtime().currentTree(), "users"), 390, 844);
+
+            KairoId settingsBtnId = requireButtonIdByText(session.runtime().currentTree(), "Settings");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(settingsBtnId));
+            assertNodeFitsViewport(requireNode(session.runtime().currentTree(), "settings"), 390, 844);
+        } finally {
+            session.destroy();
+        }
+
+        var server = new dev.kairo.platform.web.KairoWebServer(0, rm);
+        server.start();
+        try {
+            var httpClient = java.net.http.HttpClient.newHttpClient();
+            var htmlResp = httpClient.send(
+                    java.net.http.HttpRequest.newBuilder()
+                            .uri(java.net.URI.create("http://127.0.0.1:" + server.port() + "/"))
+                            .GET()
+                            .build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString()
+            );
+            assertThat(htmlResp.statusCode()).isEqualTo(200);
+            String compact = htmlResp.body().replaceAll("\\s+", " ");
+            assertThat(compact).contains("viewport-fit=cover");
+            assertThat(compact).contains("'&w=' + initW + '&h=' + initH");
+            assertThat(compact).contains("input.k-node, textarea.k-node, select.k-node { pointer-events: auto;");
+            assertThat(compact).contains("button.k-node { pointer-events: auto;");
+            assertThat(compact).contains("label.k-check-wrap { pointer-events: auto;");
+            assertThat(compact).contains("div.k-clickable { cursor: pointer; pointer-events: auto;");
+            assertThat(compact).contains("div.k-scrollable, div.k-selectable { pointer-events: auto;");
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
     void verifiesWebRendererNodeRecyclingAcrossVirtualizedScrollAndScrollEventParsing() {
         String scrollJson = "{\"eventType\":\"scroll\",\"targetId\":\"bigList\",\"offsetX\":0,\"offsetY\":25000}";
         UIEvent parsed = WebServerProtocol.parseUiEvent(scrollJson);

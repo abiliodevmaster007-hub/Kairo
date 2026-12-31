@@ -60,6 +60,41 @@ final class ChartExtensionUnitTest {
         assertThat(col.children().get(0).properties().get("text")).isEqualTo("Monthly");
         assertThat(col.children().get(1).children()).hasSize(2);
         assertThat(col.children().get(2).properties().get("text")).isEqualTo("Chart[bar] (2 points)");
+        assertThat(expanded.properties()).containsEntry("chartMin", "10").containsEntry("chartMax", "50").containsEntry("chartTotal", "60");
+
+        NodeIR barLow = col.children().get(1).children().get(0);
+        NodeIR barHigh = col.children().get(1).children().get(1);
+        assertThat(barLow.children()).hasSize(1);
+        assertThat(barLow.children().get(0).properties().get("text")).isEqualTo("10");
+        assertThat(barHigh.children()).hasSize(1);
+        assertThat(barHigh.children().get(0).properties().get("text")).isEqualTo("50");
+    }
+
+    @Test
+    void differentiatesLineBarAndPieChartVisualStructuresAndHelpers() {
+        assertThat(ChartDataService.formatPoint(42.0)).isEqualTo("42");
+        assertThat(ChartDataService.formatPoint(48.5)).isEqualTo("48.5");
+        assertThat(ChartDataService.tintColor("#2563EB", 24)).isEqualTo("#3D2563EB");
+
+        ChartComponent chart = new ChartComponent();
+        NodeIR lineInv = new NodeIR(
+                "Chart", "revLine", null, Collections.emptyList(),
+                Map.of("type", "line", "data", "40,120,210", "color", "#2563EB", "height", "190"),
+                Collections.emptyMap(), Collections.emptyMap(), null, Collections.emptyList(), SourceLocation.UNKNOWN
+        );
+        NodeIR linePlot = chart.expand(lineInv, Collections.emptyMap()).children().get(0).children().get(0);
+        assertThat(linePlot.children().get(0).children().get(0).styleClasses()).contains("kairo-chart-bar-cap");
+        assertThat(linePlot.children().get(2).children()).hasSize(2);
+        assertThat(linePlot.children().get(2).children().get(1).properties().get("text")).isEqualTo("210");
+
+        NodeIR pieInv = new NodeIR(
+                "Chart", "regionPie", null, Collections.emptyList(),
+                Map.of("type", "pie", "data", "25,75", "color", "#10B981"),
+                Collections.emptyMap(), Collections.emptyMap(), null, Collections.emptyList(), SourceLocation.UNKNOWN
+        );
+        NodeIR piePlot = chart.expand(pieInv, Collections.emptyMap()).children().get(0).children().get(0);
+        assertThat(piePlot.children().get(0).properties()).containsEntry("chartShare", "25%");
+        assertThat(piePlot.children().get(1).properties()).containsEntry("chartShare", "75%");
     }
 
     @Test
