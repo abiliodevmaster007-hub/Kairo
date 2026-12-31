@@ -53,26 +53,12 @@ final class KairoWebIntegrationTest {
     }
 
     @Test
-    void verifiesWebSessionManagerLoadsLoginSliceRoutes() throws IOException {
+    void verifiesWebSessionManagerLoadsEnterpriseDashboardRoutes() throws IOException {
         Path resDir = locateKairoDirectory()
                 .resolve("examples/enterprise-dashboard/src/main/res/kairo")
                 .normalize();
 
-        var builder = ResourceManager.inMemoryBuilder();
-        if (Files.isDirectory(resDir)) {
-            try (var walk = Files.walk(resDir)) {
-                walk.filter(Files::isRegularFile).forEach(p -> {
-                    try {
-                        String rel = resDir.relativize(p).toString().replace('\\', '/');
-                        byte[] bytes = Files.readAllBytes(p);
-                        builder.putBytes(rel, bytes, null);
-                        builder.putBytes("kairo/" + rel, bytes, null);
-                    } catch (IOException ignored) {}
-                });
-            }
-        }
-
-        ResourceManager rm = new ResourceManager(builder.build());
+        ResourceManager rm = loadResourceManager(resDir);
         WebSessionManager sessionManager = new WebSessionManager(rm);
 
         WebSessionManager.Session session = sessionManager.createSession("/", 1280, 800);
@@ -82,83 +68,53 @@ final class KairoWebIntegrationTest {
         assertThat(session.renderer()).isNotNull();
 
         assertThat(session.runtime().navigation().currentEntry()).isNotNull();
-        assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("login");
+        assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
 
         session.destroy();
     }
 
     @Test
-    void verifiesMobileLoginToMainDashboardTasksFormProfileAndDrawerNavigation() throws IOException {
+    void verifiesEnterpriseDashboardNavigationAndActions() throws IOException {
         Path resDir = locateKairoDirectory()
-                .resolve("examples/login-slice/src/main/res/kairo")
+                .resolve("examples/enterprise-dashboard/src/main/res/kairo")
                 .normalize();
 
-        var builder = ResourceManager.inMemoryBuilder();
-        if (Files.isDirectory(resDir)) {
-            try (var walk = Files.walk(resDir)) {
-                walk.filter(Files::isRegularFile).forEach(p -> {
-                    try {
-                        String rel = resDir.relativize(p).toString().replace('\\', '/');
-                        byte[] bytes = Files.readAllBytes(p);
-                        builder.putBytes(rel, bytes, null);
-                        builder.putBytes("kairo/" + rel, bytes, null);
-                    } catch (IOException ignored) {}
-                });
-            }
-        }
-
-        ResourceManager rm = new ResourceManager(builder.build());
+        ResourceManager rm = loadResourceManager(resDir);
         WebSessionManager sessionManager = new WebSessionManager(rm);
-        WebSessionManager.Session session = sessionManager.createSession("/", 360, 711);
+        WebSessionManager.Session session = sessionManager.createSession("/", 1280, 800);
 
         try {
-            VirtualNode loginRoot = session.runtime().currentTree();
-            assertThat(loginRoot).isNotNull();
-
-            KairoId emailId = requireNodeId(loginRoot, "email");
-            KairoId passwordId = requireNodeId(loginRoot, "password");
-            KairoId submitId = requireNodeId(loginRoot, "submit");
-
-            session.renderer().dispatchEvent(new CommonEvents.InputEvent(emailId, "abilio@kairo.dev", 0, 0));
-            session.renderer().dispatchEvent(new CommonEvents.InputEvent(passwordId, "kairo123", 0, 0));
-            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(submitId));
-
+            VirtualNode dashboardRoot = session.runtime().currentTree();
+            assertThat(dashboardRoot).isNotNull();
             assertThat(session.runtime().navigation().currentEntry()).isNotNull();
             assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
+            assertNodeFitsViewport(requireNode(dashboardRoot, "dashboard"), 1280, 800);
 
-            VirtualNode mainRoot = session.runtime().currentTree();
-            assertThat(mainRoot).isNotNull();
-            assertNodeFitsViewport(requireNode(mainRoot, "appTopBar"), 360, 711);
-            assertNodeFitsViewport(requireNode(mainRoot, "btnToggleDrawer"), 360, 711);
-            assertNodeFitsViewport(requireNode(mainRoot, "btnNotifications"), 360, 711);
-            assertNodeFitsViewport(requireNode(mainRoot, "btnTopProfile"), 360, 711);
-            assertNodeFitsViewport(requireNode(mainRoot, "appNavBar"), 360, 711);
+            KairoId refreshBtnId = requireButtonIdByText(dashboardRoot, "Refresh Telemetry");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(refreshBtnId));
+            assertThat(containsTextValue(session.runtime().currentTree(), "1,504")).isTrue();
 
-            KairoId quickTasksId = requireNodeId(mainRoot, "quickTasksCard");
-            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(quickTasksId));
-            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("tasks");
+            KairoId usersBtnId = requireButtonIdByText(session.runtime().currentTree(), "Users");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(usersBtnId));
+            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("users");
+            VirtualNode usersRoot = session.runtime().currentTree();
+            assertThat(usersRoot).isNotNull();
+            assertNodeFitsViewport(requireNode(usersRoot, "users"), 1280, 800);
 
-            KairoId toggleDrawerId = requireNodeId(session.runtime().currentTree(), "btnToggleDrawer");
-            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(toggleDrawerId));
-            VirtualNode withDrawer = session.runtime().currentTree();
-            assertThat(findNode(withDrawer, "appDrawer")).isNotNull();
+            KairoId settingsBtnId = requireButtonIdByText(usersRoot, "Settings");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(settingsBtnId));
+            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("settings");
+            VirtualNode settingsRoot = session.runtime().currentTree();
+            assertThat(settingsRoot).isNotNull();
+            assertNodeFitsViewport(requireNode(settingsRoot, "settings"), 1280, 800);
 
-            KairoId drawerItemFormId = requireNodeId(withDrawer, "drawerItemForm");
-            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(drawerItemFormId));
-            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("form");
+            KairoId toggleThemeBtnId = requireButtonIdByText(settingsRoot, "Toggle Dark/Light");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(toggleThemeBtnId));
+            assertThat(containsTextValue(session.runtime().currentTree(), "High-Contrast Enterprise")).isTrue();
 
-            VirtualNode formTree = session.runtime().currentTree();
-            assertThat(findNode(formTree, "appDrawer")).isNull();
-            assertNodeFitsViewport(requireNode(formTree, "formTerms"), 360, 711);
-            assertNodeFitsViewport(requireNode(formTree, "formNotifications"), 360, 711);
-
-            KairoId navProfileId = requireNodeId(formTree, "navProfile");
-            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(navProfileId));
-            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("profile");
-
-            VirtualNode profileTree = session.runtime().currentTree();
-            assertNodeFitsViewport(requireNode(profileTree, "profTelemetry"), 360, 711);
-            assertNodeFitsViewport(requireNode(profileTree, "profLang"), 360, 711);
+            KairoId backToDashboardBtnId = requireButtonIdByText(session.runtime().currentTree(), "Dashboard");
+            session.renderer().dispatchEvent(new CommonEvents.ClickEvent(backToDashboardBtnId));
+            assertThat(session.runtime().navigation().currentEntry().routeName()).isEqualTo("dashboard");
         } finally {
             session.destroy();
         }
@@ -415,6 +371,22 @@ final class KairoWebIntegrationTest {
         throw new AssertionError("Timed out waiting for DevTools WebSocket message containing: " + needle);
     }
 
+    private static ResourceManager loadResourceManager(Path resDir) throws IOException {
+        var builder = ResourceManager.inMemoryBuilder();
+        assertThat(Files.isDirectory(resDir)).as("resource dir %s", resDir).isTrue();
+        try (var walk = Files.walk(resDir)) {
+            walk.filter(Files::isRegularFile).forEach(p -> {
+                try {
+                    String rel = resDir.relativize(p).toString().replace('\\', '/');
+                    byte[] bytes = Files.readAllBytes(p);
+                    builder.putBytes(rel, bytes, null);
+                    builder.putBytes("kairo/" + rel, bytes, null);
+                } catch (IOException ignored) {}
+            });
+        }
+        return new ResourceManager(builder.build());
+    }
+
     private static VirtualNode requireNode(VirtualNode root, String logicalId) {
         VirtualNode found = findNode(root, logicalId);
         assertThat(found).as("node with logicalId=%s", logicalId).isNotNull();
@@ -423,6 +395,36 @@ final class KairoWebIntegrationTest {
 
     private static KairoId requireNodeId(VirtualNode root, String logicalId) {
         return requireNode(root, logicalId).id();
+    }
+
+    private static KairoId requireButtonIdByText(VirtualNode root, String text) {
+        VirtualNode found = findButtonByText(root, text);
+        assertThat(found).as("Button with text=%s", text).isNotNull();
+        return found.id();
+    }
+
+    private static VirtualNode findButtonByText(VirtualNode node, String text) {
+        if (node == null) return null;
+        if ("Button".equals(node.componentType()) && text.equals(node.props().get("text"))) {
+            return node;
+        }
+        for (VirtualNode child : node.children()) {
+            VirtualNode match = findButtonByText(child, text);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
+    private static boolean containsTextValue(VirtualNode node, String expected) {
+        if (node == null) return false;
+        String value = node.props().get("value");
+        if (value != null && value.contains(expected)) {
+            return true;
+        }
+        for (VirtualNode child : node.children()) {
+            if (containsTextValue(child, expected)) return true;
+        }
+        return false;
     }
 
     private static VirtualNode findNode(VirtualNode node, String logicalId) {
