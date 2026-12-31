@@ -2,12 +2,11 @@ package dev.kairo.runtime;
 
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.components.basic.BasicComponents;
-import dev.kairo.components.form.FormController;
 import dev.kairo.components.input.InputComponents;
-import dev.kairo.components.list.KairoListDiff;
-import dev.kairo.components.navigation.NavigationComponents;
+import dev.kairo.core.CapabilityRegistry;
 import dev.kairo.css.CssStylesheet;
 import dev.kairo.css.KairoCssParser;
+import dev.kairo.extension.runtime.ExtensionManager;
 import dev.kairo.navigation.Router;
 import dev.kairo.testkit.FakeRenderer;
 import dev.kairo.testkit.Fixtures;
@@ -28,6 +27,14 @@ final class I18nLoginSliceTest {
         InputComponents.registerAll(registry);
         Router.registerAll(registry);
 
+        ExtensionManager manager = new ExtensionManager(registry, new CapabilityRegistry());
+        manager.discoverClasspath();
+        manager.validateAll();
+        manager.loadAll();
+        manager.initializeAll();
+        manager.activateAll();
+        assertThat(registry.contains("Chart")).isTrue();
+
         Path resDir = Path.of("").toAbsolutePath().endsWith("runtime-tests")
                 ? Path.of("../../examples/enterprise-dashboard/src/main/res/kairo")
                 : Path.of("examples/enterprise-dashboard/src/main/res/kairo");
@@ -42,11 +49,16 @@ final class I18nLoginSliceTest {
 
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
-        runtime.registerXmlView("screens/dashboard.xml", dashboardXml);
+        AutoCloseable extensionAttachment = manager.attachRuntime(runtime);
+        try {
+            runtime.registerXmlView("screens/dashboard.xml", dashboardXml);
 
-        runtime.mountRoutes(routesDoc, sheet, Fixtures.STANDARD_PHONE);
-        assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("dashboard");
+            runtime.mountRoutes(routesDoc, sheet, Fixtures.STANDARD_PHONE);
+            assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("dashboard");
 
-        runtime.destroy();
+            runtime.destroy();
+        } finally {
+            extensionAttachment.close();
+        }
     }
 }

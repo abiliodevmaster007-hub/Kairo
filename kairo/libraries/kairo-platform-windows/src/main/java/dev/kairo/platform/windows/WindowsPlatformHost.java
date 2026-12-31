@@ -4,6 +4,7 @@ import dev.kairo.async.FileOfflineActionStore;
 import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.core.CapabilityRegistry;
+import dev.kairo.extension.runtime.ExtensionManager;
 import dev.kairo.renderer.windows.WindowsNativeEngine;
 import dev.kairo.renderer.windows.WindowsRenderEngine;
 import dev.kairo.renderer.windows.WindowsRenderer;
@@ -153,6 +154,8 @@ public final class WindowsPlatformHost {
         private final CapabilityRegistry capabilities;
         private final Win32UiScheduler scheduler;
         private final OverlayResourceLoader overlayLoader;
+        private final ExtensionManager extensionManager;
+        private final AutoCloseable extensionAttachment;
         private final XmlHotReloader hotReloader = new XmlHotReloader();
         private final AtomicReference<KairoRuntime.HotReloadOutcome> lastHotReloadOutcome = new AtomicReference<>();
         private XmlDirectoryWatcher watcher;
@@ -163,13 +166,17 @@ public final class WindowsPlatformHost {
                 ResourceManager resourceManager,
                 CapabilityRegistry capabilities,
                 Win32UiScheduler scheduler,
-                OverlayResourceLoader overlayLoader) {
+                OverlayResourceLoader overlayLoader,
+                ExtensionManager extensionManager,
+                AutoCloseable extensionAttachment) {
             this.renderer = renderer;
             this.runtime = runtime;
             this.resourceManager = resourceManager;
             this.capabilities = capabilities;
             this.scheduler = scheduler;
             this.overlayLoader = overlayLoader;
+            this.extensionManager = extensionManager;
+            this.extensionAttachment = extensionAttachment;
             this.runtime.attachHotReloader(hotReloader, scheduler);
             this.runtime.addHotReloadListener(outcome -> {
                 lastHotReloadOutcome.set(outcome);
@@ -201,6 +208,10 @@ public final class WindowsPlatformHost {
 
         public OverlayResourceLoader overlayLoader() {
             return overlayLoader;
+        }
+
+        public ExtensionManager extensionManager() {
+            return extensionManager;
         }
 
         public XmlHotReloader hotReloader() {
@@ -241,6 +252,20 @@ public final class WindowsPlatformHost {
         public void destroy() {
             disableLiveWatch();
             runtime.destroy();
+            if (extensionAttachment != null) {
+                try {
+                    extensionAttachment.close();
+                } catch (Exception ignored) {
+                    // Best-effort extension listener cleanup during shutdown
+                }
+            }
+            if (extensionManager != null) {
+                try {
+                    extensionManager.shutdownAll();
+                } catch (RuntimeException ignored) {
+                    // Best-effort extension teardown during shutdown
+                }
+            }
             renderer.destroy();
             scheduler.close();
         }
@@ -279,6 +304,18 @@ public final class WindowsPlatformHost {
 
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
         runtime.setResourceManager(assetsCap.resourceManager());
+
+        ExtensionManager extensionManager = new ExtensionManager(registry, capabilities);
+        try {
+            extensionManager.discoverClasspath();
+            extensionManager.validateAll();
+            extensionManager.loadAll();
+            extensionManager.initializeAll();
+            extensionManager.activateAll();
+        } catch (RuntimeException ex) {
+            System.err.println("[KairoWindows] Classpath extension activation skipped: " + ex.getMessage());
+        }
+        AutoCloseable extensionAttachment = extensionManager.attachRuntime(runtime);
 
         scheduler.bindCurrentThreadAsUiThread(renderEngine::postUiSignal);
         renderEngine.setHostCallbacks(new WindowsRenderEngine.WindowHostCallbacks() {
@@ -330,7 +367,9 @@ public final class WindowsPlatformHost {
                 assetsCap.resourceManager(),
                 capabilities,
                 scheduler,
-                assetsCap.overlayLoader()
+                assetsCap.overlayLoader(),
+                extensionManager,
+                extensionAttachment
         );
     }
 

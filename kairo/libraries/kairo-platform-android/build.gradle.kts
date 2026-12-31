@@ -13,6 +13,8 @@ dependencies {
     api(project(":libraries:kairo-components-list"))
     api(project(":libraries:kairo-components-navigation"))
     api(project(":libraries:kairo-runtime"))
+    api(project(":libraries:kairo-extension-runtime"))
+    api(project(":libraries:kairo-extensions"))
     api(project(":libraries:kairo-renderer-android"))
     compileOnly("com.google.android:android:4.1.1.4")
 }

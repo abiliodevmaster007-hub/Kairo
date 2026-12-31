@@ -39,7 +39,8 @@ final class EnterpriseDashboardTest {
 
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
-        try (AutoCloseable ignored = manager.attachRuntime(runtime)) {
+        AutoCloseable extensionAttachment = manager.attachRuntime(runtime);
+        try {
             String xml = """
                     <Screen id="dash" target="dev.kairo.enterprise.models.DashboardScreenModel">
                       <Column gap="12">
@@ -62,6 +63,8 @@ final class EnterpriseDashboardTest {
 
             assertThat(model.activeUsersCount.get()).isEqualTo("1,504");
             runtime.destroy();
+        } finally {
+            extensionAttachment.close();
         }
     }
 }

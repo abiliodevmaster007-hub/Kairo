@@ -12,6 +12,7 @@ import dev.kairo.async.FileOfflineActionStore;
 import dev.kairo.async.OfflineSyncQueue;
 import dev.kairo.components.api.ComponentRegistry;
 import dev.kairo.core.CapabilityRegistry;
+import dev.kairo.extension.runtime.ExtensionManager;
 import dev.kairo.lifecycle.LifecycleScope;
 import dev.kairo.navigation.NavigationController;
 import dev.kairo.navigation.Router;
@@ -252,6 +253,54 @@ public final class AndroidPlatformHost {
         }
     }
 
+    public static final class AndroidExtensionsCapability implements CapabilityRegistry.Capability {
+        private final ExtensionManager extensionManager;
+        private AutoCloseable runtimeAttachment;
+
+        AndroidExtensionsCapability(ExtensionManager extensionManager) {
+            this.extensionManager = extensionManager;
+        }
+
+        @Override
+        public String id() {
+            return "extensions";
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return true;
+        }
+
+        public ExtensionManager manager() {
+            return extensionManager;
+        }
+
+        synchronized void attach(KairoRuntime runtime) {
+            detachRuntimeOnly();
+            this.runtimeAttachment = extensionManager.attachRuntime(runtime);
+        }
+
+        private void detachRuntimeOnly() {
+            if (runtimeAttachment != null) {
+                try {
+                    runtimeAttachment.close();
+                } catch (Exception ignored) {
+                    // Best-effort extension listener cleanup during shutdown
+                }
+                runtimeAttachment = null;
+            }
+        }
+
+        synchronized void detach() {
+            detachRuntimeOnly();
+            try {
+                extensionManager.shutdownAll();
+            } catch (RuntimeException ignored) {
+                // Best-effort extension teardown during shutdown
+            }
+        }
+    }
+
     public record MountedHost(
             AndroidRenderer renderer,
             KairoRuntime runtime,
@@ -293,6 +342,8 @@ public final class AndroidPlatformHost {
         public void destroy() {
             capabilities.find("android-dev-bridge", AndroidDevBridgeCapability.class)
                     .ifPresent(AndroidDevBridgeCapability::detach);
+            capabilities.find("extensions", AndroidExtensionsCapability.class)
+                    .ifPresent(AndroidExtensionsCapability::detach);
             runtime.destroy();
             renderer.destroy();
         }
@@ -319,6 +370,20 @@ public final class AndroidPlatformHost {
         AndroidRenderer renderer = new AndroidRenderer(context, assetsCap.resourceManager());
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
         runtime.setResourceManager(assetsCap.resourceManager());
+
+        ExtensionManager extensionManager = new ExtensionManager(registry, capabilities);
+        try {
+            extensionManager.discoverClasspath();
+            extensionManager.validateAll();
+            extensionManager.loadAll();
+            extensionManager.initializeAll();
+            extensionManager.activateAll();
+        } catch (RuntimeException ex) {
+            Log.w(LOG_TAG, "Classpath extension activation skipped: " + ex.getMessage());
+        }
+        AndroidExtensionsCapability extensionsCap = new AndroidExtensionsCapability(extensionManager);
+        extensionsCap.attach(runtime);
+        capabilities.register(extensionsCap);
 
         AndroidDevBridgeCapability devBridgeCap = new AndroidDevBridgeCapability(
                 context,

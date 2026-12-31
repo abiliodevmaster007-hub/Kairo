@@ -80,6 +80,10 @@ final class WindowsPlatformHostTest {
                         assertThat(clip.pasteText()).contains("kairo-win");
                     });
             assertThat(app.host().renderer().mountedIds()).isNotEmpty();
+            assertThat(app.host().extensionManager()).isNotNull();
+            assertThat(app.host().extensionManager().componentRegistry().contains("Chart")).isTrue();
+            assertThat(app.host().extensionManager().stateOf("charts"))
+                    .isEqualTo(dev.kairo.api.extension.ExtensionLifecycleState.ACTIVE);
 
             IRDocument reloadedDoc = app.host().hotReloader().reload(
                     "screens/home.xml",

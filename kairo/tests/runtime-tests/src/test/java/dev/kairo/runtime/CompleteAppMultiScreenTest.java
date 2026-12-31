@@ -50,7 +50,8 @@ final class CompleteAppMultiScreenTest {
 
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
-        try (AutoCloseable ignored = manager.attachRuntime(runtime)) {
+        AutoCloseable extensionAttachment = manager.attachRuntime(runtime);
+        try {
             runtime.registerXmlView("screens/dashboard.xml", dashboardXml);
             runtime.registerXmlView("screens/analytics.xml", analyticsXml);
 
@@ -61,6 +62,8 @@ final class CompleteAppMultiScreenTest {
             assertThat(runtime.navigation().currentEntry().routeName()).isEqualTo("analytics");
 
             runtime.destroy();
+        } finally {
+            extensionAttachment.close();
         }
     }
 }

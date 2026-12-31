@@ -63,7 +63,8 @@ final class ChartsAndRuntimeIntegrationTest {
 
         FakeRenderer renderer = new FakeRenderer();
         KairoRuntime runtime = new KairoRuntime(registry, renderer);
-        try (AutoCloseable ignored = manager.attachRuntime(runtime)) {
+        AutoCloseable extensionAttachment = manager.attachRuntime(runtime);
+        try {
             String xml = """
                     <Screen id="analytics" target="dev.kairo.extension.runtime.ChartsAndRuntimeIntegrationTest$AnalyticsScreenModel">
                       <Chart id="salesChart" type="line" title="Revenue" data="{points}" />
@@ -100,6 +101,8 @@ final class ChartsAndRuntimeIntegrationTest {
             assertThat(postUnloadDiag.all()).anyMatch(d -> "SEM_UNKNOWN_COMPONENT".equals(d.code()));
 
             runtime.destroy();
+        } finally {
+            extensionAttachment.close();
         }
     }
 
