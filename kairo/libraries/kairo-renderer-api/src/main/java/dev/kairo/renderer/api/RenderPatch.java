@@ -11,7 +11,18 @@ import java.util.Set;
 /**
  * Granular incremental mutations dispatched from Kairo Runtime to any platform Renderer.
  */
-public sealed interface RenderPatch {
+public sealed interface RenderPatch permits
+        RenderPatch.CreateNode,
+        RenderPatch.UpdateProp,
+        RenderPatch.UpdateStyle,
+        RenderPatch.UpdateBounds,
+        RenderPatch.UpdateVisualStates,
+        RenderPatch.InsertChild,
+        RenderPatch.MoveChild,
+        RenderPatch.RemoveNode,
+        TypedRenderPatch.CreateTypedNode,
+        TypedRenderPatch.UpdateTypedProp {
+
     record CreateNode(KairoId id, String componentType, Map<String, String> props, ComputedStyle style) implements RenderPatch {}
     record UpdateProp(KairoId id, String property, String value) implements RenderPatch {}
     record UpdateStyle(KairoId id, ComputedStyle style) implements RenderPatch {}
