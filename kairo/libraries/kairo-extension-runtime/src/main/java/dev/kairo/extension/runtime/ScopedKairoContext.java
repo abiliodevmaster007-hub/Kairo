@@ -3,6 +3,8 @@ package dev.kairo.extension.runtime;
 import dev.kairo.api.extension.ComponentRegistrar;
 import dev.kairo.api.extension.ExtensionException;
 import dev.kairo.api.extension.ExtensionMetadata;
+import dev.kairo.api.extension.ExtensionPermission;
+import dev.kairo.api.extension.ExtensionTrustPolicy;
 import dev.kairo.api.extension.IntegrationRegistry;
 import dev.kairo.api.extension.KairoComponent;
 import dev.kairo.api.extension.KairoContext;
@@ -37,6 +39,8 @@ final class ScopedKairoContext implements KairoContext {
     private final DefaultServiceRegistry serviceRegistry;
     private final DefaultIntegrationRegistry integrationRegistry;
     private final CapabilityRegistry capabilityRegistry;
+    private final CapabilityRegistry scopedCapabilities;
+    private final ExtensionTrustPolicy trustPolicy;
     private final Consumer<String> logger;
 
     private final List<String> ownedComponentTags = new ArrayList<>();
@@ -59,6 +63,20 @@ final class ScopedKairoContext implements KairoContext {
             DefaultIntegrationRegistry integrationRegistry,
             CapabilityRegistry capabilityRegistry,
             Consumer<String> logger) {
+        this(kairoVersion, metadata, componentRegistry, delegateRegistry, serviceRegistry,
+                integrationRegistry, capabilityRegistry, ExtensionTrustPolicy.PERMISSIVE, logger);
+    }
+
+    ScopedKairoContext(
+            String kairoVersion,
+            ExtensionMetadata metadata,
+            ComponentRegistry componentRegistry,
+            RendererDelegateRegistry delegateRegistry,
+            DefaultServiceRegistry serviceRegistry,
+            DefaultIntegrationRegistry integrationRegistry,
+            CapabilityRegistry capabilityRegistry,
+            ExtensionTrustPolicy trustPolicy,
+            Consumer<String> logger) {
         this.kairoVersion = kairoVersion;
         this.metadata = metadata;
         this.componentRegistry = componentRegistry;
@@ -66,6 +84,8 @@ final class ScopedKairoContext implements KairoContext {
         this.serviceRegistry = serviceRegistry;
         this.integrationRegistry = integrationRegistry;
         this.capabilityRegistry = capabilityRegistry;
+        this.scopedCapabilities = capabilityRegistry.scoped(metadata.id());
+        this.trustPolicy = trustPolicy != null ? trustPolicy : ExtensionTrustPolicy.PERMISSIVE;
         this.logger = logger != null ? logger : msg -> {};
         this.scopedComponents = new ScopedComponentRegistrar();
         this.scopedServices = new ScopedServiceRegistry();
@@ -99,7 +119,18 @@ final class ScopedKairoContext implements KairoContext {
 
     @Override
     public CapabilityRegistry capabilities() {
-        return capabilityRegistry;
+        checkPermission(ExtensionPermission.CAPABILITIES);
+        return scopedCapabilities;
+    }
+
+    void checkPermission(ExtensionPermission permission) {
+        if (!trustPolicy.isPermissionGranted(metadata.id(), permission)
+                && !trustPolicy.isPermissionGranted(metadata.id(), ExtensionPermission.ALL)) {
+            throw new ExtensionException(
+                    metadata.id(),
+                    "Permission denied: extension '" + metadata.id() + "' is not granted " + permission
+            );
+        }
     }
 
     @Override
@@ -212,6 +243,7 @@ final class ScopedKairoContext implements KairoContext {
             capabilityRegistry.unregister(ownedCapabilityIds.get(i));
         }
         ownedCapabilityIds.clear();
+        capabilityRegistry.unregisterAllByOwner(metadata.id());
     }
 
     synchronized void trackCapabilityId(String id) {
@@ -242,6 +274,7 @@ final class ScopedKairoContext implements KairoContext {
     private final class ScopedComponentRegistrar implements ComponentRegistrar {
         @Override
         public void register(String tag, Class<? extends KairoComponent> componentClass) {
+            checkPermission(ExtensionPermission.COMPONENTS);
             if (tag == null || tag.trim().isEmpty()) {
                 throw new ExtensionException(metadata.id(), "Component tag cannot be null or blank");
             }
@@ -260,6 +293,7 @@ final class ScopedKairoContext implements KairoContext {
 
         @Override
         public void register(ComponentDescriptor descriptor) {
+            checkPermission(ExtensionPermission.COMPONENTS);
             if (descriptor == null) {
                 throw new ExtensionException(metadata.id(), "ComponentDescriptor cannot be null");
             }
@@ -273,6 +307,7 @@ final class ScopedKairoContext implements KairoContext {
 
         @Override
         public void register(ComponentDescriptor descriptor, ComponentRegistry.CustomComponentExpander expander) {
+            checkPermission(ExtensionPermission.COMPONENTS);
             if (descriptor == null || expander == null) {
                 throw new ExtensionException(metadata.id(), "ComponentDescriptor and expander cannot be null");
             }
@@ -286,6 +321,7 @@ final class ScopedKairoContext implements KairoContext {
 
         @Override
         public void register(ComponentDescriptor descriptor, KairoComponent component) {
+            checkPermission(ExtensionPermission.COMPONENTS);
             if (descriptor == null || component == null) {
                 throw new ExtensionException(metadata.id(), "ComponentDescriptor and KairoComponent cannot be null");
             }
@@ -307,6 +343,7 @@ final class ScopedKairoContext implements KairoContext {
 
         @Override
         public void registerDelegate(String tag, String backendName, RendererDelegate delegate) {
+            checkPermission(ExtensionPermission.RENDERER_DELEGATES);
             if (tag == null || tag.trim().isEmpty() || delegate == null) {
                 throw new ExtensionException(metadata.id(), "Tag and RendererDelegate cannot be null or blank");
             }
@@ -329,6 +366,7 @@ final class ScopedKairoContext implements KairoContext {
     private final class ScopedServiceRegistry implements ServiceRegistry {
         @Override
         public <T extends KairoService> void register(String id, Class<T> serviceType, T instance) {
+            checkPermission(ExtensionPermission.SERVICES);
             synchronized (ScopedKairoContext.this) {
                 serviceRegistry.register(id, serviceType, instance);
                 String cleanId = id.trim();
@@ -357,6 +395,7 @@ final class ScopedKairoContext implements KairoContext {
     private final class ScopedIntegrationRegistry implements IntegrationRegistry {
         @Override
         public void register(KairoIntegration integration) {
+            checkPermission(ExtensionPermission.INTEGRATIONS);
             synchronized (ScopedKairoContext.this) {
                 integrationRegistry.register(integration);
                 String cleanId = integration.integrationId().trim();

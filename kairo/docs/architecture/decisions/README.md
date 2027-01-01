@@ -10,3 +10,4 @@ Os **ADRs** registam as decisões estruturais irreversíveis ou de alto impacto 
 | [ADR-004](./ADR-004-virtual-list-windowing-and-recycling.md) | Diff incremental por `StableKey` e janela virtualizada em listas | Aceite |
 | [ADR-005](./ADR-005-offline-first-queue-and-devtools-protocol.md) | Fila offline-first durável e protocolo isolado `/devtools` | Aceite |
 | [ADR-006](./ADR-006-runtime-environment-and-scheduler-isolation.md) | Isolamento de scheduler e configurações por instância com `KairoRuntimeEnvironment` | Aceite |
+| [ADR-007](./ADR-007-capability-registry-ownership-and-extension-trust.md) | Propriedade explícita em `CapabilityRegistry` e política de confiança de extensões | Aceite |

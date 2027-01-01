@@ -3,7 +3,9 @@ package dev.kairo.extension.runtime;
 import dev.kairo.api.extension.ExtensionException;
 import dev.kairo.api.extension.ExtensionLifecycleState;
 import dev.kairo.api.extension.ExtensionMetadata;
+import dev.kairo.api.extension.ExtensionPermission;
 import dev.kairo.api.extension.ExtensionSnapshot;
+import dev.kairo.api.extension.ExtensionTrustPolicy;
 import dev.kairo.api.extension.IntegrationRegistry;
 import dev.kairo.api.extension.KairoExtension;
 import dev.kairo.api.extension.KairoPlugin;
@@ -86,6 +88,7 @@ public final class ExtensionManager {
     private final DefaultIntegrationRegistry integrationRegistry = new DefaultIntegrationRegistry();
     private final String hostKairoVersion;
     private final ClassLoader hostClassLoader;
+    private final ExtensionTrustPolicy trustPolicy;
     private final Consumer<String> logger;
 
     private final Map<String, ManagedExtension> extensions = new LinkedHashMap<>();
@@ -97,7 +100,15 @@ public final class ExtensionManager {
     }
 
     public ExtensionManager(ComponentRegistry componentRegistry, CapabilityRegistry capabilityRegistry) {
-        this(componentRegistry, capabilityRegistry, new RendererDelegateRegistry(), KairoVersion.VERSION);
+        this(componentRegistry, capabilityRegistry, ExtensionTrustPolicy.PERMISSIVE);
+    }
+
+    public ExtensionManager(
+            ComponentRegistry componentRegistry,
+            CapabilityRegistry capabilityRegistry,
+            ExtensionTrustPolicy trustPolicy) {
+        this(componentRegistry, capabilityRegistry, new RendererDelegateRegistry(), KairoVersion.VERSION,
+                ExtensionManager.class.getClassLoader(), trustPolicy, null);
     }
 
     public ExtensionManager(
@@ -106,7 +117,7 @@ public final class ExtensionManager {
             RendererDelegateRegistry delegateRegistry,
             String hostKairoVersion) {
         this(componentRegistry, capabilityRegistry, delegateRegistry, hostKairoVersion,
-                ExtensionManager.class.getClassLoader(), null);
+                ExtensionManager.class.getClassLoader(), ExtensionTrustPolicy.PERMISSIVE, null);
     }
 
     public ExtensionManager(
@@ -116,6 +127,18 @@ public final class ExtensionManager {
             String hostKairoVersion,
             ClassLoader hostClassLoader,
             Consumer<String> logger) {
+        this(componentRegistry, capabilityRegistry, delegateRegistry, hostKairoVersion,
+                hostClassLoader, ExtensionTrustPolicy.PERMISSIVE, logger);
+    }
+
+    public ExtensionManager(
+            ComponentRegistry componentRegistry,
+            CapabilityRegistry capabilityRegistry,
+            RendererDelegateRegistry delegateRegistry,
+            String hostKairoVersion,
+            ClassLoader hostClassLoader,
+            ExtensionTrustPolicy trustPolicy,
+            Consumer<String> logger) {
         this.componentRegistry = Objects.requireNonNull(componentRegistry, "componentRegistry cannot be null");
         this.capabilityRegistry = Objects.requireNonNull(capabilityRegistry, "capabilityRegistry cannot be null");
         this.delegateRegistry = Objects.requireNonNull(delegateRegistry, "delegateRegistry cannot be null");
@@ -123,7 +146,12 @@ public final class ExtensionManager {
                 ? KairoVersion.VERSION
                 : hostKairoVersion.trim();
         this.hostClassLoader = hostClassLoader != null ? hostClassLoader : ExtensionManager.class.getClassLoader();
+        this.trustPolicy = trustPolicy != null ? trustPolicy : ExtensionTrustPolicy.PERMISSIVE;
         this.logger = logger != null ? logger : msg -> {};
+    }
+
+    public ExtensionTrustPolicy trustPolicy() {
+        return trustPolicy;
     }
 
     public ComponentRegistry componentRegistry() {
@@ -483,6 +511,7 @@ public final class ExtensionManager {
                     serviceRegistry,
                     integrationRegistry,
                     capabilityRegistry,
+                    trustPolicy,
                     logger
             );
             ext.context = context;

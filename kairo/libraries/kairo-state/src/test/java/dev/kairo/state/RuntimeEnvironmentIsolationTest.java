@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,6 +119,9 @@ final class RuntimeEnvironmentIsolationTest {
         KairoRuntimeEnvironment envA = KairoRuntimeEnvironment.builder()
                 .errorHandler(new ReactiveErrorHandler() {
                     @Override
+                    public void onListenerError(String source, Throwable error) {}
+
+                    @Override
                     public void onTransactionError(Throwable error) {
                         errorsA.add("A:" + error.getMessage());
                     }
@@ -128,6 +130,9 @@ final class RuntimeEnvironmentIsolationTest {
 
         KairoRuntimeEnvironment envB = KairoRuntimeEnvironment.builder()
                 .errorHandler(new ReactiveErrorHandler() {
+                    @Override
+                    public void onListenerError(String source, Throwable error) {}
+
                     @Override
                     public void onTransactionError(Throwable error) {
                         errorsB.add("B:" + error.getMessage());
@@ -164,7 +169,7 @@ final class RuntimeEnvironmentIsolationTest {
     void allowsMockableClockProvider() {
         AtomicInteger step = new AtomicInteger(1000);
         KairoRuntimeEnvironment env = KairoRuntimeEnvironment.builder()
-                .clock(step::getAndIncrement)
+                .clock(() -> (long) step.getAndIncrement())
                 .build();
 
         assertThat(env.currentTimeMillis()).isEqualTo(1000L);
