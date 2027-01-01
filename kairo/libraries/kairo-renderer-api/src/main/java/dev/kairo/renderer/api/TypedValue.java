@@ -64,16 +64,15 @@ public sealed interface TypedValue extends Serializable {
     }
 
     default String asString() {
-        return switch (this) {
-            case StringValue s -> s.value();
-            case ColorValue c -> c.hexOrRgba();
-            case ResourceValue r -> r.pathOrUri();
-            case IntValue i -> String.valueOf(i.value());
-            case LongValue l -> String.valueOf(l.value());
-            case DoubleValue d -> String.valueOf(d.value());
-            case BooleanValue b -> String.valueOf(b.value());
-            case BytesValue ignored -> "[binary bytes]";
-            case ObjectValue o -> o.value() != null ? o.value().toString() : "";
-        };
+        if (this instanceof StringValue s) return s.value();
+        if (this instanceof ColorValue c) return c.hexOrRgba();
+        if (this instanceof ResourceValue r) return r.pathOrUri();
+        if (this instanceof IntValue i) return String.valueOf(i.value());
+        if (this instanceof LongValue l) return String.valueOf(l.value());
+        if (this instanceof DoubleValue d) return String.valueOf(d.value());
+        if (this instanceof BooleanValue b) return String.valueOf(b.value());
+        if (this instanceof BytesValue) return "[binary bytes]";
+        if (this instanceof ObjectValue o) return o.value() != null ? o.value().toString() : "";
+        return "";
     }
 }
