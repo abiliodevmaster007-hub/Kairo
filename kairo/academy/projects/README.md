@@ -1,36 +1,73 @@
-# Projetos Práticos & Projeto Final — Kairo Academy
+# Projetos Práticos & Projeto Final Integrador — Kairo Academy
 
-Cada bloco da **Kairo Academy** culmina num mini-projeto que evolui para o projeto integrador **Kairo TaskFlow**.
-
----
-
-## 1. Mini-Projetos Progressivos
-
-1. **Cartão de Visita Interativo (Curso 01)** — Um ecrã único com `@UIState` e KCSS básico.
-2. **Contador de Pomodoros (Curso 02)** — Execução local em `kairo web` e inspeção em `/devtools`.
-3. **Resumo de Perfil (Curso 03)** — Composição com `Scroll`, `Card`, `Row`, `Column`, `Image`, `Divider`.
-4. **Sistema de Temas Claro/Escuro (Curso 04)** — Biblioteca reutilizável de `Theme { ... }` e estados `:pressed`/`:disabled`.
-5. **Calculadora de Orçamento (Curso 05)** — `State<T>`, `Derived<T>`, `ObservableList<T>` e `State.transaction(...)`.
-6. **App de 3 Áreas (Curso 06)** — `routes.xml`, `Slot`, `Fragment`, `NavigationArgs` e `RouteGuard`.
-7. **Formulário de Conta (Curso 07)** — `@UIExpose`, `@UIAction`, `@Stateless` e `FormController`.
-8. **Pesquisa Cancelável (Curso 08)** — `FutureState<T>` com `CancellationToken` e `onExit()`.
-9. **Leitor de Notas Offline-First (Curso 09)** — `<List>` virtualizada + `OfflineSyncQueue`.
+Cada bloco temático da **Kairo Academy** culmina num projeto prático progressivo. Os 9 mini-projetos preparam os alunos para o projeto final de nível de produção: **Kairo TaskFlow** ou **Kairo Enterprise Dashboard**.
 
 ---
 
-## 2. Projeto Final: **Kairo TaskFlow** (Curso 10)
+## 🚀 Arquétipos de Starters Oficiais (CLI)
 
-Uma aplicação completa de produtividade multiplataforma (Web e Android) composta por:
+Os alunos podem inicializar qualquer projeto utilizando os modelos pré-configurados do CLI:
 
-### Requisitos Funcionais
-- **Autenticação:** Ecrã de login (`history="false"`) com validação e redirecionamento via `navigate().replace("app")`.
-- **Shell Principal:** `TopBar` + `Slot` + `NavBar` com as secções *Tarefas*, *Novo Registo* e *Perfil/Definições*.
-- **Gestão de Tarefas:** Criação, marcação como concluída, remoção, filtro (*Todas / Pendentes / Concluídas*) e lista virtualizada com `StableKey`.
-- **Resiliência Offline:** Fila `OfflineSyncQueue` com `FileOfflineActionStore` e política de tentativas exponencial.
-- **Idiomas:** Alternância PT/EN ao vivo com `KairoI18n`.
+```bash
+# Listar starters disponíveis com descrição e componentes incluídos
+kairo starters
 
-### Critérios de Aceitação Técnica
-- Zero APIs específicas de Android ou Web dentro da pasta `src/main/java` da aplicação.
-- Folha `.css` validada sem propriedades proibidas.
-- Campos secretos anotados com `sensitive="true"`.
-- Cobertura de testes automatizados com `FakeRenderer` e `KairoTestKit`.
+# 1. Starter Básico (Ecrã único, formulário e reatividade direta)
+kairo create meu-contador --template basic
+
+# 2. Starter com Abas (Navegação com Slot, Fragment e NavBar persistente)
+kairo create minha-app-abas --template tabs
+
+# 3. Starter Corporativo (Dashboard analítico, gráficos SVG, temas e tabelas)
+kairo create meu-dashboard --template dashboard
+```
+
+---
+
+## 🛠️ 1. Mini-Projetos Progressivos (Cursos 01 a 09)
+
+| # | Mini-Projeto | Curso | Template Base | Funcionalidades Principais | Critério de Validação |
+|---|---|---|---|---|---|
+| **01** | **Cartão de Visita Interativo** | 01 | `basic` | Layout declarativo com `Card`, `Text`, `Button` e `@UIState`. | Alterna visibilidade de contactos sem mutação direta de nós de UI. |
+| **02** | **Contador de Pomodoros com Hot Reload** | 02 | `basic` | Estrutura modular Kairo, execução no `kairo web` e inspeção no `/devtools`. | `kairo doctor` reporta 0 avisos; WebSocket do DevTools transmite métricas. |
+| **03** | **Painel de Perfil e Gráficos de Hábito** | 03 | `basic` | `Scroll`, `Row`, `Column`, `Divider`, `Image` e `<BarChart>` de minutos focados. | Respeito estrito da política de filhos (`Scroll` aceita 1 filho de layout). |
+| **04** | **Design System com Troca de Temas** | 04 | `basic` | Folha `.kcss` com cascata de tokens (`Theme { ... }`), modo `:pressed` e suporte a tema claro e escuro. | Zero cores hexadecimais repetidas; `switchTheme()` recalcula tokens em runtime. |
+| **05** | **Calculadora de Orçamento Reativa** | 05 | `basic` | `State<T>`, `Derived<T>`, `ObservableList<T>` e `State.transaction(...)`. | Múltiplas mutações em lote notificam a interface exatamente uma vez (sem *glitches*). |
+| **06** | **Shell com 3 Abas e Guarda de Rota** | 06 | `tabs` | `routes.xml`, `Slot`, `Fragment`, `NavigationArgs` e `RouteGuard`. | Redirecionamento condicional para login quando token de sessão for nulo. |
+| **07** | **Formulário de Conta com Redação Segura** | 07 | `basic` | `KairoScreen`, `KairoView<S>`, `@UIExpose`, `@UIAction` e `sensitive="true"`. | `safeSnapshot()` mascara campos de senha como `"••••••"` no inspetor. |
+| **08** | **Pesquisa de Usuários Cancelável** | 08 | `basic` | `FutureState<T>`, `Schedulers.io()` e cancelamento automático via `onExit()`. | Nova digitação cancela a requisição anterior sem condições de corrida (*race conditions*). |
+| **09** | **Gestor de Notas Offline-First** | 09 | `basic` | `<List>` virtualizada com `StableKey` e `OfflineSyncQueue` com *write-ahead log*. | Ações efetuadas sem rede são persistidas em disco e reenviadas com *backoff*. |
+
+---
+
+## 🏆 2. Projetos Finais Integradores (Curso 10 / Capstone)
+
+Os alunos escolhem uma de duas trilhas de projeto final para submissão e avaliação formal:
+
+### Trilha A: **Kairo TaskFlow** (App de Produtividade Multiplataforma)
+- **Autenticação:** Ecrã de login seguro com `history="false"` e navegação atômica `replace("app")`.
+- **Navegação Shell:** Barra superior com título dinâmico, `Slot` de navegação central e `NavBar` inferior fixa.
+- **Lista Virtualizada:** Coleção de centenas de tarefas com `StableKey`, paginação suave e `estimatedItemHeight="64"`.
+- **Fila Offline:** `OfflineSyncQueue` com idempotência e re-tentativa exponencial ao recuperar conexão.
+- **Internacionalização:** Suporte multilíngue em tempo real (Português e Inglês) usando `KairoI18n`.
+
+### Trilha B: **Kairo Enterprise Dashboard** (Painel Corporativo de Analytics)
+- **Navegação Modular:** 3 ecrãs completos interligados (`dashboard`, `analytics`, `settings`).
+- **Suíte de Gráficos Nativos:** Integração com o módulo de extensões (`ChartsExtension`) exibindo tendências de requisições (`<Chart type="line" .../>`), distribuição (`<Chart type="bar" .../>`) e proporções (`<Chart type="pie" .../>`).
+- **Alternância de Tema Dinâmico:** Botão de tema claro/escuro que invoca `switchTheme()` através do `KairoView` bridge com re-computação imediata de tokens KCSS.
+- **Tabela de Transações:** Lista de dados com renderização condicionada por status (`completed`, `pending`, `failed`).
+
+---
+
+## 📊 Grelha de Avaliação Acadêmica (Rubrica Oficial)
+
+Para cursos universitários e certificação profissional, o projeto integrador é avaliado segundo 5 dimensões objetivas (total de 100 pontos):
+
+| Dimensão | Peso | Critérios de Excelência (Nota Máxima) | Penalizações Comuns |
+|---|---|---|---|
+| **1. Neutralidade de Arquitetura** | **20%** | Zero imports de `android.*`, `java.awt.*` ou `org.w3c.dom.*` em `src/main/java`. Conformidade total com regras ArchUnit. | -10 pontos por import acidental de plataforma. |
+| **2. Reatividade & Grafo de Estados** | **20%** | Uso rigoroso de `State<T>`, `Derived<T>`, `ObservableList<T>` e `State.transaction(...)`. Ausência completa de *glitches*. | -5 pontos por notificação redundante fora de transação. |
+| **3. Design System & Temas KCSS** | **20%** | Definição completa de tokens semânticos (`color-bg`, `color-surface`, `color-primary`, `color-text`). Suporte a tema claro e escuro. | -5 pontos por cores hexadecimais *hardcoded* nos seletores. |
+| **4. Visualização & Performance** | **20%** | Uso de gráficos nativos e listas virtualizadas com `StableKey`. Tempo de reconciliação de frame mantido dentro do orçamento orçamental ($< 16.67\text{ ms}$). | -5 pontos por lista sem chaves estáveis. |
+| **5. Testabilidade & Fila Offline** | **20%** | Suíte de testes automatizados com `FakeRenderer` e `KairoTestKit`. Testes para enfileiramento e reenvio de ações offline. | -10 pontos por ausência de testes unitários automatizados. |
+
