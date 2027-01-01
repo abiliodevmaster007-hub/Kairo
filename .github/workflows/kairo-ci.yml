@@ -285,7 +285,7 @@ jobs:
 
   ios-native:
     name: Kairo iOS 16+ (Metal/CoreText XCFramework & Enterprise Dashboard App)
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 25
     concurrency:
       group: kairo-ios-native-${{ github.ref }}
