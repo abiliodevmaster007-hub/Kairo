@@ -12,3 +12,4 @@ Os **ADRs** registam as decisões estruturais irreversíveis ou de alto impacto 
 | [ADR-006](./ADR-006-runtime-environment-and-scheduler-isolation.md) | Isolamento de scheduler e configurações por instância com `KairoRuntimeEnvironment` | Aceite |
 | [ADR-007](./ADR-007-capability-registry-ownership-and-extension-trust.md) | Propriedade explícita em `CapabilityRegistry` e política de confiança de extensões | Aceite |
 | [ADR-008](./ADR-008-model-metadata-provider-aot-preparation.md) | Abstração de metadados de modelo para preparação AOT (`ModelMetadataProvider`) | Aceite |
+| [ADR-009](./ADR-009-typed-rendering-api-and-render-backend.md) | API tipada de renderização e contrato de backend gráfico para a v2 (`TypedValue`, `TypedRenderPatch`, `RenderBackend`) | Aceite |

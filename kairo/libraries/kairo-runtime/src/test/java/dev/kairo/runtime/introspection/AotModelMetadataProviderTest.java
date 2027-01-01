@@ -56,7 +56,7 @@ final class AotModelMetadataProviderTest {
         ModelMetadata resolved = UIModelIntrospector.introspect(SyntheticAotModel.class);
         assertThat(resolved).isSameAs(syntheticMeta);
         assertThat(resolved.properties()).containsKey("customField");
-        assertThat(resolved.properties().get("customField").getter().apply(new SyntheticAotModel()))
+        assertThat(resolved.properties().get("customField").readRaw(new SyntheticAotModel()))
                 .isEqualTo("intercepted");
     }
 }
