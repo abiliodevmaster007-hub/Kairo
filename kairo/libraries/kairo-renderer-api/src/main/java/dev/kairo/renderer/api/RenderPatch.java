@@ -20,8 +20,7 @@ public sealed interface RenderPatch permits
         RenderPatch.InsertChild,
         RenderPatch.MoveChild,
         RenderPatch.RemoveNode,
-        TypedRenderPatch.CreateTypedNode,
-        TypedRenderPatch.UpdateTypedProp {
+        TypedRenderPatch {
 
     record CreateNode(KairoId id, String componentType, Map<String, String> props, ComputedStyle style) implements RenderPatch {}
     record UpdateProp(KairoId id, String property, String value) implements RenderPatch {}

@@ -70,4 +70,23 @@ final class TypedValueAndBackendTest {
         mockBackend.endFrame();
         mockBackend.dispose();
     }
+
+    @Test
+    void supportsTypedRenderPatchAsPermittedRenderPatchSubtype() {
+        dev.kairo.core.KairoId nodeId = dev.kairo.core.KairoId.next("btn");
+        RenderPatch create = new TypedRenderPatch.CreateTypedNode(
+                nodeId,
+                "Button",
+                java.util.Map.of("elevation", TypedValue.of(4)),
+                dev.kairo.style.ComputedStyle.empty()
+        );
+        RenderPatch update = new TypedRenderPatch.UpdateTypedProp(
+                nodeId,
+                "background",
+                new TypedValue.ColorValue("#1E293B")
+        );
+
+        assertThat(create).isInstanceOf(TypedRenderPatch.class);
+        assertThat(update).isInstanceOf(TypedRenderPatch.class);
+    }
 }
