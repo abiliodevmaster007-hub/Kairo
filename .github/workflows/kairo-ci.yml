@@ -286,7 +286,7 @@ jobs:
   ios-native:
     name: Kairo iOS 16+ (Metal/CoreText XCFramework & Enterprise Dashboard App)
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     concurrency:
       group: kairo-ios-native-${{ github.ref }}
       cancel-in-progress: true
@@ -320,16 +320,41 @@ jobs:
           gradle :tools:kairo-cli:run --args="ios-dev --dir examples/enterprise-dashboard --dry-run" --no-daemon
           gradle :tools:kairo-cli:run --args="xcframework --dir . --dry-run" --no-daemon
 
-      - name: Build KairoIos.xcframework & KairoEnterpriseDashboard.app (arm64 Simulator)
+      - name: Ensure Xcode & iOS SDK Platform Are Available
+        run: |
+          set -euo pipefail
+          echo "Available Xcode installations:"
+          ls -d /Applications/Xcode*.app || true
+          SELECTED=""
+          for app in $(ls -dr /Applications/Xcode*.app 2>/dev/null); do
+            if [[ -d "${app}/Contents/Developer" ]]; then
+              sudo xcode-select -s "${app}/Contents/Developer"
+              if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 && xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+                SELECTED="${app}"
+                break
+              fi
+            fi
+          done
+          if [[ -z "${SELECTED}" ]]; then
+            echo "No pre-installed iOS SDK found; downloading iOS platform via xcodebuild..."
+            xcodebuild -downloadPlatform iOS
+            SELECTED="$(xcode-select -p)"
+          fi
+          echo "Using Xcode: ${SELECTED}"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphonesimulator --show-sdk-path
+
+      - name: Build KairoIos.xcframework, Simulator .app & Unsigned IPA Installer
         working-directory: kairo
         run: bash packaging/kairo-ios-app/build-ios-example.sh build/ios
 
-      - name: Verify iOS App Bundle & Enterprise Dashboard Assets
+      - name: Verify iOS IPA Installer, App Bundle & Enterprise Dashboard Assets
         working-directory: kairo
         run: |
           python3 - <<'PY'
-          import os, sys
-          required = [
+          import os, sys, zipfile
+          required_files = [
               "build/ios/xcframework/KairoIos.xcframework/Info.plist",
               "build/ios/KairoEnterpriseDashboard.app/KairoEnterpriseDashboard",
               "build/ios/KairoEnterpriseDashboard.app/Info.plist",
@@ -339,20 +364,39 @@ jobs:
               "build/ios/KairoEnterpriseDashboard.app/kairo/screens/analytics.xml",
               "build/ios/KairoEnterpriseDashboard.app/kairo/screens/users.xml",
               "build/ios/KairoEnterpriseDashboard.app/kairo/screens/settings.xml",
+              "build/ios/KairoEnterpriseDashboard-ios-unsigned.ipa",
           ]
-          missing = [r for r in required if not os.path.isfile(r)]
+          missing = [r for r in required_files if not os.path.isfile(r)]
           if missing:
               print("Missing iOS build outputs:", missing, file=sys.stderr)
               sys.exit(1)
-          print("Verified KairoIos.xcframework and KairoEnterpriseDashboard.app with all example assets.")
+          ipa = "build/ios/KairoEnterpriseDashboard-ios-unsigned.ipa"
+          with zipfile.ZipFile(ipa) as zf:
+              names = set(zf.namelist())
+          required_ipa = [
+              "Payload/KairoEnterpriseDashboard.app/KairoEnterpriseDashboard",
+              "Payload/KairoEnterpriseDashboard.app/Info.plist",
+              "Payload/KairoEnterpriseDashboard.app/kairo/routes.xml",
+              "Payload/KairoEnterpriseDashboard.app/kairo/app.kcss",
+              "Payload/KairoEnterpriseDashboard.app/kairo/screens/dashboard.xml",
+              "Payload/KairoEnterpriseDashboard.app/kairo/screens/analytics.xml",
+              "Payload/KairoEnterpriseDashboard.app/kairo/screens/users.xml",
+              "Payload/KairoEnterpriseDashboard.app/kairo/screens/settings.xml",
+          ]
+          missing_ipa = [r for r in required_ipa if r not in names]
+          if missing_ipa:
+              print("Missing IPA entries:", missing_ipa, file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified {ipa} ({len(names)} entries), Simulator app, and KairoIos.xcframework.")
           PY
 
-      - name: Upload iOS Example App & XCFramework Artifacts
+      - name: Upload iOS IPA Installer, Example App & XCFramework Artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: kairo-ios-enterprise-dashboard
           path: |
+            kairo/build/ios/KairoEnterpriseDashboard-ios-unsigned.ipa
             kairo/build/ios/KairoEnterpriseDashboard-ios-simulator.app.zip
             kairo/build/ios/KairoIos.xcframework.zip
             kairo/examples/enterprise-dashboard/build/libs/*.jar
