@@ -106,7 +106,8 @@ public final class ReactiveRuntimeConfig {
     }
 
     static boolean checkUiThreadOrDispatch(Runnable uiTask, String actionLabel) {
-        KairoRuntimeEnvironment env = currentEnvironment();
+        KairoRuntimeEnvironment ambient = AMBIENT_ENVIRONMENT.get();
+        KairoRuntimeEnvironment env = ambient != null ? ambient : GLOBAL_ENVIRONMENT.get();
         ConcurrencyPolicy policy = env.concurrencyPolicy();
         if (policy == ConcurrencyPolicy.IMMEDIATE) {
             return true;
@@ -121,7 +122,10 @@ public final class ReactiveRuntimeConfig {
                             + "] while STRICT_THROW policy is active."
             );
         }
-        scheduler.execute(uiTask);
+        Runnable dispatched = ambient != null
+                ? () -> withEnvironment(ambient, uiTask)
+                : uiTask;
+        scheduler.execute(dispatched);
         return false;
     }
 

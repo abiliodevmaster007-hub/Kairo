@@ -35,15 +35,23 @@ final class RuntimeEnvironmentIsolationTest {
         List<String> envBExecutions = new CopyOnWriteArrayList<>();
 
         UiScheduler schedulerA = new UiScheduler() {
+            private final ThreadLocal<Boolean> onUiThread = ThreadLocal.withInitial(() -> false);
+
             @Override
             public boolean isUiThread() {
-                return false; // Force dispatch
+                return onUiThread.get();
             }
 
             @Override
             public void execute(Runnable task) {
                 envAExecutions.add("envA-dispatch");
-                task.run();
+                boolean prev = onUiThread.get();
+                onUiThread.set(true);
+                try {
+                    task.run();
+                } finally {
+                    onUiThread.set(prev);
+                }
             }
 
             @Override
@@ -53,15 +61,23 @@ final class RuntimeEnvironmentIsolationTest {
         };
 
         UiScheduler schedulerB = new UiScheduler() {
+            private final ThreadLocal<Boolean> onUiThread = ThreadLocal.withInitial(() -> false);
+
             @Override
             public boolean isUiThread() {
-                return false; // Force dispatch
+                return onUiThread.get();
             }
 
             @Override
             public void execute(Runnable task) {
                 envBExecutions.add("envB-dispatch");
-                task.run();
+                boolean prev = onUiThread.get();
+                onUiThread.set(true);
+                try {
+                    task.run();
+                } finally {
+                    onUiThread.set(prev);
+                }
             }
 
             @Override
@@ -84,29 +100,43 @@ final class RuntimeEnvironmentIsolationTest {
         State<Integer> stateB = State.of(20);
 
         CountDownLatch done = new CountDownLatch(2);
+        List<Throwable> errors = new CopyOnWriteArrayList<>();
 
         Thread threadA = new Thread(() -> {
-            ReactiveRuntimeConfig.withEnvironment(envA, () -> {
-                stateA.set(11);
-                stateA.set(12);
-            });
-            done.countDown();
+            try {
+                ReactiveRuntimeConfig.withEnvironment(envA, () -> {
+                    stateA.set(11);
+                    stateA.set(12);
+                });
+            } catch (Throwable t) {
+                errors.add(t);
+            } finally {
+                done.countDown();
+            }
         });
 
         Thread threadB = new Thread(() -> {
-            ReactiveRuntimeConfig.withEnvironment(envB, () -> {
-                stateB.set(21);
-                stateB.set(22);
-                stateB.set(23);
-            });
-            done.countDown();
+            try {
+                ReactiveRuntimeConfig.withEnvironment(envB, () -> {
+                    stateB.set(21);
+                    stateB.set(22);
+                    stateB.set(23);
+                });
+            } catch (Throwable t) {
+                errors.add(t);
+            } finally {
+                done.countDown();
+            }
         });
 
         threadA.start();
         threadB.start();
 
         assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(errors).isEmpty();
 
+        assertThat(stateA.peek()).isEqualTo(12);
+        assertThat(stateB.peek()).isEqualTo(23);
         assertThat(envAExecutions).containsExactly("envA-dispatch", "envA-dispatch");
         assertThat(envBExecutions).containsExactly("envB-dispatch", "envB-dispatch", "envB-dispatch");
     }

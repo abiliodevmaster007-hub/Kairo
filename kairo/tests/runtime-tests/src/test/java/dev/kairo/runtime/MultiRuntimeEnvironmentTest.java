@@ -32,15 +32,23 @@ final class MultiRuntimeEnvironmentTest {
         List<String> executionsB = new CopyOnWriteArrayList<>();
 
         UiScheduler schedulerA = new UiScheduler() {
+            private final ThreadLocal<Boolean> onUiThread = ThreadLocal.withInitial(() -> false);
+
             @Override
             public boolean isUiThread() {
-                return false;
+                return onUiThread.get();
             }
 
             @Override
             public void execute(Runnable task) {
                 executionsA.add("runtimeA-scheduler");
-                task.run();
+                boolean prev = onUiThread.get();
+                onUiThread.set(true);
+                try {
+                    task.run();
+                } finally {
+                    onUiThread.set(prev);
+                }
             }
 
             @Override
@@ -50,15 +58,23 @@ final class MultiRuntimeEnvironmentTest {
         };
 
         UiScheduler schedulerB = new UiScheduler() {
+            private final ThreadLocal<Boolean> onUiThread = ThreadLocal.withInitial(() -> false);
+
             @Override
             public boolean isUiThread() {
-                return false;
+                return onUiThread.get();
             }
 
             @Override
             public void execute(Runnable task) {
                 executionsB.add("runtimeB-scheduler");
-                task.run();
+                boolean prev = onUiThread.get();
+                onUiThread.set(true);
+                try {
+                    task.run();
+                } finally {
+                    onUiThread.set(prev);
+                }
             }
 
             @Override
