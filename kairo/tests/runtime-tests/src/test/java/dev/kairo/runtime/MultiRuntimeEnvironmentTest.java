@@ -10,10 +10,10 @@ import dev.kairo.state.KairoRuntimeEnvironment;
 import dev.kairo.state.State;
 import dev.kairo.state.UiScheduler;
 import dev.kairo.testkit.FakeRenderer;
+import dev.kairo.testkit.Fixtures;
 import dev.kairo.xml.KairoXmlParser;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -130,16 +130,15 @@ final class MultiRuntimeEnvironmentTest {
             }
         };
 
-        LayoutConstraints viewport = LayoutConstraints.window(360, 640);
-        runtimeA.mount(doc.root(), CssStylesheet.empty(), modelA, viewport);
-        runtimeB.mount(doc.root(), CssStylesheet.empty(), modelB, viewport);
+        runtimeA.mount(doc.root(), CssStylesheet.empty(), modelA, Fixtures.STANDARD_PHONE);
+        runtimeB.mount(doc.root(), CssStylesheet.empty(), modelB, Fixtures.STANDARD_PHONE);
 
         assertThat(rendererA.findByLogicalId("label").props.get("value")).isEqualTo("100");
         assertThat(rendererB.findByLogicalId("label").props.get("value")).isEqualTo("200");
 
         // Dispatch click to runtimeA
-        var btnAId = rendererA.findByLogicalId("btn").id;
-        runtimeA.dispatchEvent(CommonEvents.click(btnAId));
+        FakeRenderer.FakeNode btnA = rendererA.findByLogicalId("btn");
+        runtimeA.dispatchEvent(new CommonEvents.ClickEvent(btnA.id()));
 
         assertThat(rendererA.findByLogicalId("label").props.get("value")).isEqualTo("101");
         assertThat(rendererB.findByLogicalId("label").props.get("value")).isEqualTo("200");
@@ -147,8 +146,8 @@ final class MultiRuntimeEnvironmentTest {
         assertThat(executionsB).isEmpty(); // Runtime B had zero executions
 
         // Dispatch click to runtimeB
-        var btnBId = rendererB.findByLogicalId("btn").id;
-        runtimeB.dispatchEvent(CommonEvents.click(btnBId));
+        FakeRenderer.FakeNode btnB = rendererB.findByLogicalId("btn");
+        runtimeB.dispatchEvent(new CommonEvents.ClickEvent(btnB.id()));
 
         assertThat(rendererA.findByLogicalId("label").props.get("value")).isEqualTo("101");
         assertThat(rendererB.findByLogicalId("label").props.get("value")).isEqualTo("201");

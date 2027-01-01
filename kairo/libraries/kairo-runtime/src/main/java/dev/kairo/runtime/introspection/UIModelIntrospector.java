@@ -37,14 +37,32 @@ public final class UIModelIntrospector {
     );
 
     private static final ConcurrentHashMap<Class<?>, ModelMetadata> CACHE = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicReference<ModelMetadataProvider> REGISTERED_PROVIDER =
+            new java.util.concurrent.atomic.AtomicReference<>(ModelMetadataProvider.REFLECTION_FALLBACK);
 
     private UIModelIntrospector() {}
+
+    public static void registerProvider(ModelMetadataProvider provider) {
+        REGISTERED_PROVIDER.set(provider != null ? provider : ModelMetadataProvider.REFLECTION_FALLBACK);
+        CACHE.clear();
+    }
+
+    public static ModelMetadataProvider currentProvider() {
+        return REGISTERED_PROVIDER.get();
+    }
 
     public static ModelMetadata introspect(Object instanceOrClass) {
         if (instanceOrClass == null) {
             return new ModelMetadata(Object.class, Object.class, Map.of(), Map.of(), Map.of());
         }
         Class<?> cls = instanceOrClass instanceof Class<?> c ? c : instanceOrClass.getClass();
+        ModelMetadataProvider provider = REGISTERED_PROVIDER.get();
+        if (provider != null) {
+            java.util.Optional<ModelMetadata> resolved = provider.resolve(cls);
+            if (resolved.isPresent()) {
+                return resolved.get();
+            }
+        }
         return CACHE.computeIfAbsent(cls, UIModelIntrospector::buildMetadata);
     }
 
