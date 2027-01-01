@@ -51,7 +51,7 @@ compile_slice() {
     "${min_ver_flag}" \
     -isysroot "${sdk_path}" \
     -I"${HEADERS_DIR}" \
-    "${SKIA_FLAGS[@]}" \
+    ${SKIA_FLAGS[@]+"${SKIA_FLAGS[@]}"} \
     -c "${NATIVE_SRC}" \
     -o "${slice_dir}/kairo_metal_skia_engine.o"
 
