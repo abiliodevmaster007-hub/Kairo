@@ -45,7 +45,15 @@ public final class KairoSchedulers {
     }
 
     public static FutureState.Scheduler ui() {
-        return UI_SCHEDULER.get();
+        FutureState.Scheduler explicit = UI_SCHEDULER.get();
+        if (explicit != IMMEDIATE) {
+            return explicit;
+        }
+        dev.kairo.state.UiScheduler envUi = dev.kairo.state.ReactiveRuntimeConfig.currentEnvironment().uiScheduler();
+        if (envUi != dev.kairo.state.UiScheduler.IMMEDIATE) {
+            return envUi::execute;
+        }
+        return explicit;
     }
 
     public static void setUiScheduler(FutureState.Scheduler scheduler) {

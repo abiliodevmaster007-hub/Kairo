@@ -2,57 +2,116 @@ package dev.kairo.state;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * Thread-safe reactive runtime configuration controlling UI scheduler affinity,
  * background mutation ConcurrencyPolicy, and isolated ReactiveErrorHandler reporting.
+ *
+ * <p>Supports both global defaults for backwards compatibility and scoped/ambient
+ * {@link KairoRuntimeEnvironment} instances for isolated multi-runtime execution.</p>
  */
 public final class ReactiveRuntimeConfig {
-    private static final AtomicReference<UiScheduler> UI_SCHEDULER =
-            new AtomicReference<>(UiScheduler.IMMEDIATE);
-    private static final AtomicReference<ConcurrencyPolicy> CONCURRENCY_POLICY =
-            new AtomicReference<>(ConcurrencyPolicy.DISPATCH_TO_UI);
-    private static final AtomicReference<ReactiveErrorHandler> ERROR_HANDLER =
-            new AtomicReference<>(ReactiveErrorHandler.PRINT_STDERR);
+    private static final AtomicReference<KairoRuntimeEnvironment> GLOBAL_ENVIRONMENT =
+            new AtomicReference<>(KairoRuntimeEnvironment.defaultEnvironment());
+
+    private static final ThreadLocal<KairoRuntimeEnvironment> AMBIENT_ENVIRONMENT = new ThreadLocal<>();
 
     private ReactiveRuntimeConfig() {}
 
+    /**
+     * Returns the active {@link KairoRuntimeEnvironment}.
+     * Checks thread-local ambient scope first, falling back to the global environment.
+     */
+    public static KairoRuntimeEnvironment currentEnvironment() {
+        KairoRuntimeEnvironment ambient = AMBIENT_ENVIRONMENT.get();
+        if (ambient != null) {
+            return ambient;
+        }
+        return GLOBAL_ENVIRONMENT.get();
+    }
+
+    /**
+     * Executes an action within the scope of a specific {@link KairoRuntimeEnvironment}.
+     */
+    public static void withEnvironment(KairoRuntimeEnvironment environment, Runnable action) {
+        Objects.requireNonNull(environment, "environment cannot be null");
+        Objects.requireNonNull(action, "action cannot be null");
+        KairoRuntimeEnvironment previous = AMBIENT_ENVIRONMENT.get();
+        AMBIENT_ENVIRONMENT.set(environment);
+        try {
+            action.run();
+        } finally {
+            if (previous != null) {
+                AMBIENT_ENVIRONMENT.set(previous);
+            } else {
+                AMBIENT_ENVIRONMENT.remove();
+            }
+        }
+    }
+
+    /**
+     * Evaluates a supplier within the scope of a specific {@link KairoRuntimeEnvironment}.
+     */
+    public static <T> T withEnvironment(KairoRuntimeEnvironment environment, Supplier<T> supplier) {
+        Objects.requireNonNull(environment, "environment cannot be null");
+        Objects.requireNonNull(supplier, "supplier cannot be null");
+        KairoRuntimeEnvironment previous = AMBIENT_ENVIRONMENT.get();
+        AMBIENT_ENVIRONMENT.set(environment);
+        try {
+            return supplier.get();
+        } finally {
+            if (previous != null) {
+                AMBIENT_ENVIRONMENT.set(previous);
+            } else {
+                AMBIENT_ENVIRONMENT.remove();
+            }
+        }
+    }
+
     public static UiScheduler uiScheduler() {
-        return UI_SCHEDULER.get();
+        return currentEnvironment().uiScheduler();
     }
 
     public static void setUiScheduler(UiScheduler scheduler) {
-        UI_SCHEDULER.set(Objects.requireNonNull(scheduler, "scheduler cannot be null"));
+        Objects.requireNonNull(scheduler, "scheduler cannot be null");
+        GLOBAL_ENVIRONMENT.updateAndGet(env -> env.withUiScheduler(scheduler));
     }
 
     public static ConcurrencyPolicy concurrencyPolicy() {
-        return CONCURRENCY_POLICY.get();
+        return currentEnvironment().concurrencyPolicy();
     }
 
     public static void setConcurrencyPolicy(ConcurrencyPolicy policy) {
-        CONCURRENCY_POLICY.set(Objects.requireNonNull(policy, "policy cannot be null"));
+        Objects.requireNonNull(policy, "policy cannot be null");
+        GLOBAL_ENVIRONMENT.updateAndGet(env -> env.withConcurrencyPolicy(policy));
     }
 
     public static ReactiveErrorHandler errorHandler() {
-        return ERROR_HANDLER.get();
+        return currentEnvironment().errorHandler();
     }
 
     public static void setErrorHandler(ReactiveErrorHandler handler) {
-        ERROR_HANDLER.set(Objects.requireNonNull(handler, "handler cannot be null"));
+        Objects.requireNonNull(handler, "handler cannot be null");
+        GLOBAL_ENVIRONMENT.updateAndGet(env -> env.withErrorHandler(handler));
+    }
+
+    public static void setGlobalEnvironment(KairoRuntimeEnvironment environment) {
+        GLOBAL_ENVIRONMENT.set(Objects.requireNonNull(environment, "environment cannot be null"));
     }
 
     public static void resetDefaults() {
-        UI_SCHEDULER.set(UiScheduler.IMMEDIATE);
-        CONCURRENCY_POLICY.set(ConcurrencyPolicy.DISPATCH_TO_UI);
-        ERROR_HANDLER.set(ReactiveErrorHandler.PRINT_STDERR);
+        GLOBAL_ENVIRONMENT.set(KairoRuntimeEnvironment.defaultEnvironment());
+        AMBIENT_ENVIRONMENT.remove();
     }
 
     static boolean checkUiThreadOrDispatch(Runnable uiTask, String actionLabel) {
-        ConcurrencyPolicy policy = CONCURRENCY_POLICY.get();
+        KairoRuntimeEnvironment env = currentEnvironment();
+        ConcurrencyPolicy policy = env.concurrencyPolicy();
         if (policy == ConcurrencyPolicy.IMMEDIATE) {
             return true;
         }
-        UiScheduler scheduler = UI_SCHEDULER.get();
+        UiScheduler scheduler = env.uiScheduler();
         if (scheduler.isUiThread()) {
             return true;
         }
@@ -67,7 +126,7 @@ public final class ReactiveRuntimeConfig {
     }
 
     static void reportListenerError(String source, Throwable error) {
-        ReactiveErrorHandler handler = ERROR_HANDLER.get();
+        ReactiveErrorHandler handler = currentEnvironment().errorHandler();
         try {
             handler.onListenerError(source, error);
         } catch (RuntimeException ignored) {
@@ -76,7 +135,7 @@ public final class ReactiveRuntimeConfig {
     }
 
     static void reportDerivedError(Derived<?> derived, Throwable error) {
-        ReactiveErrorHandler handler = ERROR_HANDLER.get();
+        ReactiveErrorHandler handler = currentEnvironment().errorHandler();
         try {
             handler.onDerivedError(derived, error);
         } catch (RuntimeException ignored) {
@@ -85,7 +144,7 @@ public final class ReactiveRuntimeConfig {
     }
 
     static void reportTransactionError(Throwable error) {
-        ReactiveErrorHandler handler = ERROR_HANDLER.get();
+        ReactiveErrorHandler handler = currentEnvironment().errorHandler();
         try {
             handler.onTransactionError(error);
         } catch (RuntimeException ignored) {

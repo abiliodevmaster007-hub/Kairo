@@ -11,7 +11,7 @@ O repositório Kairo é composto por módulos Gradle estritamente estratificados
 | **Estado, Eventos & Lifecycle** | `kairo-state`, `kairo-events`, `kairo-lifecycle`, `kairo-async` | Reatividade sem *glitches*, eventos tipados, escopos descartáveis e fila offline |
 | **Catálogo de Componentes** | `kairo-components-api`, `basic`, `input`, `form`, `list`, `navigation` | Descritores, validadores semânticos, expanders e dif de listas |
 | **Orquestração & Serviços** | `kairo-navigation`, `kairo-resources`, `kairo-runtime` | Router, i18n/recursos locais, introspeção, reconciler e runtime |
-| **Implementações de Plataforma** | `kairo-renderer-android`, `kairo-platform-android`, `kairo-renderer-web`, `kairo-platform-web` | Únicas camadas que conhecem SDK Android/JNI ou HTTP/WebSocket/DOM |
+| **Implementações de Plataforma** | `kairo-renderer-android`, `kairo-platform-android`, `kairo-renderer-web`, `kairo-platform-web`, `kairo-renderer-windows`, `kairo-platform-windows` | Únicas camadas que conhecem SDK Android/JNI, HTTP/WebSocket/DOM ou Win32 GDI/DirectX |
 | **Qualidade & Tooling** | `kairo-inspector`, `kairo-testkit`, `tools/kairo-cli` | Snapshot DevTools, `FakeRenderer` e CLI multiplataforma |
 
 ---
@@ -45,7 +45,7 @@ A suíte `:tests:architecture-tests` verifica essa invariante automaticamente. S
 
 1. Cria `kairo-renderer-<plataforma>` dependendo apenas de `kairo-renderer-api`, `kairo-core`, `kairo-layout`, `kairo-style`, `kairo-events`.
 2. Implementa `Renderer` para aplicar `RenderPatch` incrementalmente (`CreateNode`, `UpdateProps`, `UpdateStyle`, `UpdateBounds`, `RemoveNode`, `ReorderChildren`).
-3. Cria `kairo-platform-<plataforma>` ligando o `UiScheduler` nativo (via `ReactiveRuntimeConfig.setUiScheduler(...)`), o carregador de recursos (`ResourceManager.Loader`) e o loop de eventos para `runtime.dispatchEvent(...)`.
+3. Cria `kairo-platform-<plataforma>` ligando o `UiScheduler` nativo (através de `KairoRuntimeEnvironment` na instância do runtime ou via `ReactiveRuntimeConfig.setUiScheduler(...)`), o carregador de recursos (`ResourceManager.Loader`) e o loop de eventos para `runtime.dispatchEvent(...)`.
 4. Nunca exponhas tipos da nova plataforma nos módulos neutros.
 
 ---

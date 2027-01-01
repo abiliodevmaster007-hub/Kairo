@@ -40,6 +40,8 @@ import dev.kairo.runtime.introspection.ModelMetadata;
 import dev.kairo.runtime.introspection.PropertyMetadata;
 import dev.kairo.runtime.introspection.TypeResolver;
 import dev.kairo.runtime.introspection.UIModelIntrospector;
+import dev.kairo.state.KairoRuntimeEnvironment;
+import dev.kairo.state.ReactiveRuntimeConfig;
 import dev.kairo.state.ReactiveSource;
 import dev.kairo.state.State;
 import dev.kairo.state.TwoWayLoopGuard;
@@ -306,17 +308,35 @@ public final class KairoRuntime {
     private OfflineSyncQueue offlineSyncQueue = new OfflineSyncQueue();
     private RendererDelegateRegistry rendererDelegateRegistry;
     private final Map<KairoId, String> activeDelegateNodes = new LinkedHashMap<>();
+    private final KairoRuntimeEnvironment environment;
 
     public KairoRuntime(ComponentRegistry registry, Renderer renderer) {
-        this(registry, renderer, new NavigationController());
+        this(registry, renderer, new NavigationController(), KairoRuntimeEnvironment.defaultEnvironment());
     }
 
     public KairoRuntime(ComponentRegistry registry, Renderer renderer, NavigationController navigation) {
+        this(registry, renderer, navigation, KairoRuntimeEnvironment.defaultEnvironment());
+    }
+
+    public KairoRuntime(ComponentRegistry registry, Renderer renderer, KairoRuntimeEnvironment environment) {
+        this(registry, renderer, new NavigationController(), environment);
+    }
+
+    public KairoRuntime(
+            ComponentRegistry registry,
+            Renderer renderer,
+            NavigationController navigation,
+            KairoRuntimeEnvironment environment) {
         this.registry = Objects.requireNonNull(registry, "registry cannot be null");
         this.renderer = Objects.requireNonNull(renderer, "renderer cannot be null");
         this.navigation = Objects.requireNonNull(navigation, "navigation cannot be null");
+        this.environment = Objects.requireNonNull(environment, "environment cannot be null");
         this.navigationSubscription = this.navigation.addNavigationListener(this::handleNavigationEvent);
         this.i18n.addLocaleListener(this.i18nListener);
+    }
+
+    public KairoRuntimeEnvironment environment() {
+        return environment;
     }
 
     public NavigationController navigation() {
@@ -1081,6 +1101,16 @@ public final class KairoRuntime {
             CssStylesheet stylesheet,
             Object model,
             LayoutConstraints viewport) {
+        ReactiveRuntimeConfig.withEnvironment(this.environment, () ->
+                mountInternalCore(rootIR, componentDefinitions, stylesheet, model, viewport));
+    }
+
+    private void mountInternalCore(
+            NodeIR rootIR,
+            Map<String, ComponentDefinition> componentDefinitions,
+            CssStylesheet stylesheet,
+            Object model,
+            LayoutConstraints viewport) {
         if (runtimeState == RuntimeState.DISPOSED || lifecycleScope.isDestroyed()) {
             throw new IllegalStateException("Cannot mount a destroyed KairoRuntime");
         }
@@ -1159,7 +1189,7 @@ public final class KairoRuntime {
     }
 
     public void batch(Runnable mutations) {
-        State.transaction(mutations);
+        ReactiveRuntimeConfig.withEnvironment(this.environment, () -> State.transaction(mutations));
     }
 
     public void setTheme(String themeName) {
@@ -1229,6 +1259,10 @@ public final class KairoRuntime {
     }
 
     public void recompute() {
+        ReactiveRuntimeConfig.withEnvironment(this.environment, this::recomputeCore);
+    }
+
+    private void recomputeCore() {
         if (rootIR == null
                 || runtimeState == RuntimeState.UNMOUNTED
                 || runtimeState == RuntimeState.MOUNTING
@@ -2266,6 +2300,11 @@ public final class KairoRuntime {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void dispatchEvent(UIEvent event) {
+        ReactiveRuntimeConfig.withEnvironment(this.environment, () -> dispatchEventCore(event));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void dispatchEventCore(UIEvent event) {
         if (event == null
                 || runtimeState != RuntimeState.MOUNTED
                 || !lifecycleScope.isMounted()) {
