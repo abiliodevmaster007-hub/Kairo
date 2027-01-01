@@ -10,7 +10,7 @@ set -euo pipefail
 #   - Optional: prebuilt Skia static library (set SKIA_IOS_DIR to enable -DKAIRO_WITH_SKIA)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../../../../.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../../../.." && pwd)"
 OUT_DIR="${1:-${REPO_ROOT}/build/ios}"
 HEADERS_DIR="${REPO_ROOT}/libraries/kairo-renderer-ios/src/main/native/include"
 NATIVE_SRC="${REPO_ROOT}/libraries/kairo-renderer-ios/src/main/native/src/kairo_metal_skia_engine.mm"

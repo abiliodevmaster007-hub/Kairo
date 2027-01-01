@@ -49,7 +49,7 @@ jobs:
       - name: Static Guard — No Platform Imports in Neutral Modules
         working-directory: kairo
         run: |
-          if grep -rnE --include="*.java" --exclude-dir=build "^import (android|androidx|javafx|javax\.swing|java\.awt|org\.lwjgl|org\.jetbrains\.skija|org\.reflections|dev\.kairo\.renderer\.windows|dev\.kairo\.platform\.windows)\." \
+          if grep -rnE --include="*.java" --exclude-dir=build "^import (android|androidx|javafx|javax\.swing|java\.awt|org\.lwjgl|org\.jetbrains\.skija|org\.reflections|dev\.kairo\.renderer\.windows|dev\.kairo\.platform\.windows|dev\.kairo\.renderer\.ios|dev\.kairo\.platform\.ios)\." \
             libraries/kairo-annotations libraries/kairo-core libraries/kairo-ir libraries/kairo-xml \
             libraries/kairo-css-parser libraries/kairo-style libraries/kairo-state libraries/kairo-events \
             libraries/kairo-lifecycle libraries/kairo-layout libraries/kairo-components-api \
@@ -280,5 +280,78 @@ jobs:
             kairo/build/msix/x64/Install-KairoLogin-Test.ps1
             kairo/build/KairoLogin-Windows-x64-portable.zip
             kairo/libraries/kairo-renderer-windows/build/cmake/x64/**/kairo_render_win.dll
+          retention-days: 14
+          if-no-files-found: error
+
+  ios-native:
+    name: Kairo iOS 16+ (Metal/CoreText XCFramework & Enterprise Dashboard App)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Run iOS Renderer, Host & Example Tests
+        working-directory: kairo
+        run: gradle :libraries:kairo-renderer-ios:test :libraries:kairo-platform-ios:test :examples:enterprise-dashboard:test --no-daemon --no-build-cache --rerun-tasks
+
+      - name: Build Example & iOS Host JARs for AOT / Gluon Substrate
+        working-directory: kairo
+        run: gradle :libraries:kairo-platform-ios:jar :examples:enterprise-dashboard:jar --no-daemon
+
+      - name: Dry-run Kairo CLI iOS Commands
+        working-directory: kairo
+        run: |
+          gradle :tools:kairo-cli:run --args="ios-dev --dir examples/enterprise-dashboard --dry-run" --no-daemon
+          gradle :tools:kairo-cli:run --args="xcframework --dir . --dry-run" --no-daemon
+
+      - name: Build KairoIos.xcframework & KairoEnterpriseDashboard.app (arm64 Simulator)
+        working-directory: kairo
+        run: bash packaging/kairo-ios-app/build-ios-example.sh build/ios
+
+      - name: Verify iOS App Bundle & Enterprise Dashboard Assets
+        working-directory: kairo
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          required = [
+              "build/ios/xcframework/KairoIos.xcframework/Info.plist",
+              "build/ios/KairoEnterpriseDashboard.app/KairoEnterpriseDashboard",
+              "build/ios/KairoEnterpriseDashboard.app/Info.plist",
+              "build/ios/KairoEnterpriseDashboard.app/kairo/routes.xml",
+              "build/ios/KairoEnterpriseDashboard.app/kairo/app.kcss",
+              "build/ios/KairoEnterpriseDashboard.app/kairo/screens/dashboard.xml",
+              "build/ios/KairoEnterpriseDashboard.app/kairo/screens/analytics.xml",
+              "build/ios/KairoEnterpriseDashboard.app/kairo/screens/users.xml",
+              "build/ios/KairoEnterpriseDashboard.app/kairo/screens/settings.xml",
+          ]
+          missing = [r for r in required if not os.path.isfile(r)]
+          if missing:
+              print("Missing iOS build outputs:", missing, file=sys.stderr)
+              sys.exit(1)
+          print("Verified KairoIos.xcframework and KairoEnterpriseDashboard.app with all example assets.")
+          PY
+
+      - name: Upload iOS Example App & XCFramework Artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kairo-ios-enterprise-dashboard
+          path: |
+            kairo/build/ios/KairoEnterpriseDashboard-ios-simulator.app.zip
+            kairo/build/ios/KairoIos.xcframework.zip
+            kairo/examples/enterprise-dashboard/build/libs/*.jar
+            kairo/libraries/kairo-platform-ios/build/libs/*.jar
           retention-days: 14
           if-no-files-found: error

@@ -6,6 +6,7 @@ package dev.kairo.api.extension;
 @FunctionalInterface
 public interface ExtensionTrustPolicy {
     ExtensionTrustPolicy PERMISSIVE = (extensionId, permission) -> true;
+    ExtensionTrustPolicy STRICT = (extensionId, permission) -> false;
 
     boolean isPermissionGranted(String extensionId, ExtensionPermission permission);
 }
