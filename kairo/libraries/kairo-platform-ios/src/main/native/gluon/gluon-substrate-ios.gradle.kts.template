@@ -1,0 +1,29 @@
+// Gluon Substrate / GraalVM Native Image configuration template for Kairo iOS 16+ apps.
+// Apply in an app module targeting iOS (iPhone & iPad, arm64, Java 17 AOT).
+//
+// Prerequisites on macOS host:
+//   - Xcode 14+ (iOS 16+ SDK)
+//   - GraalVM 22+ (Java 17) with native-image
+//   - com.gluonhq:gluonfx-gradle-plugin
+
+// plugins {
+//     id("com.gluonhq.gluonfx-gradle-plugin") version "1.0.23"
+// }
+//
+// gluonfx {
+//     target = "ios" // use "ios-sim" for Apple Silicon simulator builds
+//     appIdentifier = "dev.kairo.ios.app"
+//     enableSWRendering = false
+//     resourcesList.addAll(
+//         ".*\\.xml$",
+//         ".*\\.kcss$",
+//         ".*\\.css$",
+//         ".*\\.json$",
+//         ".*\\.properties$"
+//     )
+//     // Minimal reflection because Kairo uses StaticModelMetadataRegistry & StaticExtensionRegistry on iOS
+//     compilerArgs.addAll(
+//         "-H:+ReportExceptionStackTraces",
+//         "-Ddev.kairo.platform=ios"
+//     )
+// }

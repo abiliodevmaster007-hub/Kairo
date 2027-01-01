@@ -127,6 +127,18 @@ final class KairoArchitectureTest {
     }
 
     @Test
+    void componentsAndNeutralModulesMustNotDependOnIosRendererOrPlatform() {
+        noClasses()
+                .that().resideInAnyPackage(NEUTRAL_PACKAGES)
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "dev.kairo.renderer.ios..",
+                        "dev.kairo.platform.ios.."
+                )
+                .because("Neutral modules and components must stay decoupled from iOS Metal/Skia/UIKit host packages")
+                .check(ALL_CLASSES);
+    }
+
+    @Test
     void rendererApiMustNeverExposeAndroidOrWindowsTypes() {
         noClasses()
                 .that().resideInAPackage("dev.kairo.renderer.api..")
@@ -134,7 +146,9 @@ final class KairoArchitectureTest {
                         "android..",
                         "androidx..",
                         "dev.kairo.renderer.windows..",
-                        "dev.kairo.platform.windows.."
+                        "dev.kairo.platform.windows..",
+                        "dev.kairo.renderer.ios..",
+                        "dev.kairo.platform.ios.."
                 )
                 .because("RenderHandle and Renderer contracts must protect v2 portability")
                 .check(ALL_CLASSES);
@@ -151,7 +165,9 @@ final class KairoArchitectureTest {
                         "android..",
                         "androidx..",
                         "dev.kairo.renderer.windows..",
-                        "dev.kairo.platform.windows.."
+                        "dev.kairo.platform.windows..",
+                        "dev.kairo.renderer.ios..",
+                        "dev.kairo.platform.ios.."
                 )
                 .because("kairo-api defines stable public extension contracts decoupled from core/extension runtimes and platform hosts")
                 .check(ALL_CLASSES);

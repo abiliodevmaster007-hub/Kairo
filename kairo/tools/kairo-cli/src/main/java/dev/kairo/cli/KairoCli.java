@@ -42,6 +42,8 @@ public final class KairoCli {
                 case "windows" -> handleWindows(args, workDir, false, out, err);
                 case "windows-dev" -> handleWindows(args, workDir, true, out, err);
                 case "msix" -> handleMsix(args, workDir, out, err);
+                case "ios-dev" -> handleIosDev(args, workDir, out, err);
+                case "xcframework" -> handleXcframework(args, workDir, out, err);
                 case "web" -> handleWeb(args, workDir, out, err);
                 case "build" -> new GradleRunner().execute(GradleRunner.Action.BUILD, workDir, out, err);
                 case "run" -> new GradleRunner().execute(GradleRunner.Action.RUN, workDir, out, err);
@@ -154,6 +156,36 @@ public final class KairoCli {
                 hasFlag(args, "--skip-native")
         );
         return new MsixPackagerCommand().execute(config, out, err);
+    }
+
+    private static int handleIosDev(String[] args, Path workDir, PrintStream out, PrintStream err) {
+        String portStr = resolveOptionValue(args, "--port");
+        int port = portStr != null ? Integer.parseInt(portStr) : dev.kairo.runtime.dev.DevBridgeProtocol.DEFAULT_PORT;
+        String bundleId = resolveOptionValue(args, "--bundle-id");
+        String simDevice = resolveOptionValue(args, "--device");
+        Path watchDir = dev.kairo.runtime.dev.KairoDevBridgeServer.resolveWatchRoot(workDir);
+        IosDevCommand.LaunchConfig config = new IosDevCommand.LaunchConfig(
+                workDir,
+                watchDir,
+                port,
+                bundleId != null ? bundleId : "dev.kairo.ios.app",
+                simDevice != null ? simDevice : "booted",
+                !hasFlag(args, "--no-launch"),
+                hasFlag(args, "--dry-run")
+        );
+        return new IosDevCommand().execute(config, out, err);
+    }
+
+    private static int handleXcframework(String[] args, Path workDir, PrintStream out, PrintStream err) {
+        String outStr = resolveOptionValue(args, "--out");
+        String skiaStr = resolveOptionValue(args, "--skia-dir");
+        XcframeworkCommand.PackConfig config = new XcframeworkCommand.PackConfig(
+                workDir,
+                outStr != null ? Path.of(outStr).toAbsolutePath().normalize() : null,
+                skiaStr != null ? Path.of(skiaStr).toAbsolutePath().normalize() : null,
+                hasFlag(args, "--dry-run")
+        );
+        return new XcframeworkCommand().execute(config, out, err);
     }
 
     private static int handleStarters(PrintStream out) {
@@ -304,7 +336,7 @@ public final class KairoCli {
 
     private static void printHelp(PrintStream out) {
         out.println("""
-                Kairo CLI v0.1 (Declarative Java UI for Android, Windows & Web)
+                Kairo CLI v0.1 (Declarative Java UI for Android, iOS, Windows & Web)
                 Commands:
                   kairo create <name> [--template <id>] [--dir <dir>]     Create starter project (basic | dashboard | tabs)
                   kairo starters                                          List official starter templates
@@ -314,6 +346,8 @@ public final class KairoCli {
                   kairo windows [--dir <dir>] [--title <t>]               Launch Windows native desktop host (Win32/Direct2D)
                   kairo windows-dev [--dir <dir>]                         Launch Windows desktop host with live hot-reload
                   kairo msix [--dir <dir>] [--arch x64|arm64] [--dry-run] Package MSIX installer for Windows
+                  kairo ios-dev [--dir <dir>] [--port <port>] [--dry-run] Live XML/KCSS overlay bridge for iOS 16+ simulator
+                  kairo xcframework [--dir <dir>] [--out <d>] [--dry-run] Package KairoIos.xcframework (arm64 device + sim)
                   kairo android-dev [--dir <dir>] [--port <port>]         Live hot-reload bridge over adb reverse
                   kairo apk [--dir <dir>] [--release]                     Package Android APK cleanly (no Android Studio)
                   kairo build | run | clean | test [--dir <dir>]          Gradle project lifecycle commands

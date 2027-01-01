@@ -267,6 +267,48 @@ public final class ExtensionManager {
         return Collections.unmodifiableList(discovered);
     }
 
+    /**
+     * Registers a pre-linked static extension for AOT runtimes (such as iOS / GraalVM Native Image)
+     * without dynamic JAR loading or runtime reflection.
+     */
+    public synchronized ExtensionMetadata registerStatic(ExtensionMetadata metadata, KairoExtension instance) {
+        Objects.requireNonNull(metadata, "metadata cannot be null");
+        Objects.requireNonNull(instance, "instance cannot be null");
+        ManagedExtension existing = extensions.get(metadata.id());
+        if (existing != null && existing.state != ExtensionLifecycleState.UNLOADED) {
+            throw new ExtensionException(metadata.id(),
+                    "Duplicate extension id '" + metadata.id() + "' is already registered in state " + existing.state);
+        }
+        ManagedExtension managed = new ManagedExtension(metadata, null, null, true);
+        managed.instance = instance;
+        registerDiscovered(managed);
+        return metadata;
+    }
+
+    /**
+     * Discovers all extensions registered in a compile-time {@link StaticExtensionRegistry}.
+     * Safe under strict W^X / no-JIT policies on iOS 16+.
+     */
+    public synchronized List<ExtensionMetadata> discoverStatic(StaticExtensionRegistry registry) {
+        if (registry == null) {
+            return Collections.emptyList();
+        }
+        List<ExtensionMetadata> discovered = new ArrayList<>();
+        for (StaticExtensionRegistry.StaticEntry entry : registry.entries()) {
+            String id = entry.metadata().id();
+            ManagedExtension existing = extensions.get(id);
+            if (existing != null && existing.state != ExtensionLifecycleState.UNLOADED) {
+                continue;
+            }
+            KairoExtension instance = entry.factory().get();
+            if (instance == null) {
+                throw new ExtensionException(id, "Static extension factory returned null for '" + id + "'");
+            }
+            discovered.add(registerStatic(entry.metadata(), instance));
+        }
+        return Collections.unmodifiableList(discovered);
+    }
+
     private void registerDiscovered(ManagedExtension entry) {
         String id = entry.metadata.id();
         ManagedExtension existing = extensions.get(id);

@@ -29,6 +29,8 @@ include(
     ":libraries:kairo-platform-android",
     ":libraries:kairo-renderer-windows",
     ":libraries:kairo-platform-windows",
+    ":libraries:kairo-renderer-ios",
+    ":libraries:kairo-platform-ios",
     ":libraries:kairo-inspector",
     ":libraries:kairo-testkit",
     ":libraries:kairo-renderer-web",

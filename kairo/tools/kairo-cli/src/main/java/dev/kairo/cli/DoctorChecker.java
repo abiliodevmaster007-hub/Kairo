@@ -81,6 +81,23 @@ public final class DoctorChecker {
             ));
         }
 
+        if (isMacHost()) {
+            boolean hasXcode = isCommandOnPath("xcodebuild");
+            boolean hasXcrun = isCommandOnPath("xcrun");
+            boolean hasNativeImage = isCommandOnPath("native-image");
+            checks.add(new CheckResult(
+                    "iOS 16+ Metal/Gluon Toolchain",
+                    hasXcode && hasXcrun,
+                    "xcodebuild=" + hasXcode + ", xcrun=" + hasXcrun + ", native-image=" + hasNativeImage
+            ));
+        } else {
+            checks.add(new CheckResult(
+                    "iOS 16+ Metal/Gluon Toolchain",
+                    true,
+                    "Native Metal/Skia XCFramework & Gluon Substrate iOS builds require macOS + Xcode (iOS 16+ SDK)"
+            ));
+        }
+
         List<String> boundaryViolations = scanNeutralImports(projectDir);
         checks.add(new CheckResult(
                 "Neutral Architecture Guard",
@@ -118,6 +135,10 @@ public final class DoctorChecker {
 
     private static boolean isWindowsHost() {
         return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+    }
+
+    private static boolean isMacHost() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
     }
 
     private static boolean isCommandOnPath(String executable) {
@@ -168,7 +189,10 @@ public final class DoctorChecker {
                         || pathStr.contains("/android/")
                         || pathStr.contains("renderer-windows")
                         || pathStr.contains("platform-windows")
-                        || pathStr.contains("/windows/")) {
+                        || pathStr.contains("/windows/")
+                        || pathStr.contains("renderer-ios")
+                        || pathStr.contains("platform-ios")
+                        || pathStr.contains("/ios/")) {
                     return;
                 }
                 try {
