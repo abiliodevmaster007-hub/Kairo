@@ -619,7 +619,7 @@ public final class ProjectScaffolder {
                     public void navSettings() { navigate().to("settings"); }
 
                     public void cycleData() {
-                        step = (step + 1) % 2;
+                        step = step == 0 ? 1 : 0;
                         if (step == 1) {
                             lineData.set("34,58,52,79,96");
                             barData.set("72,61,90,48,84");

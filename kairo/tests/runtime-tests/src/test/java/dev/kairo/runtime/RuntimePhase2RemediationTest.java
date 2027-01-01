@@ -278,15 +278,11 @@ final class RuntimePhase2RemediationTest {
         );
 
         final class ThemeTestScreen extends KairoScreen {
-            private final State<String> label = State.of("dark");
+            public final State<String> label = State.of("dark");
 
             @Override
             protected void onInitialize() {
                 sync();
-            }
-
-            public String label() {
-                return label.get();
             }
 
             public void switchTheme() {
